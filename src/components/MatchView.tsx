@@ -1101,8 +1101,8 @@ export function MatchView({
       const isMobile =
         typeof navigator !== 'undefined' &&
         (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1);
-      // Do not throttle 30fps cameras down to 15fps; inFlight already gates concurrent inference
-      const minIntervalMs = isMobile ? 24 : 20;
+      // Throttle mobile pose inference to ~24fps (42ms) to eliminate FPS drops on Android WebViews
+      const minIntervalMs = isMobile ? 42 : 20;
       let consecutiveInferErrs = 0;
       let cpuFallbackTriggered = false;
 
