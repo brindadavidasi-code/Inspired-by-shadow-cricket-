@@ -3,6 +3,7 @@ class SoundEngine {
   private soundEnabled = true;
   private crowdEnabled = true;
   private crowdGain: GainNode | null = null;
+  private crowdSource: AudioBufferSourceNode | null = null;
   private crowdRunning = false;
 
   public configure(soundEnabled: boolean, crowdEnabled: boolean) {
@@ -63,14 +64,25 @@ class SoundEngine {
     gain.connect(ctx.destination);
     whiteNoise.start();
 
+    this.crowdSource = whiteNoise;
     this.crowdGain = gain;
     this.crowdRunning = true;
   }
 
   public stopAmbientCrowd() {
     if (this.crowdGain && this.ctx) {
-      this.crowdGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.25);
+      this.crowdGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
     }
+    if (this.crowdSource) {
+      try {
+        this.crowdSource.stop();
+        this.crowdSource.disconnect();
+      } catch {
+        // Ignore if already stopped
+      }
+      this.crowdSource = null;
+    }
+    this.crowdGain = null;
     this.crowdRunning = false;
   }
 

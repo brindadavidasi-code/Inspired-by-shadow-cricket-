@@ -157,12 +157,12 @@ export function ResultsView({
                             ? 'text-[#FFC20F]'
                             : b.isFour
                               ? 'text-[#78FF06]'
-                              : b.isWide
-                                ? 'text-sky-300'
+                              : b.isWide || b.isNoBall
+                                ? 'text-rose-300'
                                 : 'text-slate-200'
                       }`}
                     >
-                      {b.dismissal ? 'W' : b.isWide ? 'Wd' : b.runs}
+                      {b.dismissal ? 'W' : b.isWide ? 'Wd' : b.isNoBall ? 'Nb' : b.runs}
                     </span>
                     <div className="min-w-0">
                       <div className="text-slate-100 truncate">

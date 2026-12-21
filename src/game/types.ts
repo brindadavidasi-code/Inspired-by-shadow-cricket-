@@ -8,6 +8,8 @@ export type Difficulty = 'club' | 'pro' | 'legend';
 
 export type InningsRole = 'batting' | 'bowling';
 
+export type ControlMode = 'camera' | 'swipe' | 'buttons';
+
 export type ShotZone =
   | 'front_off'
   | 'front_middle'
@@ -45,6 +47,8 @@ export type TimingRating =
   | 'WRONG SHOT';
 
 export type DismissalType = 'BOWLED' | 'CAUGHT' | 'LBW' | null;
+
+export type UmpireSignal = 'idle' | 'four' | 'six' | 'out' | 'wide' | 'noball';
 
 export type FieldPresetId = 'aggressive' | 'balanced' | 'defensive';
 
@@ -125,6 +129,7 @@ export interface DeliverySpec {
   bounceMult: number;  // restitution/height off pitch
   color: string;
   isWide?: boolean;
+  isNoBall?: boolean;
   targetHitStumps: boolean;
 }
 
@@ -133,6 +138,7 @@ export interface ShotOutcome {
   isFour: boolean;
   isSix: boolean;
   isWide: boolean;
+  isNoBall?: boolean;
   dismissal: DismissalType;
   shotZone: ShotZone | null;
   shotLabel: string;
@@ -154,6 +160,7 @@ export interface BallRecord {
   ballInOver: number;
   runs: number;
   isWide: boolean;
+  isNoBall?: boolean;
   isFour: boolean;
   isSix: boolean;
   dismissal: DismissalType;
@@ -189,6 +196,7 @@ export interface SettingsState {
   showBounceRing: boolean;
   soundEnabled: boolean;
   crowdEnabled: boolean;
+  controlMode: ControlMode;
 }
 
 export interface SavedStats {

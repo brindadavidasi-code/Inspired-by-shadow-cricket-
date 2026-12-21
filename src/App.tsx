@@ -11,7 +11,6 @@ import {
   X,
   ArrowRight,
   ChevronRight,
-  Camera,
 } from 'lucide-react';
 import { MatchView } from './components/MatchView';
 import { ResultsView } from './components/ResultsView';
@@ -33,6 +32,7 @@ import {
   saveStats,
 } from './game/data';
 import type {
+  ControlMode,
   Difficulty,
   FieldPresetId,
   InningsRole,
@@ -88,7 +88,6 @@ export default function App() {
   const [settings, setSettings] = useState<SettingsState>(() => loadSettings());
   const [stats, setStats] = useState<SavedStats>(() => loadStats());
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-  const [cameraEnabled, setCameraEnabled] = useState(true);
 
   useEffect(() => {
     loadBowlerSprites();
@@ -320,7 +319,7 @@ export default function App() {
         key={matchKey}
         config={matchConfig}
         settings={settings}
-        cameraEnabled={cameraEnabled}
+        cameraEnabled={settings.controlMode === 'camera'}
         onUpdateSettings={updateSettings}
         onComplete={handleMatchComplete}
         onRestart={() => setMatchKey((k) => k + 1)}
@@ -693,18 +692,27 @@ export default function App() {
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-4 pt-2 border-t border-white/10">
-                <div className="flex flex-wrap items-center gap-4 text-xs text-slate-300">
-                  <button
-                    onClick={() => setCameraEnabled((v) => !v)}
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-md border font-semibold transition-colors cursor-pointer ${
-                      cameraEnabled
-                        ? 'bg-[#0F261A] border-[#78FF06]/70 text-[#78FF06]'
-                        : 'bg-[#090F1B] border-white/15 text-slate-300'
-                    }`}
-                  >
-                    <Camera className="w-3.5 h-3.5" />
-                    VR Camera: {cameraEnabled ? 'ON' : 'OFF'}
-                  </button>
+                <div className="flex flex-wrap items-center gap-3 text-xs text-slate-300">
+                  <div className="inline-flex items-center rounded-lg bg-[#090F1B] border border-white/12 p-0.5">
+                    {([
+                      { id: 'camera' as ControlMode, label: 'VR Cam' },
+                      { id: 'swipe' as ControlMode, label: 'Swipe' },
+                      { id: 'buttons' as ControlMode, label: 'Buttons' },
+                    ]).map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => updateSettings({ controlMode: m.id })}
+                        className={`px-2.5 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                          settings.controlMode === m.id
+                            ? 'bg-[#78FF06] text-[#090F1B]'
+                            : 'text-slate-300 hover:text-white'
+                        }`}
+                      >
+                        {m.label}
+                      </button>
+                    ))}
+                  </div>
                   <label className="inline-flex items-center gap-2 cursor-pointer">
                     <input
                       type="checkbox"
@@ -911,16 +919,26 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-slate-200">VR Front Camera Tracking</span>
-                <button
-                  onClick={() => setCameraEnabled((v) => !v)}
-                  className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
-                    cameraEnabled ? 'bg-[#78FF06] text-[#090F1B]' : 'bg-white/10 text-slate-300'
-                  }`}
-                >
-                  {cameraEnabled ? 'ON' : 'OFF'}
-                </button>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-sm text-slate-200">Batting Control Mode</span>
+                <div className="flex gap-1">
+                  {([
+                    { id: 'camera' as ControlMode, label: 'Camera' },
+                    { id: 'swipe' as ControlMode, label: 'Swipe' },
+                    { id: 'buttons' as ControlMode, label: 'Buttons' },
+                  ]).map((m) => (
+                    <button
+                      key={m.id}
+                      type="button"
+                      onClick={() => updateSettings({ controlMode: m.id })}
+                      className={`px-2.5 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                        settings.controlMode === m.id ? 'bg-[#78FF06] text-[#090F1B]' : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {m.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
               <div className="flex items-center justify-between">

@@ -153,13 +153,18 @@ export function generateDelivery(
       break;
   }
 
-  // Occasional stray wide delivery for realism
+  // Occasional stray wide or overstep no-ball delivery for realism
+  let isNoBall = false;
   if (allowWide && filter !== 'yorker' && Math.random() < 0.055) {
     isWide = true;
     const goOff = Math.random() < 0.72;
     bounceX = goOff ? rand(0.79, 0.92) : -rand(0.74, 0.88);
     label = goOff ? 'Wide Outside Off' : 'Down Leg Wide';
     color = '#94A3B8';
+  } else if (allowWide && style === 'fast' && Math.random() < 0.024) {
+    isNoBall = true;
+    label = `${label} (No-Ball)`;
+    color = '#F43F5E';
   }
 
   const endX = bounceX + swingAmount * 0.45 + spinTurn * 0.42;
@@ -180,6 +185,7 @@ export function generateDelivery(
     bounceMult,
     color,
     isWide,
+    isNoBall,
     targetHitStumps,
   };
 }
@@ -241,12 +247,13 @@ export function buildPlayerDelivery(
   }
 
   const isWide = Math.abs(bounceX) > 0.72 || (releaseQuality < 0.25 && Math.abs(bounceX) > 0.56);
+  const isNoBall = !isWide && releaseQuality < 0.17;
   const endX = bounceX + swingAmount * 0.45 + spinTurn * 0.42;
   const targetHitStumps = !isWide && Math.abs(endX) <= 0.26 && bounceZ >= 0.52;
 
   return {
     kind,
-    label,
+    label: isNoBall ? `${label} (No-Ball)` : label,
     style,
     side,
     speedKph,
@@ -257,8 +264,9 @@ export function buildPlayerDelivery(
     swingAmount,
     spinTurn,
     bounceMult,
-    color,
+    color: isNoBall ? '#F43F5E' : color,
     isWide,
+    isNoBall,
     targetHitStumps,
   };
 }
@@ -316,6 +324,45 @@ export function evaluateShot(
   delivery: DeliverySpec,
   shotZone: ShotZone | null,
   timingDelta: number, // -1 (very early) .. 0 (perfect) .. +1 (very late)
+  lofted: boolean,
+  stadiumId: StadiumId,
+  handedness: Handedness,
+  difficulty: Difficulty,
+  fieldPreset: FieldPresetId
+): ShotOutcome {
+  const outcome = evaluateShotCore(
+    delivery,
+    shotZone,
+    timingDelta,
+    lofted,
+    stadiumId,
+    handedness,
+    difficulty,
+    fieldPreset
+  );
+
+  // Enforce authentic No-Ball cricket laws: cannot be Bowled/LBW/Caught off a No-Ball, +1 extra run added
+  if (delivery.isNoBall) {
+    return {
+      ...outcome,
+      runs: outcome.runs + 1,
+      isWide: false,
+      isNoBall: true,
+      dismissal: null,
+      commentary:
+        outcome.dismissal !== null
+          ? `No-Ball! Batter survives ${outcome.dismissal.toLowerCase()} — +1 extra!`
+          : `No-Ball! ${outcome.runs > 0 ? `+${outcome.runs} off bat + 1 extra!` : '+1 extra run!'}`,
+    };
+  }
+
+  return outcome;
+}
+
+function evaluateShotCore(
+  delivery: DeliverySpec,
+  shotZone: ShotZone | null,
+  timingDelta: number,
   lofted: boolean,
   stadiumId: StadiumId,
   handedness: Handedness,
@@ -719,14 +766,15 @@ export function simulateBotShot(
   releaseQuality: number,
   stadiumId: StadiumId,
   difficulty: Difficulty,
-  fieldPreset: FieldPresetId
+  fieldPreset: FieldPresetId,
+  handedness: Handedness = 'RHB'
 ): ShotOutcome {
   if (delivery.isWide) {
-    return evaluateShot(delivery, null, 0, false, stadiumId, 'RHB', difficulty, fieldPreset);
+    return evaluateShot(delivery, null, 0, false, stadiumId, handedness, difficulty, fieldPreset);
   }
 
-  // AI batter reads the delivery and chooses matching zone
-  const effectiveLine = classifyLine(delivery.bounceX);
+  // AI batter reads the delivery relative to their own stance (RHB/LHB) and chooses matching zone
+  const effectiveLine = classifyLine(lineRelativeToHandedness(delivery.bounceX, handedness));
   let foot: 'FRONT' | 'BACK' = delivery.lengthBand === 'short' ? 'BACK' : 'FRONT';
   let side: 'OFF' | 'MIDDLE' | 'LEG' =
     effectiveLine === 'outside_off' || effectiveLine === 'wide_off'
@@ -747,5 +795,5 @@ export function simulateBotShot(
   const timingDelta = clamp((Math.random() * 2 - 1) * spread, -0.92, 0.92);
   const lofted = releaseQuality < 0.55 && Math.random() < 0.42;
 
-  return evaluateShot(delivery, shotZone, timingDelta, lofted, stadiumId, 'RHB', difficulty, fieldPreset);
+  return evaluateShot(delivery, shotZone, timingDelta, lofted, stadiumId, handedness, difficulty, fieldPreset);
 }

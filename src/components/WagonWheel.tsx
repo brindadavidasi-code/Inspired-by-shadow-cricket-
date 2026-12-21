@@ -120,16 +120,29 @@ export function WagonWheel({
         const color = getColor(b);
 
         return (
-          <g key={`${b.over}-${b.ballInOver}-${idx}`} opacity={highlightLast && !isLast ? 0.34 : 1}>
+          <g key={`${b.over}-${b.ballInOver}-${idx}`} opacity={highlightLast && !isLast ? 0.32 : 1}>
+            {isLast && (
+              <line
+                x1={cx}
+                y1={cy}
+                x2={tx}
+                y2={ty}
+                stroke={color}
+                strokeOpacity={0.28}
+                strokeWidth={7}
+                strokeLinecap="round"
+              />
+            )}
             <line
               x1={cx}
               y1={cy}
               x2={tx}
               y2={ty}
               stroke={color}
-              strokeWidth={isLast ? 2.8 : b.isSix || b.isFour ? 2 : 1.3}
+              strokeWidth={isLast ? 3.0 : b.isSix || b.isFour ? 2 : 1.3}
               strokeLinecap="round"
             />
+            {isLast && <circle cx={tx} cy={ty} r={6.2} fill={color} fillOpacity={0.25} />}
             <circle cx={tx} cy={ty} r={isLast ? 3.8 : 2.1} fill={color} />
           </g>
         );

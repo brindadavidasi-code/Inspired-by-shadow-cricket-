@@ -319,6 +319,7 @@ export const DEFAULT_SETTINGS: SettingsState = {
   showBounceRing: true,
   soundEnabled: true,
   crowdEnabled: true,
+  controlMode: 'camera',
 };
 
 export const DEFAULT_STATS: SavedStats = {

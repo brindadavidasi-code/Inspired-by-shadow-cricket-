@@ -9,6 +9,7 @@ import type {
   ShotZone,
   StadiumId,
   TeamDef,
+  UmpireSignal,
 } from './types';
 
 export interface Particle {
@@ -40,6 +41,7 @@ export interface RenderState {
   opponentTeam: TeamDef;
   role: InningsRole;
   handedness: Handedness;
+  opponentHandedness: Handedness;
   fieldPreset: FieldPresetId;
   showBounceRing: boolean;
   phase:
@@ -56,7 +58,7 @@ export interface RenderState {
   activeShotZone: ShotZone | null;
   activeLofted: boolean;
   swingAnimProgress: number; // 0..1
-  umpireSignal: 'idle' | 'four' | 'six' | 'out' | 'wide';
+  umpireSignal: UmpireSignal;
   umpireAnim: number;
   shake: number;
   flashAlpha: number;
@@ -64,6 +66,7 @@ export interface RenderState {
   stumpDebris: StumpDebris[];
   stumpsBroken: boolean;
   bowlingSide: 'over' | 'around';
+  bowlingRunupProgress?: number;
   targetX: number;
   targetZ: number;
   hoverX: number | null;
@@ -105,20 +108,31 @@ export function projectPitch(
   return { px, py, scale };
 }
 
+/**
+ * Maps physical pitch length (`0` = bowler crease, `1` = batter crease) into screen depth `z`
+ * for Bowling POV where the camera sits behind the bowler (`screenZ = 0.84` clear above mobile bottom HUD)
+ * looking toward the far batter (`screenZ = 0.08`).
+ */
+export function bowlingScreenZ(physZ: number): number {
+  return Math.max(0.06, Math.min(0.96, 0.84 - physZ * 0.76));
+}
+
 export function screenToPitch(
   g: PitchGeom,
   sx: number,
-  sy: number
+  sy: number,
+  role: InningsRole = 'bowling'
 ): { x: number; z: number } | null {
   if (sy < g.topY - 12 || sy > g.botY + 20) return null;
   const persp = Math.max(0.05, Math.min(1.02, (sy - g.topY) / (g.botY - g.topY)));
-  const z = Math.pow(persp, 1 / 1.72);
+  const screenZ = Math.pow(persp, 1 / 1.72);
+  const physZ = role === 'bowling' ? (0.84 - screenZ) / 0.76 : screenZ;
   const halfW = g.topHalfW + (g.botHalfW - g.topHalfW) * persp;
   const x = (sx - g.cx) / halfW;
   if (Math.abs(x) > 1.25) return null;
   return {
     x: Math.max(-0.92, Math.min(0.92, x)),
-    z: Math.max(0.35, Math.min(0.95, z)),
+    z: Math.max(0.35, Math.min(0.96, physZ)),
   };
 }
 
@@ -131,26 +145,33 @@ function sampleFlightBallPos(
   role: InningsRole,
   rawT: number
 ): { px: number; py: number; gx: number; gy: number; scale: number; x: number; z: number; y: number } {
-  const startX = d.side === 'over' ? 0.28 : -0.28;
-  const z = role === 'bowling' ? Math.max(0.08, 1 - rawT * 0.92) : Math.max(0.14, 0.14 + rawT * 0.92);
+  const startX =
+    role === 'bowling'
+      ? d.side === 'over'
+        ? -0.24
+        : 0.24
+      : d.side === 'over'
+        ? 0.28
+        : -0.28;
+  const physZ = 0.14 + rawT * 0.86;
+  const z = role === 'bowling' ? bowlingScreenZ(physZ) : Math.max(0.14, 0.14 + rawT * 0.92);
   let x = startX * (1 - rawT) + d.bounceX * rawT;
   let y = 0;
 
   if (role === 'bowling') {
-    const bounceZ = Math.max(0.28, Math.min(0.88, 1 - (1 - d.bounceZ) * 0.92));
-    const bounceFrac = Math.max(0.35, Math.min(0.86, 1 - bounceZ));
+    const bounceFrac = Math.max(0.20, Math.min(0.95, (d.bounceZ - 0.14) / 0.86));
     if (rawT <= bounceFrac) {
       const u = rawT / bounceFrac;
-      x = startX * (1 - u) + d.bounceX * u + d.swingAmount * Math.sin(u * Math.PI * 0.7) * 0.35;
+      x = startX * (1 - u) + d.bounceX * u + d.swingAmount * Math.sin(u * Math.PI * 0.5) * 0.35;
       y = 0.48 * (1 - u * u);
     } else {
-      const u = Math.min(1, (rawT - bounceFrac) / Math.max(0.12, 1 - bounceFrac));
-      x = d.bounceX + d.swingAmount * 0.3 + d.spinTurn * u * 0.38;
-      y = Math.max(0.06, 0.32 * d.bounceMult * Math.sin(u * Math.PI * 0.85));
+      const u = Math.min(1, (rawT - bounceFrac) / Math.max(0.06, 1 - bounceFrac));
+      x = d.bounceX + d.swingAmount * 0.35 + d.spinTurn * u * 0.38;
+      y = Math.max(0, 0.32 * d.bounceMult * Math.sin(u * Math.PI * 0.84));
     }
   } else if (z <= d.bounceZ) {
     const u = Math.max(0, (z - 0.14) / Math.max(0.12, d.bounceZ - 0.14));
-    x = startX * (1 - u) + d.bounceX * u + d.swingAmount * Math.sin(u * Math.PI * 0.65) * 0.45;
+    x = startX * (1 - u) + d.bounceX * u + d.swingAmount * Math.sin(u * Math.PI * 0.5) * 0.45;
     y = 0.76 * (1 - u * u);
   } else {
     const u = (z - d.bounceZ) / Math.max(0.08, 1 - d.bounceZ);
@@ -240,10 +261,19 @@ export function renderFrame(
       state.role === 'batting'
         ? Math.max(-h * 0.05, Math.min(h * 0.14, (h * 0.35 - ep.groundEndY) * 0.22 * chaseEase))
         : 0;
-    zoom = 1.0 + 0.12 * chaseEase;
+    zoom = (state.role === 'bowling' ? 1.07 : 1.0) + 0.10 * chaseEase;
   } else if (state.role === 'batting') {
     if (state.phase === 'runup') zoom = 1.0 + state.phaseProgress * 0.025;
     else if (state.phase === 'flight') zoom = 1.025 + Math.pow(state.phaseProgress, 1.4) * 0.065;
+  } else if (state.role === 'bowling') {
+    const runupP = Math.max(0, Math.min(1, state.bowlingRunupProgress ?? 0));
+    if (state.phase === 'bowling_release') {
+      zoom = 1.0 + runupP * 0.065;
+    } else if (state.phase === 'flight') {
+      zoom = 1.065 + Math.pow(Math.max(0, state.phaseProgress), 0.85) * 0.055;
+    } else if (state.phase === 'result') {
+      zoom = 1.08;
+    }
   }
 
   if (zoom > 1.001 || Math.abs(panX) > 0.5 || Math.abs(panY) > 0.5) {
@@ -350,13 +380,13 @@ export function renderFrame(
   if (
     state.showBounceRing &&
     state.delivery &&
-    (state.phase === 'flight' || state.phase === 'runup') &&
-    state.role === 'batting'
+    (state.phase === 'flight' || (state.phase === 'runup' && state.role === 'batting'))
   ) {
     drawBounceRing(
       ctx,
       g,
       state.delivery,
+      state.role,
       state.phase === 'flight' ? state.phaseProgress : 0,
       state.nowMs
     );
@@ -365,11 +395,14 @@ export function renderFrame(
   // 10. All 2D Animated Outfield Fielders (ready → sprint chase → heroic dive!)
   drawFielders(ctx, g, state);
 
-  // 11. Realistic 2D Bowler (batting POV) OR Realistic 2D Front Batter (bowling POV)
+  // 11. Realistic 2D Bowler (batting POV) OR Realistic 2D Front Batter + Rear Bowler (bowling POV)
   if (state.role === 'batting') {
     drawRealisticBowler(ctx, g, state);
   } else {
     drawBowlerPovBatsman(ctx, g, state);
+    if (state.phase === 'flight' || state.phase === 'result') {
+      drawBowlingPovBowler(ctx, g, state);
+    }
   }
 
   // 12. Hawkeye Speed-Tracking Ribbon + Fast Ball Depth Streaks
@@ -383,9 +416,16 @@ export function renderFrame(
   // 13. Cricket Ball + Outfield Fielding Return Throw
   drawBall(ctx, g, state);
 
-  // 14. Near-end stumps shatter particles
+  // 14. Near-end stumps shatter particles + Bowling POV foreground bowler during aim/runup
   if (state.stumpsBroken || state.role === 'bowling') {
-    drawStumps(ctx, g, 0.99, state.stumpsBroken, state.stumpDebris);
+    drawStumps(ctx, g, state.role === 'bowling' ? 0.85 : 0.99, state.stumpsBroken, state.stumpDebris);
+  }
+  if (
+    state.role === 'bowling' &&
+    state.phase !== 'flight' &&
+    state.phase !== 'result'
+  ) {
+    drawBowlingPovBowler(ctx, g, state);
   }
 
   // 15. First-Person Willow Bat Swing Slash Arc
@@ -393,9 +433,13 @@ export function renderFrame(
     drawFirstPersonBatSlash(ctx, w, h, state);
   }
 
-  // 16. Floating Hawkeye Pitch Bounce Readout on Flight/Result
-  if (state.delivery && (state.phase === 'flight' || state.phase === 'result')) {
-    drawHawkeyeBadge(ctx, g, state.delivery, state.outcome);
+  // 16. Floating Hawkeye Pitch Bounce Readout (Batting POV; clean unobstructed pitch in Bowling flight)
+  if (
+    state.delivery &&
+    ((state.role === 'batting' && (state.phase === 'flight' || state.phase === 'result')) ||
+      (state.role === 'bowling' && state.phase === 'result'))
+  ) {
+    drawHawkeyeBadge(ctx, g, state.delivery, state.role, state.outcome);
   }
 
   // 17. Impact & Turf Particles
@@ -562,14 +606,20 @@ function drawBowlingTargetGrid(ctx: CanvasRenderingContext2D, g: PitchGeom, stat
     { z0: 0.35, z1: 0.52, label: 'SHORT', color: 'rgba(255, 87, 34, 0.14)' },
     { z0: 0.52, z1: 0.74, label: 'GOOD', color: 'rgba(120, 255, 6, 0.12)' },
     { z0: 0.74, z1: 0.88, label: 'FULL', color: 'rgba(56, 189, 248, 0.14)' },
-    { z0: 0.88, z1: 0.97, label: 'YORKER', color: 'rgba(255, 194, 15, 0.18)' },
+    { z0: 0.88, z1: 0.97, label: 'YORKER', color: 'rgba(255, 194, 15, 0.20)' },
   ];
 
+  const isReleasePhase = state.phase === 'bowling_release';
+  ctx.save();
+  ctx.globalAlpha = isReleasePhase ? 0.52 : 1.0;
+
   for (const zn of zones) {
-    const a = projectPitch(g, -0.72, zn.z0);
-    const b = projectPitch(g, 0.72, zn.z0);
-    const c = projectPitch(g, 0.72, zn.z1);
-    const d = projectPitch(g, -0.72, zn.z1);
+    const sz0 = bowlingScreenZ(zn.z0);
+    const sz1 = bowlingScreenZ(zn.z1);
+    const a = projectPitch(g, -0.72, sz0);
+    const b = projectPitch(g, 0.72, sz0);
+    const c = projectPitch(g, 0.72, sz1);
+    const d = projectPitch(g, -0.72, sz1);
     ctx.beginPath();
     ctx.moveTo(a.px, a.py);
     ctx.lineTo(b.px, b.py);
@@ -582,32 +632,35 @@ function drawBowlingTargetGrid(ctx: CanvasRenderingContext2D, g: PitchGeom, stat
     ctx.lineWidth = 1;
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(255,255,255,0.68)';
-    ctx.font = '700 10px "JetBrains Mono", monospace';
-    ctx.textAlign = 'right';
-    ctx.fillText(zn.label, a.px - 8, (a.py + d.py) * 0.5 + 3);
+    if (!isReleasePhase) {
+      ctx.fillStyle = 'rgba(255,255,255,0.72)';
+      ctx.font = '700 10px "JetBrains Mono", monospace';
+      ctx.textAlign = 'right';
+      ctx.fillText(zn.label, (a.px + d.px) * 0.5 - 8, (a.py + d.py) * 0.5 + 3);
+    }
   }
 
   if (state.hoverX !== null && state.hoverZ !== null && state.phase === 'bowling_target') {
-    const hp = projectPitch(g, state.hoverX, state.hoverZ);
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-    ctx.lineWidth = 1.5;
+    const hp = projectPitch(g, state.hoverX, bowlingScreenZ(state.hoverZ));
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
+    ctx.lineWidth = 1.6;
     ctx.beginPath();
     ctx.ellipse(hp.px, hp.py, 18 * hp.scale, 7 * hp.scale, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  const tp = projectPitch(g, state.targetX, state.targetZ);
+  const tp = projectPitch(g, state.targetX, bowlingScreenZ(state.targetZ));
   const pulse = 1 + Math.sin(state.nowMs * 0.008) * 0.14;
-  ctx.save();
-  ctx.strokeStyle = '#78FF06';
-  ctx.lineWidth = 2.5;
+  ctx.strokeStyle = isReleasePhase ? '#38BDF8' : '#78FF06';
+  ctx.lineWidth = 2.6;
+  ctx.shadowColor = isReleasePhase ? '#38BDF8' : '#78FF06';
+  ctx.shadowBlur = 10;
   ctx.beginPath();
-  ctx.ellipse(tp.px, tp.py, 22 * tp.scale * pulse, 8 * tp.scale * pulse, 0, 0, Math.PI * 2);
+  ctx.ellipse(tp.px, tp.py, 22 * tp.scale * pulse, 8.2 * tp.scale * pulse, 0, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = '#78FF06';
+  ctx.fillStyle = isReleasePhase ? '#38BDF8' : '#78FF06';
   ctx.beginPath();
-  ctx.ellipse(tp.px, tp.py, 5 * tp.scale, 2.5 * tp.scale, 0, 0, Math.PI * 2);
+  ctx.ellipse(tp.px, tp.py, 5.5 * tp.scale, 2.6 * tp.scale, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 }
@@ -616,27 +669,34 @@ function drawBounceRing(
   ctx: CanvasRenderingContext2D,
   g: PitchGeom,
   delivery: DeliverySpec,
+  role: InningsRole,
   progress: number,
   nowMs: number
 ) {
-  const pos = projectPitch(g, delivery.bounceX, delivery.bounceZ);
-  const distToBounce = Math.max(0, 1 - progress / Math.max(0.4, delivery.bounceZ));
-  const ringScale = 0.62 + distToBounce * 1.25;
-  const rx = 26 * pos.scale * ringScale;
-  const ry = 9.5 * pos.scale * ringScale;
+  const visualBounceZ = role === 'bowling' ? bowlingScreenZ(delivery.bounceZ) : delivery.bounceZ;
+  const bounceProg =
+    role === 'bowling'
+      ? Math.max(0.20, Math.min(0.95, (delivery.bounceZ - 0.14) / 0.86))
+      : Math.max(0.4, delivery.bounceZ);
+  const pos = projectPitch(g, delivery.bounceX, visualBounceZ);
+  const distToBounce = Math.max(0, 1 - progress / bounceProg);
+  const ringScale = 0.62 + distToBounce * 1.15;
+  const rx = 25 * pos.scale * ringScale;
+  const ry = 9 * pos.scale * ringScale;
+  const ringColor = role === 'bowling' ? '#38BDF8' : delivery.color;
 
   ctx.save();
-  ctx.strokeStyle = delivery.color;
+  ctx.strokeStyle = ringColor;
   ctx.lineWidth = 2.8;
-  ctx.globalAlpha = 0.94;
-  ctx.shadowColor = delivery.color;
-  ctx.shadowBlur = 10;
+  ctx.globalAlpha = 0.95;
+  ctx.shadowColor = ringColor;
+  ctx.shadowBlur = 12;
   ctx.beginPath();
   ctx.ellipse(pos.px, pos.py, rx, ry, 0, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = delivery.color;
-  ctx.globalAlpha = 0.28 + Math.sin(nowMs * 0.012) * 0.09;
+  ctx.fillStyle = ringColor;
+  ctx.globalAlpha = 0.30 + Math.sin(nowMs * 0.012) * 0.09;
   ctx.beginPath();
   ctx.ellipse(pos.px, pos.py, 11 * pos.scale, 4 * pos.scale, 0, 0, Math.PI * 2);
   ctx.fill();
@@ -698,8 +758,15 @@ function drawSpeedStreaks(ctx: CanvasRenderingContext2D, w: number, h: number, p
   ctx.restore();
 }
 
-function drawHawkeyeBadge(ctx: CanvasRenderingContext2D, g: PitchGeom, d: DeliverySpec, outcome: ShotOutcome | null) {
-  const bp = projectPitch(g, d.bounceX, d.bounceZ);
+function drawHawkeyeBadge(
+  ctx: CanvasRenderingContext2D,
+  g: PitchGeom,
+  d: DeliverySpec,
+  role: InningsRole,
+  outcome: ShotOutcome | null
+) {
+  const visualBounceZ = role === 'bowling' ? bowlingScreenZ(d.bounceZ) : d.bounceZ;
+  const bp = projectPitch(g, d.bounceX, visualBounceZ);
   const bx = Math.max(85, Math.min(g.w - 85, bp.px + 42));
   const by = Math.max(g.topY + 20, Math.min(g.botY - 60, bp.py - 12));
   const move = Math.abs(d.spinTurn) > 0.08 ? 'TURN' : Math.abs(d.swingAmount) > 0.08 ? 'SWING' : 'SEAM';
@@ -725,11 +792,86 @@ function drawHawkeyeBadge(ctx: CanvasRenderingContext2D, g: PitchGeom, d: Delive
 }
 
 /**
- * Tight broadcast fielders:
- * - During run-up/delivery (`!chaseActive`): displays only 2–3 ring fielders cleanly beside the pitch edges
- *   so the 22-yard pitch dominates the frame without clutter.
- * - During post-shot camera follow (`chaseActive`): tracks the nearest fielder sprinting & diving in the
- *   struck ball's directional sector.
+ * Draws a three-quarter rear/inward fielding crouch for ring fielders in Bowling POV
+ * so they realistically face the far-end batsman and play area rather than staring at the camera.
+ */
+function drawRearOrientedFielder(
+  ctx: CanvasRenderingContext2D,
+  fx: number,
+  fy: number,
+  scale: number,
+  bob: number,
+  faceDirX: number, // -1 = looking toward left-center (batter), +1 = looking toward right-center
+  isThrowing: boolean
+) {
+  const h = 64 * scale;
+  const dir = faceDirX >= 0 ? 1 : -1;
+  ctx.save();
+  ctx.translate(fx, fy + bob);
+  ctx.scale(dir, 1);
+
+  // Legs in wide athletic ready crouch
+  ctx.strokeStyle = '#0F172A';
+  ctx.fillStyle = '#1E293B';
+  ctx.lineWidth = Math.max(1.2, 2.2 * scale);
+
+  ctx.beginPath();
+  ctx.roundRect(-11 * scale, -h * 0.44, 8.5 * scale, h * 0.42, 3 * scale);
+  ctx.roundRect(2.5 * scale, -h * 0.44, 8.5 * scale, h * 0.42, 3 * scale);
+  ctx.fill();
+  ctx.stroke();
+
+  // White spikes
+  ctx.fillStyle = '#E2E8F0';
+  ctx.fillRect(-12 * scale, -4.5 * scale, 9.5 * scale, 4.5 * scale);
+  ctx.fillRect(2.5 * scale, -4.5 * scale, 9.5 * scale, 4.5 * scale);
+
+  // Torso (rear-angled dark jersey with lime shoulder trim)
+  ctx.fillStyle = '#334155';
+  ctx.beginPath();
+  ctx.roundRect(-12 * scale, -h * 0.80, 24 * scale, h * 0.40, 5 * scale);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#78FF06';
+  ctx.fillRect(-11 * scale, -h * 0.80, 6 * scale, h * 0.08);
+  ctx.fillRect(5 * scale, -h * 0.80, 6 * scale, h * 0.08);
+
+  // Arms ready/throwing toward batter's crease
+  ctx.strokeStyle = '#E5A97C';
+  ctx.lineWidth = 4.2 * scale;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-11 * scale, -h * 0.72);
+  ctx.lineTo(-14 * scale, -h * 0.48);
+  ctx.moveTo(11 * scale, -h * 0.72);
+  if (isThrowing) {
+    ctx.lineTo(18 * scale, -h * 0.92);
+  } else {
+    ctx.lineTo(14 * scale, -h * 0.48);
+  }
+  ctx.stroke();
+
+  // Cap & head turned inward toward batter
+  ctx.fillStyle = '#D99B6C';
+  ctx.beginPath();
+  ctx.arc(1.5 * scale, -h * 0.89, 7 * scale, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0F172A';
+  ctx.beginPath();
+  ctx.arc(1 * scale, -h * 0.91, 7.4 * scale, Math.PI * 0.9, Math.PI * 2.1);
+  ctx.fill();
+  // Peak angled slightly toward batter/center
+  ctx.fillRect(2 * scale, -h * 0.92, 9 * scale, 2.5 * scale);
+
+  ctx.restore();
+}
+
+/**
+ * Broadcast fielders with consistent visible roster (zero pop-in / teleportation):
+ * - Batting POV: 5 well-spaced fielders around the ring/outfield facing the batter.
+ * - Bowling POV: 5 fielders positioned around the far batsman facing INWARD/UP-PITCH toward the batsman.
+ * - Single-chaser ball interception, diving catch/save, return throw to keeper/bowler, and smooth return to base.
  */
 function drawFielders(ctx: CanvasRenderingContext2D, g: PitchGeom, state: RenderState) {
   const sprites = getCachedBowlerSprites();
@@ -738,129 +880,268 @@ function drawFielders(ctx: CanvasRenderingContext2D, g: PitchGeom, state: Render
   const diveSprite = sprites.fielder_dive;
 
   const fielders = FIELD_PRESETS[state.fieldPreset].fielders;
-  const mirror = state.handedness === 'RHB' ? 1 : -1;
+  const activeHand = state.role === 'batting' ? state.handedness : state.opponentHandedness;
+  const mirror = activeHand === 'RHB' ? 1 : -1;
   const chaseActive = state.phase === 'result' && Boolean(state.outcome && state.outcome.distanceM > 4);
   const shotEnd =
     chaseActive && state.outcome
       ? computeShotEndpoint(g, state.outcome, state.role, state.delivery)
       : null;
 
-  let chaserIdx = -1;
-  let bestDist = Infinity;
-  let leftCount = 0;
-  let rightCount = 0;
+  interface BaseFielder {
+    idx: number;
+    fx: number;
+    fy: number;
+    sinA: number;
+    cosA: number;
+    visible: boolean;
+    facingBatterUpPitch: boolean;
+  }
 
-  const baseCoords = fielders.map((f, idx) => {
+  let leftVisible = 0;
+  let rightVisible = 0;
+
+  const baseCoords: BaseFielder[] = fielders.map((f, idx) => {
     const rad = (f.angle * mirror * Math.PI) / 180;
-    const inFront = Math.cos(rad) >= -0.15;
     const sinA = Math.sin(rad);
-    const rawFx = g.cx + sinA * g.w * 0.45 * f.dist;
-    const minPitchClear = g.topHalfW * 1.48;
-    const fx =
-      Math.abs(rawFx - g.cx) < minPitchClear
-        ? g.cx + (sinA >= 0 ? 1 : -1) * minPitchClear
-        : rawFx;
-    const fy = g.topY + 18 + (1 - Math.cos(rad)) * 78;
+    const cosA = Math.cos(rad);
 
-    let showPreShot = false;
-    if (inFront && Math.abs(sinA) >= 0.35 && Math.cos(rad) >= 0.05) {
-      if (sinA < 0 && leftCount < 1) {
-        showPreShot = true;
-        leftCount += 1;
-      } else if (sinA >= 0 && rightCount < 2) {
-        showPreShot = true;
-        rightCount += 1;
+    let fx: number;
+    let fy: number;
+    let inPlayView: boolean;
+    let facingBatterUpPitch = false;
+
+    if (state.role === 'bowling') {
+      // In Bowling POV the far batsman is at z = 0.08, bowler at z = 1.0.
+      // Fielders in front of the batsman sit between z = 0.16 and z = 0.62, facing toward the batsman.
+      inPlayView = cosA >= -0.22 && Math.abs(sinA) >= 0.22;
+      const zField = Math.max(0.15, Math.min(0.60, 0.14 + Math.max(0, cosA) * 0.44 * f.dist));
+      const pPos = projectPitch(g, 0, zField);
+      const laneSign = sinA >= 0 ? 1 : -1;
+      const latFrac = Math.max(0.22, Math.abs(sinA)) * (0.42 + f.dist * 0.52);
+      const minClear = pPos.scale * 115 + 34;
+      const rawOffset = laneSign * latFrac * g.w * 0.46;
+      fx = Math.max(
+        g.w * 0.07,
+        Math.min(
+          g.w * 0.93,
+          Math.abs(rawOffset) < minClear ? g.cx + laneSign * minClear : g.cx + rawOffset
+        )
+      );
+      fy = pPos.py;
+      facingBatterUpPitch = zField > 0.20;
+    } else {
+      // Batting POV: outfielders sit beyond mid-pitch looking back toward the batter
+      inPlayView = cosA >= -0.18 && Math.abs(sinA) >= 0.28;
+      const rawFx = g.cx + sinA * g.w * 0.45 * f.dist;
+      const minPitchClear = g.topHalfW * 1.52;
+      fx =
+        Math.abs(rawFx - g.cx) < minPitchClear
+          ? g.cx + (sinA >= 0 ? 1 : -1) * minPitchClear
+          : Math.max(g.w * 0.07, Math.min(g.w * 0.93, rawFx));
+      fy = g.topY + 18 + (1 - cosA) * 82;
+    }
+
+    // Fixed consistent 5-fielder ring visible in EVERY phase so zero fielders pop in or teleport
+    let visible = false;
+    if (inPlayView) {
+      if (sinA < 0 && leftVisible < 2) {
+        visible = true;
+        leftVisible += 1;
+      } else if (sinA >= 0 && rightVisible < 3) {
+        visible = true;
+        rightVisible += 1;
       }
     }
 
-    if (inFront && shotEnd) {
-      const dist = Math.hypot(shotEnd.endX - fx, Math.max(g.topY + 8, shotEnd.groundEndY) - fy);
-      if (dist < bestDist) {
-        bestDist = dist;
-        chaserIdx = idx;
-      }
-    }
-    return { fx, fy, inFront, showPreShot };
+    return { idx, fx, fy, sinA, cosA, visible, facingBatterUpPitch };
   });
 
-  fielders.forEach((_, idx) => {
-    const base = baseCoords[idx];
-    if (!base.inFront) return;
-    if (!chaseActive && !base.showPreShot) return;
-    if (chaseActive && idx !== chaserIdx && !base.showPreShot) return;
+  // Choose single chaser strictly among visible fielders nearest the shot landing area
+  let chaserIdx = -1;
+  let bestDist = Infinity;
+  if (chaseActive && shotEnd) {
+    const targetYClamped = Math.max(g.topY + 12, Math.min(g.botY - 56, shotEnd.groundEndY));
+    for (const b of baseCoords) {
+      if (!b.visible) continue;
+      const dist = Math.hypot(shotEnd.endX - b.fx, targetYClamped - b.fy);
+      if (dist < bestDist) {
+        bestDist = dist;
+        chaserIdx = b.idx;
+      }
+    }
+  }
 
+  // Sort back-to-front so closer fielders overlap farther ones cleanly
+  const visibleList = baseCoords.filter((b) => b.visible).sort((a, b) => a.fy - b.fy);
+
+  for (const base of visibleList) {
     let fx = base.fx;
     let fy = base.fy;
     let sprite = readySprite;
     let flipX = false;
-    let bob = Math.sin(state.nowMs * 0.005 + idx * 1.4) * 1.2;
+    let useRearPose = state.role === 'bowling' && base.facingBatterUpPitch;
+    let isThrowing = false;
     let isDiving = false;
+
+    // Natural athletic idle breathing + subtle pre-delivery trigger step just before impact
+    const idleFreq = state.nowMs * 0.0042 + base.idx * 1.4;
+    const preDeliveryCoil =
+      state.phase === 'flight' ? Math.sin(Math.min(1, state.phaseProgress) * Math.PI) * 1.6 : 0;
+    let bob = Math.sin(idleFreq) * 1.1 + preDeliveryCoil;
+
+    // Idle orientation: face inward toward the batter's crease / play area (never track flying ball mid-pitch)
+    const batterScreenPos = projectPitch(g, 0, state.role === 'batting' ? 0.92 : 0.08);
+    const inwardSign = batterScreenPos.px >= base.fx ? 1 : -1;
+    if (!useRearPose) {
+      flipX = inwardSign < 0;
+    }
 
     if (chaseActive && shotEnd && state.outcome) {
       const t = Math.min(1, state.phaseProgress);
-      const isChaser = idx === chaserIdx;
+      const isChaser = base.idx === chaserIdx;
       const o = state.outcome;
       const rawTargetX = shotEnd.endX;
-      const rawTargetY = Math.max(g.topY + 14, Math.min(g.botY - 60, shotEnd.groundEndY));
+      const rawTargetY = Math.max(g.topY + 14, Math.min(g.botY - 58, shotEnd.groundEndY));
 
-      if (o.isSix) {
-        const watchAmt = isChaser ? Math.min(0.42, t * 0.52) : Math.min(0.22, t * 0.3);
+      if (isChaser) {
         const dx = rawTargetX - base.fx;
-        fx = base.fx + dx * watchAmt;
-        fy = base.fy + (Math.max(g.topY + 14, rawTargetY) - base.fy) * watchAmt * 0.5;
-        flipX = dx > 0;
-        sprite = t < 0.6 ? (runSprite ?? readySprite) : readySprite;
-        bob = t < 0.6 ? -Math.abs(Math.sin(t * Math.PI * 5 + idx)) * 3.5 : 0;
-      } else if (o.isFour) {
-        const sideGap = base.fx >= rawTargetX ? 28 : -28;
-        const chaseStopX = rawTargetX + sideGap;
-        const chaseStopY = Math.min(g.botY - 56, rawTargetY + 16);
-        const moveAmt = isChaser ? Math.min(0.86, t * 1.02) : Math.min(0.32, t * 0.4);
-        const dx = chaseStopX - base.fx;
-        fx = base.fx + dx * moveAmt;
-        fy = base.fy + (chaseStopY - base.fy) * moveAmt;
-        flipX = dx > 0;
+        const dy = rawTargetY - base.fy;
 
-        if (isChaser && t > 0.44 && t < 0.88) {
-          sprite = diveSprite ?? runSprite ?? readySprite;
-          flipX = dx < 0;
-          bob = -Math.sin(((t - 0.44) / 0.44) * Math.PI) * 9;
-          isDiving = true;
+        if (o.isSix) {
+          // Track ball cleanly toward rope then stop and watch it sail into the stands
+          const trackFrac = Math.min(0.45, (1 - Math.pow(1 - Math.min(1, t / 0.52), 1.6)) * 0.45);
+          fx = base.fx + dx * trackFrac;
+          fy = base.fy + dy * trackFrac * 0.45;
+          useRearPose = false;
+          if (t < 0.52) {
+            sprite = runSprite ?? readySprite;
+            flipX = dx >= 0; // runSprite natively faces left
+            bob = -Math.abs(Math.sin(t * Math.PI * 6)) * 3.5;
+          } else {
+            sprite = readySprite;
+            flipX = dx < 0;
+            bob = 0;
+          }
+        } else if (o.dismissal === 'CAUGHT') {
+          // Sprint to catch point, dive/grab at t = 0.46..0.72, then stand holding the catch
+          const moveT = Math.min(1, t / 0.54);
+          const easeMove = 1 - Math.pow(1 - moveT, 1.5);
+          fx = base.fx + dx * easeMove;
+          fy = base.fy + dy * easeMove;
+          useRearPose = false;
+
+          if (t >= 0.46 && t <= 0.72) {
+            sprite = diveSprite ?? runSprite ?? readySprite;
+            flipX = dx < 0; // diveSprite natively faces right
+            bob = -Math.sin(((t - 0.46) / 0.26) * Math.PI) * 11;
+            isDiving = true;
+          } else if (t < 0.46) {
+            sprite = runSprite ?? readySprite;
+            flipX = dx >= 0;
+            bob = -Math.abs(Math.sin(t * Math.PI * 7)) * 4.5;
+          } else {
+            sprite = readySprite;
+            flipX = batterScreenPos.px < fx;
+            bob = -Math.abs(Math.sin((t - 0.72) * Math.PI * 4)) * 2.5;
+          }
+        } else if (o.isFour) {
+          // Sprint toward boundary intercept and dive just short as the ball races past
+          const sideGap = base.fx >= rawTargetX ? 24 : -24;
+          const stopX = Math.max(g.w * 0.08, Math.min(g.w * 0.92, rawTargetX + sideGap));
+          const stopY = Math.min(g.botY - 54, rawTargetY + 14);
+          const chaseDx = stopX - base.fx;
+          const chaseT = Math.min(1, t / 0.72);
+          const easeChase = 1 - Math.pow(1 - chaseT, 1.5);
+          fx = base.fx + chaseDx * easeChase;
+          fy = base.fy + (stopY - base.fy) * easeChase;
+          useRearPose = false;
+
+          if (t > 0.48 && t < 0.78) {
+            sprite = diveSprite ?? runSprite ?? readySprite;
+            flipX = chaseDx < 0;
+            bob = -Math.sin(((t - 0.48) / 0.30) * Math.PI) * 8.5;
+            isDiving = true;
+          } else if (t <= 0.48) {
+            sprite = runSprite ?? readySprite;
+            flipX = chaseDx >= 0;
+            bob = -Math.abs(Math.sin(t * Math.PI * 7)) * 4.5;
+          } else {
+            sprite = readySprite;
+            flipX = batterScreenPos.px < fx;
+            bob = 0;
+          }
         } else {
-          sprite = runSprite ?? readySprite;
-          bob = -Math.abs(Math.sin(t * Math.PI * 6 + idx)) * 4.5;
+          // Complete 4-stage ground fielding cycle: Intercept -> Gather -> Throw to Keeper/Bowler -> Return to Base
+          if (t < 0.50) {
+            const u = t / 0.50;
+            const ease = 1 - Math.pow(1 - u, 1.55);
+            fx = base.fx + dx * ease;
+            fy = base.fy + dy * ease;
+            useRearPose = false;
+            sprite = runSprite ?? readySprite;
+            flipX = dx >= 0;
+            bob = -Math.abs(Math.sin(u * Math.PI * 4.5)) * 4.5;
+          } else if (t < 0.64) {
+            fx = rawTargetX;
+            fy = rawTargetY;
+            useRearPose = false;
+            sprite = readySprite;
+            flipX = batterScreenPos.px < fx;
+            bob = 3.5; // Low gather crouch
+          } else if (t < 0.78) {
+            fx = rawTargetX;
+            fy = rawTargetY;
+            const throwDirX = g.cx - fx;
+            if (state.role === 'batting' || fy < batterScreenPos.py) {
+              useRearPose = false;
+              sprite = readySprite;
+              flipX = throwDirX < 0;
+            } else {
+              useRearPose = true;
+              isThrowing = true;
+              flipX = throwDirX < 0;
+            }
+            bob = -Math.sin(((t - 0.64) / 0.14) * Math.PI) * 4;
+          } else {
+            // Smooth jog back toward base fielding position (zero snap!)
+            const retU = (t - 0.78) / 0.22;
+            const easeRet = 1 - Math.pow(1 - retU, 1.4);
+            const retX = rawTargetX + (base.fx - rawTargetX) * easeRet;
+            const retY = rawTargetY + (base.fy - rawTargetY) * easeRet;
+            const backDx = base.fx - rawTargetX;
+            fx = retX;
+            fy = retY;
+            useRearPose = false;
+            sprite = retU > 0.88 ? readySprite : (runSprite ?? readySprite);
+            flipX = retU > 0.88 ? inwardSign < 0 : backDx >= 0;
+            bob = retU > 0.88 ? 0 : -Math.abs(Math.sin(retU * Math.PI * 2.5)) * 2.8;
+          }
         }
       } else {
-        const moveAmt = isChaser ? Math.min(1, t / 0.66) : Math.min(0.4, t * 0.48);
-        const dx = rawTargetX - base.fx;
-        fx = base.fx + dx * moveAmt;
-        fy = base.fy + (rawTargetY - base.fy) * moveAmt;
-        flipX = dx > 0;
-
-        if (isChaser && t > 0.48 && t < 0.78 && !o.dismissal) {
-          sprite = diveSprite ?? runSprite ?? readySprite;
-          flipX = dx < 0;
-          bob = -Math.sin(((t - 0.48) / 0.3) * Math.PI) * 10;
-          isDiving = true;
-        } else if (isChaser && t >= 0.78) {
-          sprite = readySprite;
-          bob = 0;
-        } else {
-          sprite = runSprite ?? readySprite;
-          bob = -Math.abs(Math.sin(t * Math.PI * 6 + idx)) * 5.5;
-        }
+        // Non-chaser fielders: subtle alert weight shift or minimal backup without sliding across screen
+        const backupShift =
+          !o.isSix && (o.isFour || o.distanceM > 32)
+            ? Math.sin(Math.min(1, t) * Math.PI) * 8 * (rawTargetX >= base.fx ? 1 : -1)
+            : 0;
+        fx = base.fx + backupShift;
       }
     }
 
-    const s = 0.54 + (fy - g.topY) * 0.0036;
+    const s =
+      state.role === 'bowling' && base.facingBatterUpPitch
+        ? 0.44 + (fy - g.topY) * 0.0014
+        : 0.54 + (fy - g.topY) * 0.0034;
 
     // Ground shadow
     ctx.fillStyle = 'rgba(0,0,0,0.34)';
     ctx.beginPath();
-    ctx.ellipse(fx, fy + 2, (isDiving ? 28 : 14) * s, 4.5 * s, 0, 0, Math.PI * 2);
+    ctx.ellipse(fx, fy + 2, (isDiving ? 26 : 13) * s, 4.2 * s, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    if (sprite) {
+    if (useRearPose) {
+      drawRearOrientedFielder(ctx, fx, fy, s, bob, inwardSign, isThrowing);
+    } else if (sprite) {
       const targetH = (isDiving ? 52 : 68) * s;
       const targetW = (sprite.w / sprite.h) * targetH;
       ctx.save();
@@ -872,7 +1153,7 @@ function drawFielders(ctx: CanvasRenderingContext2D, g: PitchGeom, state: Render
       ctx.fillStyle = '#0F172A';
       ctx.fillRect(fx - 6 * s, fy - 24 * s, 12 * s, 24 * s);
     }
-  });
+  }
 }
 
 function drawStumps(
@@ -933,36 +1214,244 @@ function drawStumps(
 }
 
 /**
- * 2D Illustrated Animated International Umpire!
+ * Event-driven International Cricket Umpire with distinct, unambiguous animations for all 6 signals:
+ * - 'idle': calm clasped stance (used for Dot Balls & normal runs)
+ * - 'six': both arms raised vertically above head
+ * - 'four': one arm waving rhythmically horizontally across chest
+ * - 'out': one arm raised vertically with single index finger extended
+ * - 'noball': one arm extended horizontally straight out
+ * - 'wide': both arms extended horizontally straight out
  */
 function drawUmpire(ctx: CanvasRenderingContext2D, g: PitchGeom, state: RenderState) {
   const sprites = getCachedBowlerSprites();
-  const isSignaling = state.umpireSignal === 'six' || state.umpireSignal === 'four' || state.umpireSignal === 'out';
-  const sprite = isSignaling ? sprites.umpire_signal ?? sprites.umpire_idle : sprites.umpire_idle;
-
-  const pos = projectPitch(g, -0.58, 0.04);
-  const s = pos.scale * 1.75;
+  const sig = state.umpireSignal;
+  const pos = projectPitch(g, state.role === 'batting' ? -0.58 : -0.82, state.role === 'batting' ? 0.045 : 0.055);
+  const s = pos.scale * (state.role === 'batting' ? 1.95 : 2.15);
   const x = pos.px;
   const y = pos.py;
-  const bounce = isSignaling ? -Math.abs(Math.sin(state.umpireAnim * Math.PI * 2)) * 4 : 0;
+  const idleSway = sig === 'idle' ? Math.sin(state.nowMs * 0.003) * 0.6 : 0;
+
+  // In Bowling POV behind-the-bowler run-up, draw a crisp rear-view non-striker end umpire beside the stumps
+  // who smoothly glides off past the camera on release so flight stays 100% unobstructed.
+  if (
+    state.role === 'bowling' &&
+    (state.phase === 'bowling_target' || state.phase === 'bowling_release')
+  ) {
+    const runupP = Math.max(0, Math.min(1, state.bowlingRunupProgress ?? 0));
+    const fadeOut = state.phase === 'bowling_release' ? Math.max(0, 1 - Math.max(0, (runupP - 0.72) / 0.28)) : 1;
+    if (fadeOut > 0.04) {
+      const upPos = projectPitch(g, state.bowlingSide === 'over' ? 0.14 : -0.14, 0.77);
+      const us = upPos.scale * 1.12;
+      const uh = 56 * us;
+      ctx.save();
+      ctx.globalAlpha = fadeOut * 0.86;
+      ctx.translate(upPos.px, upPos.py);
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.3)';
+      ctx.beginPath();
+      ctx.ellipse(0, 2, 12 * us, 4 * us, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Rear trousers
+      ctx.fillStyle = '#1E293B';
+      ctx.beginPath();
+      ctx.roundRect(-8 * us, -uh * 0.43, 6.8 * us, uh * 0.41, 2 * us);
+      ctx.roundRect(1.2 * us, -uh * 0.43, 6.8 * us, uh * 0.41, 2 * us);
+      ctx.fill();
+      // White umpire coat
+      ctx.fillStyle = '#E2E8F0';
+      ctx.beginPath();
+      ctx.roundRect(-9.5 * us, -uh * 0.76, 19 * us, uh * 0.36, 4 * us);
+      ctx.fill();
+      // Hands clasped behind back
+      ctx.fillStyle = '#CBD5E1';
+      ctx.beginPath();
+      ctx.arc(0, -uh * 0.47, 3.2 * us, 0, Math.PI * 2);
+      ctx.fill();
+      // Sun hat (rear)
+      ctx.fillStyle = '#F8FAFC';
+      ctx.beginPath();
+      ctx.ellipse(0, -uh * 0.86, 10.5 * us, 3.2 * us, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.roundRect(-5.5 * us, -uh * 0.96, 11 * us, 7 * us, 3 * us);
+      ctx.fill();
+      ctx.fillStyle = '#1E293B';
+      ctx.fillRect(-5.3 * us, -uh * 0.89, 10.6 * us, 2 * us);
+      ctx.restore();
+    }
+  }
 
   ctx.fillStyle = 'rgba(0,0,0,0.34)';
   ctx.beginPath();
-  ctx.ellipse(x, y, 13 * s, 4.5 * s, 0, 0, Math.PI * 2);
+  ctx.ellipse(x, y + 1.5, 13 * s, 4.2 * s, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  if (sprite) {
-    const targetH = (isSignaling ? 64 : 56) * s;
-    const targetW = (sprite.w / sprite.h) * targetH;
-    ctx.save();
-    ctx.translate(x, y + bounce);
-    ctx.drawImage(sprite.canvas, -targetW * 0.5, -targetH, targetW, targetH);
-    ctx.restore();
-    return;
+  if (sig === 'idle') {
+    const idleSprite = sprites.umpire_idle;
+    if (idleSprite) {
+      const targetH = 56 * s;
+      const targetW = (idleSprite.w / idleSprite.h) * targetH;
+      ctx.save();
+      ctx.translate(x, y + idleSway);
+      ctx.drawImage(idleSprite.canvas, -targetW * 0.5, -targetH, targetW, targetH);
+      ctx.restore();
+      return;
+    }
   }
 
+  // Smoothly animate signal extension (0 -> 1 over first ~0.32s of result phase)
+  const raise = Math.min(1, Math.max(0.08, state.umpireAnim * 3.1));
+  const h = 56 * s;
+  const shY = -h * 0.71;
+  const shSpread = 8.5 * s;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Trousers
+  ctx.fillStyle = '#334155';
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = Math.max(1, 1.3 * s);
+  ctx.beginPath();
+  ctx.roundRect(-7.5 * s, -h * 0.42, 6.4 * s, h * 0.40, 2 * s);
+  ctx.roundRect(1.1 * s, -h * 0.42, 6.4 * s, h * 0.40, 2 * s);
+  ctx.fill();
+  ctx.stroke();
+
+  // Shoes
+  ctx.fillStyle = '#0F172A';
+  ctx.fillRect(-8.2 * s, -3 * s, 7.2 * s, 3 * s);
+  ctx.fillRect(1.0 * s, -3 * s, 7.2 * s, 3 * s);
+
+  // White umpire coat & tie
   ctx.fillStyle = '#F8FAFC';
-  ctx.fillRect(x - 8 * s, y - 44 * s, 16 * s, 26 * s);
+  ctx.beginPath();
+  ctx.roundRect(-9 * s, -h * 0.75, 18 * s, h * 0.36, 3.5 * s);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.fillStyle = '#1E3A8A';
+  ctx.beginPath();
+  ctx.moveTo(-1.4 * s, -h * 0.74);
+  ctx.lineTo(1.4 * s, -h * 0.74);
+  ctx.lineTo(1.0 * s, -h * 0.56);
+  ctx.lineTo(0, -h * 0.52);
+  ctx.lineTo(-1.0 * s, -h * 0.56);
+  ctx.closePath();
+  ctx.fill();
+
+  const drawArm = (side: -1 | 1, elbowX: number, elbowY: number, handX: number, handY: number, mode: 'palm' | 'finger') => {
+    const sx = side * shSpread;
+    // White sleeve to elbow
+    ctx.strokeStyle = '#F8FAFC';
+    ctx.lineWidth = 4.6 * s;
+    ctx.beginPath();
+    ctx.moveTo(sx, shY);
+    ctx.lineTo(elbowX, elbowY);
+    ctx.stroke();
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = Math.max(0.8, 1.0 * s);
+    ctx.stroke();
+
+    // Forearm to hand
+    ctx.strokeStyle = '#E5A97C';
+    ctx.lineWidth = 3.4 * s;
+    ctx.beginPath();
+    ctx.moveTo(elbowX, elbowY);
+    ctx.lineTo(handX, handY);
+    ctx.stroke();
+
+    // Hand / Finger detail
+    ctx.fillStyle = '#E5A97C';
+    ctx.strokeStyle = '#0F172A';
+    ctx.lineWidth = Math.max(0.8, 0.9 * s);
+    if (mode === 'finger') {
+      // Closed fist + single vertical index finger pointing straight up!
+      ctx.beginPath();
+      ctx.arc(handX, handY, 2.7 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#FDE68A';
+      ctx.lineWidth = 2.6 * s;
+      ctx.beginPath();
+      ctx.moveTo(handX, handY - 1.5 * s);
+      ctx.lineTo(handX, handY - 9.5 * s);
+      ctx.stroke();
+      ctx.strokeStyle = '#E5A97C';
+      ctx.lineWidth = 1.9 * s;
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(handX, handY, 2.8 * s, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  };
+
+  if (sig === 'six') {
+    // Both arms raised straight vertically overhead
+    const lAng = Math.PI * 0.5 - raise * Math.PI * 0.96; // side down -> straight up
+    const armLen = 19 * s;
+    const lx = -shSpread + Math.sin(lAng) * -armLen * 0.25 - (1 - raise) * 4 * s;
+    const ly = shY - raise * armLen + (1 - raise) * 12 * s;
+    const rx = shSpread + Math.sin(lAng) * armLen * 0.25 + (1 - raise) * 4 * s;
+    const ry = ly;
+    drawArm(-1, -shSpread - 3 * s, shY - raise * 8 * s + (1 - raise) * 6 * s, lx, ly, 'palm');
+    drawArm(1, shSpread + 3 * s, shY - raise * 8 * s + (1 - raise) * 6 * s, rx, ry, 'palm');
+  } else if (sig === 'four') {
+    // Left arm down, right arm extended out & waving horizontally across chest!
+    drawArm(-1, -shSpread - 2 * s, shY + 8 * s, -shSpread - 1 * s, shY + 15 * s, 'palm');
+    const wave = Math.sin(state.umpireAnim * Math.PI * 5.5);
+    const rx = shSpread + (11 + wave * 9) * s * raise;
+    const ry = shY + 1.5 * s - Math.abs(wave) * 2.5 * s;
+    drawArm(1, shSpread + 9 * s * raise, shY + 2 * s, rx, ry, 'palm');
+  } else if (sig === 'out') {
+    // Left arm down, right arm raised vertically with ONE index finger pointing up!
+    drawArm(-1, -shSpread - 2 * s, shY + 8 * s, -shSpread - 1 * s, shY + 15 * s, 'palm');
+    const ry = shY - raise * 18 * s + (1 - raise) * 12 * s;
+    drawArm(1, shSpread + 3.5 * s, shY - raise * 8 * s + (1 - raise) * 6 * s, shSpread + 2.5 * s, ry, 'finger');
+  } else if (sig === 'noball') {
+    // Left arm down, right arm extended straight horizontally out!
+    drawArm(-1, -shSpread - 2 * s, shY + 8 * s, -shSpread - 1 * s, shY + 15 * s, 'palm');
+    const ext = 20 * s * raise;
+    drawArm(1, shSpread + ext * 0.52, shY + 1 * s, shSpread + ext, shY + 1 * s, 'palm');
+  } else if (sig === 'wide') {
+    // BOTH arms extended straight out horizontally (T-signal)!
+    const ext = 20 * s * raise;
+    drawArm(-1, -shSpread - ext * 0.52, shY + 1 * s, -shSpread - ext, shY + 1 * s, 'palm');
+    drawArm(1, shSpread + ext * 0.52, shY + 1 * s, shSpread + ext, shY + 1 * s, 'palm');
+  } else {
+    drawArm(-1, -shSpread - 2 * s, shY + 8 * s, -shSpread - 1 * s, shY + 15 * s, 'palm');
+    drawArm(1, shSpread + 2 * s, shY + 8 * s, shSpread + 1 * s, shY + 15 * s, 'palm');
+  }
+
+  // Head & Brimmed Umpire Sun Hat (drawn after arms so hat rim stays crisp)
+  ctx.fillStyle = '#E5A97C';
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = Math.max(0.9, 1.1 * s);
+  ctx.beginPath();
+  ctx.arc(0, -h * 0.83, 5.2 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Hat brim
+  ctx.fillStyle = '#F8FAFC';
+  ctx.beginPath();
+  ctx.ellipse(0, -h * 0.88, 10.5 * s, 3.1 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Hat crown & dark band
+  ctx.beginPath();
+  ctx.roundRect(-5.6 * s, -h * 0.98, 11.2 * s, 7.2 * s, 3 * s);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(-5.4 * s, -h * 0.91, 10.8 * s, 2.1 * s);
+
+  ctx.restore();
 }
 
 function drawRealisticBowler(ctx: CanvasRenderingContext2D, g: PitchGeom, state: RenderState) {
@@ -1034,30 +1523,422 @@ function drawRealisticBowler(ctx: CanvasRenderingContext2D, g: PitchGeom, state:
 }
 
 /**
- * Animated upright Opponent Batsman for Bowling POV:
- * - Stands tall on batting guard (`batsman_guard`) beside the far crease
- * - Pre-swings & executes full drive (`batsman_drive`) or pull (`batsman_pull`) strokes on ball arrival & result!
+ * Rear-view articulated player bowler for Bowling POV:
+ * - Stands in ready stance at the bowling mark (`bowling_target`), in `playerTeam` colors
+ * - Sprints forward along `over` (-X) or `around` (+X) lane during `bowling_release` with rhythmic stride + gather
+ * - Whips overhead release arm cleanly at delivery release (`flight`) and follows through off the pitch lane
+ */
+function drawBowlingPovBowler(ctx: CanvasRenderingContext2D, g: PitchGeom, state: RenderState) {
+  const side = state.delivery?.side ?? state.bowlingSide;
+  const baseLaneX = side === 'over' ? -0.25 : 0.25;
+  const runupP = Math.max(0, Math.min(1, state.bowlingRunupProgress ?? 0));
+
+  let z = 0.81;
+  let laneX = baseLaneX;
+  let bob = 0;
+  let stride = 0;
+  let armPhase = 0; // 0 = ready, 0..1 = gather/release whip, >1 = follow-through
+  let alpha = 1;
+
+  if (state.phase === 'bowling_target' || state.phase === 'bowling_side') {
+    z = 0.81;
+    bob = Math.sin(state.nowMs * 0.005) * 1.5;
+    stride = 0.08;
+    armPhase = 0;
+  } else if (state.phase === 'bowling_release') {
+    z = 0.81 - runupP * 0.11; // runs smoothly forward from z=0.81 toward bowling crease z=0.70, clear above HUD!
+    stride = Math.sin(runupP * Math.PI * 5.2);
+    bob =
+      runupP > 0.78
+        ? -Math.sin(((runupP - 0.78) / 0.22) * Math.PI) * 8
+        : -Math.abs(stride) * 4;
+    armPhase = runupP > 0.74 ? (runupP - 0.74) / 0.26 : 0.15;
+  } else if (state.phase === 'flight') {
+    const ft = Math.min(1, state.phaseProgress * 2.2);
+    z = 0.70 - ft * 0.07; // slight follow-through momentum forward and out of pitch center
+    laneX = baseLaneX * (1 + ft * 0.72);
+    stride = (1 - ft) * 0.7;
+    armPhase = 1 + Math.min(1, state.phaseProgress * 3.2);
+    alpha = Math.max(0.28, 1 - ft * 0.58);
+  } else {
+    // Result phase: bowler calmly resetting off the side of the pitch
+    z = 0.66;
+    laneX = baseLaneX * 1.72;
+    stride = 0;
+    armPhase = 2;
+    alpha = 0.55;
+  }
+
+  const pos = projectPitch(g, laneX, z);
+  const s = pos.scale * (g.h / 740 * 0.36 + 0.54);
+  const h = 104 * s;
+  const jerseyPrimary = state.playerTeam.primary;
+  const jerseySecondary = state.playerTeam.secondary;
+
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  // Ground shadow
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+  ctx.beginPath();
+  ctx.ellipse(pos.px, pos.py + 2, 16 * s, 5.2 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.translate(pos.px, pos.py + bob);
+  // Flip horizontally for around-the-wicket so bowling arm sits cleanly on the pitch-side
+  const mirror = side === 'over' ? 1 : -1;
+  ctx.scale(mirror, 1);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Articulated running legs + spikes
+  const leftSwing = stride * 12 * s;
+  const rightSwing = -stride * 12 * s;
+
+  // Back/left leg
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = Math.max(1.5, 2 * s);
+  ctx.fillStyle = '#E2E8F0';
+  ctx.beginPath();
+  ctx.roundRect(-10 * s, -h * 0.45 + leftSwing * 0.25, 8.2 * s, h * 0.43 - Math.abs(stride) * 3 * s, 3 * s);
+  ctx.fill();
+  ctx.stroke();
+
+  // Front/right leg
+  ctx.fillStyle = '#F8FAFC';
+  ctx.beginPath();
+  ctx.roundRect(1.8 * s, -h * 0.45 + rightSwing * 0.25, 8.2 * s, h * 0.43 - Math.abs(stride) * 3 * s, 3 * s);
+  ctx.fill();
+  ctx.stroke();
+
+  // White spiked shoes
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(-10.8 * s, -5 * s + leftSwing * 0.3, 9.5 * s, 5 * s);
+  ctx.fillRect(1.4 * s, -5 * s + rightSwing * 0.3, 9.5 * s, 5 * s);
+
+  // Athletic back torso in player team colors
+  const lean = armPhase >= 1 && armPhase < 1.7 ? 0.08 : armPhase > 0.2 ? -0.04 : 0;
+  ctx.save();
+  ctx.rotate(lean);
+
+  ctx.fillStyle = jerseyPrimary;
+  ctx.strokeStyle = '#090F1B';
+  ctx.lineWidth = Math.max(1.5, 2.2 * s);
+  ctx.beginPath();
+  ctx.roundRect(-13.5 * s, -h * 0.80, 27 * s, h * 0.39, 6 * s);
+  ctx.fill();
+  ctx.stroke();
+
+  // Shoulder & side jersey trim
+  ctx.fillStyle = jerseySecondary;
+  ctx.fillRect(-13 * s, -h * 0.80, 7 * s, h * 0.09);
+  ctx.fillRect(6 * s, -h * 0.80, 7 * s, h * 0.09);
+  ctx.fillRect(-13 * s, -h * 0.72, 2.5 * s, h * 0.26);
+  ctx.fillRect(10.5 * s, -h * 0.72, 2.5 * s, h * 0.26);
+
+  // Jersey squad badge bar on upper back
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.72)';
+  ctx.fillRect(-7 * s, -h * 0.71, 14 * s, 3 * s);
+
+  // Left balance/leading arm
+  const shY = -h * 0.75;
+  const leadLift = armPhase >= 0.7 && armPhase < 1.3 ? -12 * s : stride * 6 * s;
+  ctx.strokeStyle = jerseyPrimary;
+  ctx.lineWidth = 6 * s;
+  ctx.beginPath();
+  ctx.moveTo(-12.5 * s, shY);
+  ctx.lineTo(-17.5 * s, shY + 12 * s + leadLift);
+  ctx.stroke();
+  ctx.strokeStyle = '#E5A97C';
+  ctx.lineWidth = 4.6 * s;
+  ctx.beginPath();
+  ctx.moveTo(-17.5 * s, shY + 12 * s + leadLift);
+  ctx.lineTo(-15 * s, shY + 23 * s + leadLift);
+  ctx.stroke();
+
+  // Right bowling arm (high whip overhead at release!)
+  let bowlElbowX = 16 * s;
+  let bowlElbowY = shY + 11 * s - stride * 5 * s;
+  let bowlHandX = 13 * s;
+  let bowlHandY = shY + 22 * s - stride * 7 * s;
+
+  if (armPhase > 0.2 && armPhase <= 1.0) {
+    const gP = (armPhase - 0.2) / 0.8;
+    bowlElbowX = (16 - gP * 8) * s;
+    bowlElbowY = shY + (11 - gP * 26) * s;
+    bowlHandX = (13 - gP * 7) * s;
+    bowlHandY = shY + (22 - gP * 48) * s;
+  } else if (armPhase > 1.0 && armPhase < 2.0) {
+    const fP = armPhase - 1.0;
+    bowlElbowX = (8 - fP * 18) * s;
+    bowlElbowY = shY + (-15 + fP * 28) * s;
+    bowlHandX = (6 - fP * 22) * s;
+    bowlHandY = shY + (-26 + fP * 46) * s;
+  }
+
+  ctx.strokeStyle = jerseyPrimary;
+  ctx.lineWidth = 6 * s;
+  ctx.beginPath();
+  ctx.moveTo(12.5 * s, shY);
+  ctx.lineTo(bowlElbowX, bowlElbowY);
+  ctx.stroke();
+  ctx.strokeStyle = '#E5A97C';
+  ctx.lineWidth = 4.6 * s;
+  ctx.beginPath();
+  ctx.moveTo(bowlElbowX, bowlElbowY);
+  ctx.lineTo(bowlHandX, bowlHandY);
+  ctx.stroke();
+
+  // Crimson cricket ball visible in bowler's hand prior to release
+  if (state.phase !== 'flight' && state.phase !== 'result') {
+    ctx.fillStyle = '#DC2626';
+    ctx.beginPath();
+    ctx.arc(bowlHandX, bowlHandY, 3.8 * s, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Head & hair (rear view)
+  ctx.fillStyle = '#D99B6C';
+  ctx.beginPath();
+  ctx.arc(0, -h * 0.88, 6.8 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = '#0F172A';
+  ctx.beginPath();
+  ctx.arc(0, -h * 0.90, 7.1 * s, Math.PI * 0.92, Math.PI * 2.08);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.restore();
+  ctx.restore();
+}
+
+/**
+ * Draws a crisp, properly oriented 2D batting guard stance (RHB/LHB mirrored)
+ * with two-handed bat grip, balanced knees/feet at the crease, subtle bat-tap idle,
+ * and coiled pre-delivery backlift facing directly down the pitch toward the bowler.
+ */
+function drawOpponentBattingStance(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  scale: number,
+  handedness: Handedness,
+  crouch: number, // 0..1 pre-delivery trigger bend
+  backlift: number, // 0..1 bat raise preparing to swing
+  batTap: number, // gentle crease tap offset in idle
+  leaveUp: boolean // true when batter shoulders arms on a wide/safe leave
+) {
+  const s = scale;
+  const h = 68 * s;
+  // RHB stands slightly left of stumps (-x) with off-side on screen-left (from bowler's POV: off-side is batter's right = screen left!).
+  // Wait: camera is at bowler's end looking AT the batter:
+  // For RHB facing the bowler, the batter's LEFT (front/leg side) is on the viewer's RIGHT (+x), and batter's RIGHT (off/back side) is on the viewer's LEFT (-x)!
+  // Flipping horizontally cleanly mirrors LHB!
+  const mirror = handedness === 'RHB' ? 1 : -1;
+
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(mirror, 1);
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  const kneeDrop = crouch * 4.5 * s;
+
+  // Back foot & front foot with spiked shoes & navy batting pads (side-on guard facing bowler)
+  // Back leg (screen left, planted near crease)
+  ctx.fillStyle = '#E2E8F0';
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = Math.max(1, 1.3 * s);
+  ctx.fillRect(-13 * s, -4.5 * s, 9.5 * s, 4.5 * s); // back shoe
+  ctx.fillRect(3.5 * s, -4.5 * s, 10 * s, 4.5 * s); // front shoe
+
+  // Navy Cricket Pads on both legs
+  ctx.fillStyle = '#1E293B';
+  ctx.beginPath();
+  ctx.roundRect(-12.5 * s, -h * 0.44 + kneeDrop * 0.6, 8.8 * s, h * 0.41 - kneeDrop * 0.4, 3 * s);
+  ctx.roundRect(3.5 * s, -h * 0.44 + kneeDrop * 0.6, 8.8 * s, h * 0.41 - kneeDrop * 0.4, 3 * s);
+  ctx.fill();
+  ctx.stroke();
+
+  // Horizontal pad straps/ribs
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = Math.max(0.8, 1.0 * s);
+  ctx.beginPath();
+  ctx.moveTo(-12 * s, -h * 0.28 + kneeDrop * 0.5);
+  ctx.lineTo(-4 * s, -h * 0.28 + kneeDrop * 0.5);
+  ctx.moveTo(4 * s, -h * 0.28 + kneeDrop * 0.5);
+  ctx.lineTo(12 * s, -h * 0.28 + kneeDrop * 0.5);
+  ctx.stroke();
+
+  // White cricket trousers hips
+  ctx.fillStyle = '#F8FAFC';
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = Math.max(1, 1.3 * s);
+  ctx.beginPath();
+  ctx.roundRect(-11.5 * s, -h * 0.53 + kneeDrop * 0.8, 23 * s, h * 0.16, 4 * s);
+  ctx.fill();
+  ctx.stroke();
+
+  // Torso leaning slightly toward front foot / bowler in balanced stance
+  ctx.fillStyle = '#FFFFFF';
+  ctx.beginPath();
+  ctx.roundRect(-10.5 * s, -h * 0.83 + kneeDrop, 21 * s, h * 0.34, 4.5 * s);
+  ctx.fill();
+  ctx.stroke();
+  // Collar detail
+  ctx.fillStyle = '#1E293B';
+  ctx.beginPath();
+  ctx.moveTo(-4 * s, -h * 0.83 + kneeDrop);
+  ctx.lineTo(4 * s, -h * 0.83 + kneeDrop);
+  ctx.lineTo(1 * s, -h * 0.77 + kneeDrop);
+  ctx.closePath();
+  ctx.fill();
+
+  // Willow Cricket Bat (two-handed grip!)
+  const gripX = -3.5 * s + backlift * -3 * s;
+  const gripY = -h * 0.52 + kneeDrop - backlift * 10 * s - (leaveUp ? 12 * s : 0);
+  const batAngle = leaveUp
+    ? -0.75
+    : 0.28 + backlift * 0.82; // 0.28 = blade resting smoothly near crease/back toes; 1.1 = coiled backlift!
+
+  ctx.save();
+  ctx.translate(gripX, gripY);
+  ctx.rotate(batAngle);
+  // Bat Handle
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(-1.8 * s, -12 * s, 3.6 * s, 14 * s);
+  // Willow Blade
+  ctx.fillStyle = '#E6C280';
+  ctx.strokeStyle = '#78350F';
+  ctx.lineWidth = Math.max(0.9, 1.1 * s);
+  ctx.beginPath();
+  ctx.roundRect(-3.8 * s, 2 * s - batTap * 0.35, 7.6 * s, 26 * s, 1.8 * s);
+  ctx.fill();
+  ctx.stroke();
+  // Red bat sticker accent
+  ctx.fillStyle = '#DC2626';
+  ctx.fillRect(-2 * s, 7 * s, 4 * s, 7 * s);
+  ctx.restore();
+
+  // Top Arm & Bottom Arm gripping the handle with batting gloves
+  ctx.strokeStyle = '#E5A97C';
+  ctx.lineWidth = 3.8 * s;
+  ctx.beginPath();
+  // Front/top arm
+  ctx.moveTo(8 * s, -h * 0.78 + kneeDrop);
+  ctx.lineTo(gripX + 2.5 * s, gripY - 2 * s);
+  // Back/bottom arm
+  ctx.moveTo(-8.5 * s, -h * 0.77 + kneeDrop);
+  ctx.lineTo(gripX - 1.5 * s, gripY + 2 * s);
+  ctx.stroke();
+
+  // White/navy batting gloves wrapped securely around handle
+  ctx.fillStyle = '#F8FAFC';
+  ctx.strokeStyle = '#1E3A8A';
+  ctx.lineWidth = Math.max(0.8, 1.0 * s);
+  ctx.beginPath();
+  ctx.arc(gripX + 1.5 * s, gripY - 2 * s, 3.1 * s, 0, Math.PI * 2);
+  ctx.arc(gripX - 1.0 * s, gripY + 2 * s, 3.0 * s, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Head & Cricket Helmet + Protective Grill facing straight down pitch at bowler
+  const headY = -h * 0.91 + kneeDrop * 0.85;
+  ctx.fillStyle = '#D99B6C';
+  ctx.beginPath();
+  ctx.arc(1 * s, headY + 1.5 * s, 5.5 * s, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Navy helmet shell
+  ctx.fillStyle = '#1E293B';
+  ctx.strokeStyle = '#0F172A';
+  ctx.lineWidth = Math.max(1, 1.1 * s);
+  ctx.beginPath();
+  ctx.arc(0.5 * s, headY, 6.6 * s, Math.PI * 0.85, Math.PI * 2.18);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Helmet peak & steel face grill facing forward toward bowler
+  ctx.fillRect(-5 * s, headY - 1.5 * s, 12.5 * s, 2.2 * s);
+  ctx.strokeStyle = '#94A3B8';
+  ctx.lineWidth = Math.max(0.9, 1.1 * s);
+  ctx.beginPath();
+  ctx.moveTo(-3 * s, headY + 1.8 * s);
+  ctx.lineTo(5 * s, headY + 1.8 * s);
+  ctx.moveTo(-2.5 * s, headY + 4.0 * s);
+  ctx.lineTo(4.5 * s, headY + 4.0 * s);
+  ctx.moveTo(1.5 * s, headY + 0.5 * s);
+  ctx.lineTo(1.5 * s, headY + 5.2 * s);
+  ctx.stroke();
+
+  ctx.restore();
+}
+
+/**
+ * Animated Opponent Batsman for Bowling POV:
+ * - Stands in authentic two-handed batting guard (`drawOpponentBattingStance`) watching the bowler
+ * - Coils into pre-delivery backlift during release & early flight (RHB/LHB supported)
+ * - Executes full drive (`batsman_drive`), pull (`batsman_pull`), or shoulder-arms leave on ball arrival!
  */
 function drawBowlerPovBatsman(ctx: CanvasRenderingContext2D, g: PitchGeom, state: RenderState) {
   const sprites = getCachedBowlerSprites();
   const o = state.outcome;
+  const activeHand = state.opponentHandedness;
+  const sideX = activeHand === 'RHB' ? -0.18 : 0.18;
+  const pos = projectPitch(g, sideX, 0.082);
+  const s = pos.scale * 2.1;
+  const x = pos.px;
+  const y = pos.py;
+
+  const isLeaveOrWide = Boolean(o && o.shotZone === null && !o.dismissal);
   const isPullShot = Boolean(
     o && (Math.abs(o.radarAngle) > 60 || /pull|hook|cut|sweep/i.test(o.shotLabel))
   );
   const isSwinging =
-    state.phase === 'result' ||
-    (state.phase === 'flight' && state.phaseProgress >= 0.78);
+    !isLeaveOrWide &&
+    (state.phase === 'result' || (state.phase === 'flight' && state.phaseProgress >= 0.74));
 
-  const sprite = isSwinging
-    ? (isPullShot ? sprites.batsman_pull : sprites.batsman_drive) ?? sprites.batsman_guard
-    : sprites.batsman_guard;
+  ctx.fillStyle = 'rgba(0,0,0,0.36)';
+  ctx.beginPath();
+  ctx.ellipse(x, y + 2, 16 * s, 5 * s, 0, 0, Math.PI * 2);
+  ctx.fill();
 
-  const sideX = state.handedness === 'RHB' ? -0.22 : 0.22;
-  const pos = projectPitch(g, sideX, 0.075);
-  const s = pos.scale * 2.1;
-  const x = pos.px;
-  const y = pos.py;
-  const breathe = !isSwinging ? Math.sin(state.nowMs * 0.005) * 1.4 : 0;
+  if (!isSwinging) {
+    // Natural idle breathing + bat tap during target/ready; coiled backlift during release/early flight
+    const idlePulse = Math.sin(state.nowMs * 0.0045) * 0.5 + 0.5;
+    const batTap =
+      state.phase === 'bowling_target' || state.phase === 'ready'
+        ? Math.abs(Math.sin(state.nowMs * 0.0042)) * 4
+        : 0;
+    const crouch =
+      state.phase === 'bowling_release'
+        ? 0.55
+        : state.phase === 'flight'
+          ? Math.min(1, 0.45 + state.phaseProgress * 0.75)
+          : 0.15 + idlePulse * 0.1;
+    const backlift =
+      state.phase === 'bowling_release'
+        ? 0.45
+        : state.phase === 'flight'
+          ? Math.min(1, 0.35 + state.phaseProgress * 0.85)
+          : 0.08 + idlePulse * 0.06;
+
+    drawOpponentBattingStance(
+      ctx,
+      x,
+      y,
+      pos.scale * 2.05,
+      activeHand,
+      crouch,
+      backlift,
+      batTap,
+      isLeaveOrWide && state.phase === 'result'
+    );
+    return;
+  }
+
+  const sprite = (isPullShot ? sprites.batsman_pull : sprites.batsman_drive) ?? sprites.batsman_guard;
 
   let swingShiftX = 0;
   let swingTilt = 0;
@@ -1067,28 +1948,25 @@ function drawBowlerPovBatsman(ctx: CanvasRenderingContext2D, g: PitchGeom, state
     swingTilt = (o.radarAngle > 0 ? 1 : -1) * swingEase * 0.08;
   }
 
+  // Match sprite swing direction with handedness & shot side
   const flipX =
-    isSwinging && o
-      ? o.radarAngle < -20
-      : state.handedness === 'LHB';
-
-  ctx.fillStyle = 'rgba(0,0,0,0.36)';
-  ctx.beginPath();
-  ctx.ellipse(x + swingShiftX, y + 2, 16 * s, 5 * s, 0, 0, Math.PI * 2);
-  ctx.fill();
+    o
+      ? activeHand === 'RHB'
+        ? o.radarAngle < -18
+        : o.radarAngle <= 18
+      : activeHand === 'LHB';
 
   if (sprite) {
     const targetH = 68 * s;
     const targetW = (sprite.w / sprite.h) * targetH;
     ctx.save();
-    ctx.translate(x + swingShiftX, y + breathe);
+    ctx.translate(x + swingShiftX, y);
     if (flipX) ctx.scale(-1, 1);
     ctx.rotate(swingTilt);
     ctx.drawImage(sprite.canvas, -targetW * 0.5, -targetH, targetW, targetH);
     ctx.restore();
   } else {
-    ctx.fillStyle = '#0F172A';
-    ctx.fillRect(x - 8 * s, y - 46 * s, 16 * s, 46 * s);
+    drawOpponentBattingStance(ctx, x + swingShiftX, y, pos.scale * 2.05, activeHand, 0.8, 1.0, 0, false);
   }
 
   // Far-end bat swing flash arc right on contact in Bowling POV
@@ -1212,7 +2090,7 @@ function drawBall(ctx: CanvasRenderingContext2D, g: PitchGeom, state: RenderStat
   if (state.phase === 'flight') {
     const rawT = Math.max(0, Math.min(1.06, state.phaseProgress));
     const bp = sampleFlightBallPos(g, d, state.role, rawT);
-    const radius = Math.max(4.5, 16 * bp.scale);
+    const radius = state.role === 'bowling' ? Math.max(4.0, 10.5 * bp.scale) : Math.max(4.5, 16 * bp.scale);
 
     // Shadow
     ctx.fillStyle = 'rgba(0,0,0,0.46)';
@@ -1268,27 +2146,35 @@ function drawBall(ctx: CanvasRenderingContext2D, g: PitchGeom, state: RenderStat
     return;
   }
 
-  // 2. Post-hit realistic 3D ball physics + outfield chase & throw-back sequence
+  // 2. Post-hit realistic 3D ball physics + synchronized outfield chase, catch & throw-back sequence
   if (state.phase === 'result' && state.outcome && state.outcome.distanceM > 4) {
     const o = state.outcome;
     const ep = computeShotEndpoint(g, o, state.role, state.delivery);
     const rawP = Math.max(0, Math.min(1, state.phaseProgress));
 
-    const isReturnThrow = !o.isSix && !o.isFour && !o.dismissal && rawP > 0.72;
+    const isCaughtHeld = o.dismissal === 'CAUGHT' && rawP >= 0.58;
+    const isReturnThrow = !o.isSix && !o.isFour && !o.dismissal && rawP > 0.66;
     let bx: number;
     let by: number;
     let groundY: number;
     let r: number;
 
-    if (isReturnThrow) {
-      const rt = (rawP - 0.72) / 0.28;
+    if (isCaughtHeld) {
+      // Ball stays held safely in the catcher's hands once intercepted
+      bx = ep.endX;
+      groundY = Math.max(g.topY + 14, Math.min(g.botY - 58, ep.groundEndY));
+      by = groundY - 12;
+      r = state.role === 'batting' ? 4.2 : 8.5;
+    } else if (isReturnThrow) {
+      const rt = Math.min(1, (rawP - 0.66) / 0.24);
+      const clampedEndY = Math.max(g.topY + 14, Math.min(g.botY - 58, ep.groundEndY));
       const throwEnd = projectPitch(g, 0, state.role === 'batting' ? 0.96 : 0.08, 0.22);
       bx = ep.endX + (throwEnd.px - ep.endX) * rt;
-      groundY = ep.groundEndY + (throwEnd.py - ep.groundEndY) * rt;
-      by = groundY - Math.sin(rt * Math.PI) * 38;
+      groundY = clampedEndY + (throwEnd.py - clampedEndY) * rt;
+      by = groundY - Math.sin(rt * Math.PI) * 36;
       r = 4.2 + rt * (state.role === 'batting' ? 3.5 : 0.8);
     } else {
-      const durFrac = o.isSix || o.isFour ? 0.9 : 0.66;
+      const durFrac = o.isSix || o.isFour ? 0.86 : o.dismissal === 'CAUGHT' ? 0.58 : 0.54;
       const linT = Math.min(1, rawP / durFrac);
       // Fast exit burst off the bat followed by realistic aerodynamic drag / grass friction!
       const travelT = 1 - Math.pow(1 - linT, o.isFour ? 1.55 : o.isSix ? 1.25 : 1.75);
