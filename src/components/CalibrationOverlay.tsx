@@ -14,14 +14,17 @@ import {
 } from 'lucide-react';
 import { soundEngine } from '../game/audio';
 import {
+  CalibrationSession,
   drawPoseSkeleton,
-  evaluateFraming,
   initPoseLandmarker,
+  startPoseVideoLoop,
   type CalibrationBaseline,
   type FramingCheck,
 } from '../game/poseTracker';
+import type { Handedness } from '../game/types';
 
 interface CalibrationOverlayProps {
+  handedness?: Handedness;
   onCalibrated: (stream: MediaStream, baseline: CalibrationBaseline) => void;
   onFallback: () => void;
 }
@@ -81,14 +84,16 @@ const ANDROID_CHROME_STEPS = [
   'Return to this screen — tracking will auto-retry, or tap Retry Camera.',
 ];
 
-export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOverlayProps) {
+export function CalibrationOverlay({
+  handedness = 'RHB',
+  onCalibrated,
+  onFallback,
+}: CalibrationOverlayProps) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
-  const rafRef = useRef<number | null>(null);
-  const prevMidRef = useRef<{ x: number; y: number } | null>(null);
-  const holdMsRef = useRef(0);
-  const lastTsRef = useRef(0);
+  const loopStopRef = useRef<(() => void) | null>(null);
+  const calibSessionRef = useRef<CalibrationSession>(new CalibrationSession());
   const lockedRef = useRef(false);
   const manualRetryRef = useRef(false);
 
@@ -102,19 +107,22 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
   const [showSystemTip, setShowSystemTip] = useState(false);
   const [holdProgress, setHoldProgress] = useState(0); // 0..1
   const [check, setCheck] = useState<FramingCheck>({
+    step: 'permission',
     hasPose: false,
+    fpsReady: false,
     centered: false,
     upperBodyVisible: false,
     handsVisible: false,
     holdingStill: false,
-    hint: 'Initializing front camera and body tracking…',
+    hint: 'Camera চালু করে batting tracking ব্যবহার করুন…',
     allReady: false,
+    qualityScore: 0,
   });
 
   const stopStreamAndLoop = useCallback(() => {
-    if (rafRef.current !== null) {
-      cancelAnimationFrame(rafRef.current);
-      rafRef.current = null;
+    if (loopStopRef.current) {
+      loopStopRef.current();
+      loopStopRef.current = null;
     }
     if (!lockedRef.current && streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
@@ -150,9 +158,8 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
     let cancelled = false;
 
     async function start() {
-      holdMsRef.current = 0;
-      prevMidRef.current = null;
-      lastTsRef.current = 0;
+      calibSessionRef.current.reset();
+      lockedRef.current = false;
       setHoldProgress(0);
 
       try {
@@ -168,7 +175,7 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
           new Promise<T>((resolve, reject) => {
             loadTimeoutId = setTimeout(() => {
               reject(new Error(`${label} timed out. Check camera permission or network, or skip to Swipe/Buttons.`));
-            }, 12000);
+            }, 14000);
             promise
               .then((val) => {
                 if (loadTimeoutId) {
@@ -192,7 +199,7 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
               facingMode: 'user',
               width: isMobile ? { ideal: 360, max: 480 } : { ideal: 480, max: 640 },
               height: isMobile ? { ideal: 270, max: 360 } : { ideal: 360, max: 480 },
-              frameRate: { ideal: 30, min: 20 },
+              frameRate: { ideal: 30, min: 18 },
             },
             audio: false,
           }),
@@ -211,7 +218,7 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
         }
 
         const landmarker = await withTimeout(initPoseLandmarker(), 'Body pose tracker');
-        if (cancelled) return;
+        if (cancelled || !videoRef.current) return;
 
         setPermissionState('granted');
         setRetryFeedback(null);
@@ -219,45 +226,31 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
         manualRetryRef.current = false;
         setStatus('active');
 
-        const detect = (ts: number) => {
-          if (cancelled || lockedRef.current) return;
-          if (!lastTsRef.current) lastTsRef.current = ts;
-          const dt = ts - lastTsRef.current;
-          if (dt < 34) {
-            rafRef.current = requestAnimationFrame(detect);
-            return;
-          }
-          const clampedDt = Math.min(80, dt);
-          lastTsRef.current = ts;
+        const loopHandle = startPoseVideoLoop(
+          videoRef.current,
+          landmarker,
+          (results, stats) => {
+            if (cancelled || lockedRef.current) return;
+            const video = videoRef.current;
+            const canvas = canvasRef.current;
+            if (!video || !canvas) return;
 
-          const video = videoRef.current;
-          const canvas = canvasRef.current;
-
-          if (video && canvas && video.readyState >= 2) {
             if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
               canvas.width = video.videoWidth || 480;
               canvas.height = video.videoHeight || 360;
             }
-            const results = landmarker.detectForVideo(video, ts);
+
             const lm = results.landmarks?.[0] ?? null;
-
-            const evalRes = evaluateFraming(lm, prevMidRef.current);
-            prevMidRef.current = evalRes.mid;
+            const evalRes = calibSessionRef.current.update(
+              lm,
+              stats.timestampMs,
+              video.videoWidth,
+              video.videoHeight,
+              handedness,
+              true
+            );
             setCheck(evalRes.check);
-
-            if (evalRes.check.allReady && evalRes.baseline) {
-              holdMsRef.current = Math.min(1800, holdMsRef.current + clampedDt);
-              setHoldProgress(holdMsRef.current / 1800);
-              if (holdMsRef.current >= 1800) {
-                lockedRef.current = true;
-                soundEngine.playCalibLock();
-                onCalibrated(stream, evalRes.baseline);
-                return;
-              }
-            } else {
-              holdMsRef.current = Math.max(0, holdMsRef.current - clampedDt * 1.4);
-              setHoldProgress(holdMsRef.current / 1800);
-            }
+            setHoldProgress(evalRes.progress);
 
             const ctx = canvas.getContext('2d');
             if (ctx) {
@@ -267,16 +260,23 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
                 canvas.height,
                 lm,
                 [],
-                evalRes.check.allReady ? '#78FF06' : '#38BDF8',
-                false
+                evalRes.check.handsVisible && evalRes.check.centered ? '#78FF06' : '#38BDF8',
+                false,
+                true
               );
             }
-          }
 
-          rafRef.current = requestAnimationFrame(detect);
-        };
-
-        rafRef.current = requestAnimationFrame(detect);
+            if (evalRes.completedBaseline) {
+              lockedRef.current = true;
+              loopHandle.stop();
+              loopStopRef.current = null;
+              soundEngine.playCalibLock();
+              onCalibrated(stream, evalRes.completedBaseline);
+            }
+          },
+          34
+        );
+        loopStopRef.current = loopHandle.stop;
       } catch (err) {
         if (cancelled) return;
         const classified = classifyCameraError(err);
@@ -306,7 +306,7 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
       cancelled = true;
       stopStreamAndLoop();
     };
-  }, [onCalibrated, queryPermission, retryCount, stopStreamAndLoop]);
+  }, [handedness, onCalibrated, queryPermission, retryCount, stopStreamAndLoop]);
 
   // Real-time permission watcher (Permissions API onchange + tab visibilitychange auto-retry)
   useEffect(() => {
@@ -389,8 +389,8 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
             <Camera className="w-5 h-5 text-[#78FF06] shrink-0" />
             <div className="min-w-0">
               <h2 className="font-display text-2xl leading-none text-white">Stance Calibration</h2>
-              <p className="text-[11px] text-slate-400 truncate">
-                Prop phone 5–7 ft away at chest height, straight front-facing
+              <p className="text-[11px] text-slate-400 leading-snug">
+                Processed locally on device · Never uploaded
               </p>
             </div>
           </div>
@@ -479,9 +479,11 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
             <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 p-6 text-center bg-[#090F1B]/92">
               <div className="w-10 h-10 rounded-full border-2 border-white/20 border-t-[#78FF06] animate-spin" />
               <p className="text-sm font-medium text-slate-200">
-                {isChecking ? 'Checking camera permission…' : 'Starting webcam & pose tracker…'}
+                {isChecking ? 'Checking camera permission…' : 'Camera চালু করে batting tracking শুরু হচ্ছে…'}
               </p>
-              <p className="text-xs text-slate-400">Allow camera permission when prompted, or skip below</p>
+              <p className="text-xs text-slate-400 max-w-sm">
+                ফ্রেমে কেবল আপনার batting stance ও হাতের গতি মাপা হয়; কোনো ভিডিও আপলোড বা ফেস রিকগনিশন করা হয় না।
+              </p>
               <button
                 type="button"
                 onClick={() => {
@@ -638,7 +640,7 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
           )}
         </div>
 
-        {/* Camera Placement Setup Guide + 3-Point Readiness Bar */}
+        {/* Camera Placement Setup Guide + 4-Step Calibration Progress */}
         {status !== 'error' && (
           <>
             <div className="grid grid-cols-2 sm:grid-cols-4 divide-y sm:divide-y-0 sm:divide-x divide-white/10 border-t border-white/10 bg-[#090F1B]/75 text-[11px] shrink-0">
@@ -654,15 +656,16 @@ export function CalibrationOverlay({ onCalibrated, onFallback }: CalibrationOver
                 </div>
               ))}
             </div>
-            <div className="grid grid-cols-3 divide-x divide-white/10 border-t border-white/10 text-xs shrink-0">
+            <div className="grid grid-cols-4 divide-x divide-white/10 border-t border-white/10 text-[11px] sm:text-xs shrink-0">
               {[
-                { label: 'Centered in Frame', ok: check.centered },
-                { label: 'Shoulders & Hips', ok: check.upperBodyVisible },
-                { label: 'Hands Visible', ok: check.handsVisible },
+                { label: 'Camera', ok: check.fpsReady },
+                { label: 'Upper Body', ok: check.upperBodyVisible && check.centered },
+                { label: 'Both Hands', ok: check.handsVisible },
+                { label: 'Stance Lock', ok: holdProgress > 0.25 && check.holdingStill },
               ].map((item) => (
-                <div key={item.label} className="py-2.5 px-2 sm:px-4 flex items-center justify-center gap-1.5 sm:gap-2">
+                <div key={item.label} className="py-2.5 px-1.5 sm:px-3 flex items-center justify-center gap-1 sm:gap-1.5">
                   <CheckCircle2
-                    className={`w-4 h-4 shrink-0 ${item.ok ? 'text-[#78FF06]' : 'text-slate-600'}`}
+                    className={`w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0 ${item.ok ? 'text-[#78FF06]' : 'text-slate-600'}`}
                   />
                   <span className={`truncate ${item.ok ? 'text-white font-medium' : 'text-slate-400'}`}>
                     {item.label}

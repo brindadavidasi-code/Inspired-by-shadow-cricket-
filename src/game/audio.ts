@@ -18,16 +18,23 @@ class SoundEngine {
 
   private ensureContext(): AudioContext | null {
     if (!this.soundEnabled && !this.crowdEnabled) return null;
-    if (!this.ctx && typeof window !== 'undefined') {
-      const AC = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (AC) {
-        this.ctx = new AC();
+    try {
+      if (!this.ctx && typeof window !== 'undefined') {
+        const AC =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (AC) {
+          this.ctx = new AC();
+        }
       }
+      if (this.ctx && this.ctx.state === 'suspended') {
+        this.ctx.resume().catch(() => {});
+      }
+      return this.ctx;
+    } catch {
+      this.ctx = null;
+      return null;
     }
-    if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
   }
 
   public startAmbientCrowd() {

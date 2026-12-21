@@ -319,7 +319,7 @@ export const DEFAULT_SETTINGS: SettingsState = {
   showBounceRing: true,
   soundEnabled: true,
   crowdEnabled: true,
-  controlMode: 'camera',
+  controlMode: 'swipe',
 };
 
 export const DEFAULT_STATS: SavedStats = {
@@ -337,14 +337,42 @@ export const DEFAULT_STATS: SavedStats = {
   perfectShots: 0,
 };
 
-const SETTINGS_KEY = 'shadow_cricket_settings_v1';
+const LEGACY_SETTINGS_KEY = 'shadow_cricket_settings_v1';
+const SETTINGS_KEY = 'shadow_cricket_settings_v2';
 const STATS_KEY = 'shadow_cricket_stats_v1';
 
 export function loadSettings(): SettingsState {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return DEFAULT_SETTINGS;
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) };
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<SettingsState>;
+      const mode =
+        parsed.controlMode === 'camera' || parsed.controlMode === 'buttons' || parsed.controlMode === 'swipe'
+          ? parsed.controlMode
+          : 'swipe';
+      return { ...DEFAULT_SETTINGS, ...parsed, controlMode: mode };
+    }
+    // One-time migration from v1: preserve user preferences, reset controlMode to Touch ('swipe')
+    const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_KEY);
+    if (legacyRaw) {
+      const legacy = JSON.parse(legacyRaw) as Partial<SettingsState>;
+      return {
+        ...DEFAULT_SETTINGS,
+        handedness: legacy.handedness === 'LHB' ? 'LHB' : 'RHB',
+        difficulty:
+          legacy.difficulty === 'club' || legacy.difficulty === 'pro' || legacy.difficulty === 'legend'
+            ? legacy.difficulty
+            : DEFAULT_SETTINGS.difficulty,
+        showBounceRing:
+          typeof legacy.showBounceRing === 'boolean' ? legacy.showBounceRing : DEFAULT_SETTINGS.showBounceRing,
+        soundEnabled:
+          typeof legacy.soundEnabled === 'boolean' ? legacy.soundEnabled : DEFAULT_SETTINGS.soundEnabled,
+        crowdEnabled:
+          typeof legacy.crowdEnabled === 'boolean' ? legacy.crowdEnabled : DEFAULT_SETTINGS.crowdEnabled,
+        controlMode: 'swipe',
+      };
+    }
+    return DEFAULT_SETTINGS;
   } catch {
     return DEFAULT_SETTINGS;
   }

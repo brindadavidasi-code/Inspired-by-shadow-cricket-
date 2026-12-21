@@ -27,11 +27,36 @@ export default defineConfig(() => {
           }
         },
       },
+      {
+        name: 'serve-source-zip',
+        configureServer(server) {
+          server.middlewares.use('/shadow-cricket-source.zip', (_req, res, next) => {
+            const zipPath = '/tmp/shadow-cricket-source.zip';
+            if (!fs.existsSync(zipPath)) {
+              next();
+              return;
+            }
+            const stat = fs.statSync(zipPath);
+            res.setHeader('Content-Type', 'application/zip');
+            res.setHeader('Content-Disposition', 'attachment; filename="shadow-cricket-source.zip"');
+            res.setHeader('Content-Length', String(stat.size));
+            res.setHeader('Cache-Control', 'no-store');
+            fs.createReadStream(zipPath).pipe(res);
+          });
+        },
+      },
     ],
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
-      include: ['react', 'react-dom', 'react-dom/client', 'lucide-react'],
+      include: [
+        'react',
+        'react-dom',
+        'react-dom/client',
+        'lucide-react',
+        'three',
+        'three/examples/jsm/environments/RoomEnvironment.js',
+      ],
     },
     resolve: {
       dedupe: ['react', 'react-dom'],
@@ -40,6 +65,8 @@ export default defineConfig(() => {
       },
     },
     server: {
+      // Allow AI Studio preview proxy host headers in Vite 8.
+      allowedHosts: true,
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
       hmr: process.env.DISABLE_HMR !== 'true',

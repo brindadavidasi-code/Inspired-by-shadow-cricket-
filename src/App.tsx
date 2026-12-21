@@ -16,7 +16,6 @@ import { MatchView } from './components/MatchView';
 import { ResultsView } from './components/ResultsView';
 import { TournamentView } from './components/TournamentView';
 import { soundEngine } from './game/audio';
-import { loadBowlerSprites } from './game/bowlerSprites';
 import {
   EMBLEM_IMAGE,
   FIELD_PRESETS,
@@ -88,10 +87,6 @@ export default function App() {
   const [settings, setSettings] = useState<SettingsState>(() => loadSettings());
   const [stats, setStats] = useState<SavedStats>(() => loadStats());
   const [showSettingsModal, setShowSettingsModal] = useState(false);
-
-  useEffect(() => {
-    loadBowlerSprites();
-  }, []);
 
   // Match setup state
   const [stadiumId, setStadiumId] = useState<StadiumId>('mumbai');

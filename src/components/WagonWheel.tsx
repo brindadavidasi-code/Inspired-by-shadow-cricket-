@@ -1,4 +1,5 @@
-import { FIELD_PRESETS } from '../game/data';
+import { worldToRadar2D } from '../game/field/fieldProjection';
+import { buildSharedFieldState } from '../game/field/fieldState';
 import type { BallRecord, FieldPresetId, Handedness } from '../game/types';
 
 interface WagonWheelProps {
@@ -20,8 +21,11 @@ export function WagonWheel({
   const cy = size / 2;
   const outerR = size * 0.43;
   const innerR = outerR * 0.48;
-  const mirror = handedness === 'RHB' ? 1 : -1;
-  const fielders = FIELD_PRESETS[fieldPreset].fielders;
+  const sharedField = buildSharedFieldState({
+    fieldPreset,
+    handedness,
+    role: 'batting',
+  });
 
   const getColor = (b: BallRecord) => {
     if (b.dismissal) return '#EF4444';
@@ -93,18 +97,16 @@ export function WagonWheel({
         LEG
       </text>
 
-      {/* Fielders */}
-      {fielders.map((f) => {
-        const rad = ((f.angle * mirror) * Math.PI) / 180;
-        const fx = cx + Math.sin(rad) * outerR * f.dist;
-        const fy = cy - Math.cos(rad) * outerR * f.dist;
+      {/* Fielders positioned from shared authoritative world coordinates */}
+      {sharedField.fielders.map((f) => {
+        const pt = worldToRadar2D(f, cx, cy, outerR);
         return (
           <circle
-            key={f.name}
-            cx={fx}
-            cy={fy}
-            r={Math.max(2, size * 0.016)}
-            fill="rgba(255,255,255,0.52)"
+            key={f.id}
+            cx={pt.px}
+            cy={pt.py}
+            r={Math.max(2.2, size * 0.02)}
+            fill="rgba(255,255,255,0.72)"
           />
         );
       })}

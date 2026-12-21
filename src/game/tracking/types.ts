@@ -1,0 +1,195 @@
+import type { BowlingSide, DeliverySpec, Handedness, ShotZone } from '../types';
+
+export type TrackingHealthState = 'GOOD' | 'LOW' | 'LOST' | 'CALIBRATING' | 'CAMERA_ERROR';
+
+export type CalibrationStepId =
+  | 'permission'
+  | 'camera_check'
+  | 'position_check'
+  | 'hands_check'
+  | 'stance_capture'
+  | 'ready';
+
+export type SwingPhase =
+  | 'READY'
+  | 'PREPARE'
+  | 'SWINGING'
+  | 'CONTACT_WINDOW'
+  | 'FOLLOW_THROUGH'
+  | 'RECOVERY';
+
+export type ShotClass =
+  | 'defensive'
+  | 'straight_drive'
+  | 'off_drive'
+  | 'leg_flick'
+  | 'pull_hook'
+  | 'cut'
+  | 'lofted';
+
+export interface WristSample {
+  x: number;
+  y: number;
+  t: number;
+}
+
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+export interface CalibrationBaseline {
+  shoulderMidX: number;
+  shoulderMidY: number;
+  shoulderWidth: number;
+  hipMidX: number;
+  hipMidY: number;
+  torsoHeight: number;
+  leftWristRest: Point2D;
+  rightWristRest: Point2D;
+  wristRestY: number;
+  handedness: Handedness;
+  mirrored: boolean;
+  aspectRatio: number;
+  qualityScore: number;
+  capturedAt: number;
+}
+
+export interface FramingCheck {
+  step: CalibrationStepId;
+  hasPose: boolean;
+  fpsReady: boolean;
+  centered: boolean;
+  upperBodyVisible: boolean;
+  handsVisible: boolean;
+  holdingStill: boolean;
+  hint: string;
+  allReady: boolean;
+  qualityScore: number;
+}
+
+export interface LandmarkQualitySnapshot {
+  health: 'GOOD' | 'LOW' | 'LOST';
+  internalScore: number; // 0..100 internal metric (never displayed as accuracy %)
+  frameAgeMs: number;
+  stale: boolean;
+  bothWristsOk: boolean;
+  dominantWristOk: boolean;
+  elbowsOk: boolean;
+  shouldersOk: boolean;
+  hipsOk: boolean;
+  inPosition: boolean;
+  userHint: string;
+  inPosCommand: string;
+}
+
+export interface LivePresenceStatus {
+  inPosition: boolean;
+  command: string;
+  confidence: number; // 0..100 internal quality metric
+  trackingState: 'good' | 'low' | 'lost';
+  health: 'GOOD' | 'LOW' | 'LOST';
+  hint: string;
+  stale: boolean;
+}
+
+export interface MotionSnapshot {
+  timestamp: number;
+  dtSec: number;
+  torso: number;
+  shoulderMid: Point2D;
+  shoulderWidth: number;
+  shoulderTilt: number;
+  wristSpeed: number; // torso-heights per sec
+  netDisp: number; // normalized screen units
+  dx: number;
+  dy: number;
+  startY: number;
+  endY: number;
+  endX: number;
+  elbowExtensionDelta: number; // positive = arm extending through ball
+  shoulderRotationDelta: number;
+  dominantSide: 'left' | 'right';
+  dualWristSync: number; // 0..1 how coherently both hands move together
+  activeTrail: WristSample[];
+}
+
+export interface SwingEventCandidate {
+  deliveryId: number;
+  timestamp: number;
+  estimatedContactAt: number;
+  phase: SwingPhase;
+  normalizedSpeed: number;
+  displacement: number;
+  torso: number;
+  dx: number;
+  dy: number;
+  startY: number;
+  endY: number;
+  endX: number;
+  shoulderMid: Point2D;
+  elbowExtensionDelta: number;
+  shoulderRotationDelta: number;
+  dualWristSync: number;
+  trackingHealth: 'GOOD' | 'LOW';
+  confidence: number; // 0..1
+  intent: 'defensive' | 'normal' | 'fast' | 'lofted';
+}
+
+export interface DeliveryContext {
+  deliveryId: number;
+  delivery: DeliverySpec;
+  flightProgress: number; // 0..1
+  flightDurationSec: number;
+}
+
+export interface DetectedSwing {
+  zone: ShotZone;
+  shotClass: ShotClass;
+  lofted: boolean;
+  speed: number;
+  powerScale: number; // 0.68..1.08
+  angleDeg: number;
+  timestamp: number;
+  estimatedContactAt: number;
+  confidence: number;
+  trackingQuality: 'GOOD' | 'LOW';
+  deliveryId: number;
+  timingDeltaOverride?: number;
+}
+
+export interface DetectedBowlRelease {
+  targetX: number;
+  targetZ: number;
+  releaseQuality: number;
+  speedKph: number;
+  side: BowlingSide;
+}
+
+export interface TrackingDiagnosticsSnapshot {
+  fps: number;
+  inferenceMs: number;
+  frameAgeMs: number;
+  droppedFrames: number;
+  health: TrackingHealthState;
+  internalScore: number;
+  swingPhase: SwingPhase;
+  runtimeLabel: string;
+  lastShotClass: ShotClass | null;
+  lastTiming: string | null;
+  lastDeliveryId: number | null;
+}
+
+export const LM = {
+  NOSE: 0,
+  L_SHOULDER: 11,
+  R_SHOULDER: 12,
+  L_ELBOW: 13,
+  R_ELBOW: 14,
+  L_WRIST: 15,
+  R_WRIST: 16,
+  L_HIP: 23,
+  R_HIP: 24,
+  L_KNEE: 25,
+  R_KNEE: 26,
+} as const;

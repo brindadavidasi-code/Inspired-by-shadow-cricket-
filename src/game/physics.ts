@@ -328,7 +328,8 @@ export function evaluateShot(
   stadiumId: StadiumId,
   handedness: Handedness,
   difficulty: Difficulty,
-  fieldPreset: FieldPresetId
+  fieldPreset: FieldPresetId,
+  powerScale = 1.0
 ): ShotOutcome {
   const outcome = evaluateShotCore(
     delivery,
@@ -338,7 +339,8 @@ export function evaluateShot(
     stadiumId,
     handedness,
     difficulty,
-    fieldPreset
+    fieldPreset,
+    powerScale
   );
 
   // Enforce authentic No-Ball cricket laws: cannot be Bowled/LBW/Caught off a No-Ball, +1 extra run added
@@ -367,7 +369,8 @@ function evaluateShotCore(
   stadiumId: StadiumId,
   handedness: Handedness,
   difficulty: Difficulty,
-  fieldPreset: FieldPresetId
+  fieldPreset: FieldPresetId,
+  powerScale = 1.0
 ): ShotOutcome {
   const stadium = getStadium(stadiumId);
   const effectiveX = lineRelativeToHandedness(
@@ -446,7 +449,7 @@ function evaluateShotCore(
   }
 
   const shot = getShotDef(shotZone);
-  const timing = getTimingBand(timingDelta, difficulty);
+  const rawTiming = getTimingBand(timingDelta, difficulty);
 
   // Check zone suitability (line + length)
   const lineMatch = shot.idealLines.includes(effectiveLine);
@@ -461,8 +464,13 @@ function evaluateShotCore(
   if (shot.foot === 'BACK' && delivery.lengthBand === 'yorker') zoneScore -= 0.4;
   if (shot.foot === 'FRONT' && delivery.lengthBand === 'short' && delivery.bounceMult > 1.25) zoneScore -= 0.3;
 
-  // Complete miss or terrible wrong shot
-  if (timing === 'MISSED' || zoneScore <= 0.05) {
+  // Graded contact: only extreme timing errors (|delta| > 0.88) or wild wrong-line swings whiff cleanly;
+  // moderate mistimed early/late swings near the ball line grade down into weak/edge contact.
+  const isExtremeMiss =
+    (rawTiming === 'MISSED' && (Math.abs(timingDelta) > 0.88 || zoneScore <= 0.16)) ||
+    zoneScore <= 0.05;
+
+  if (isExtremeMiss) {
     if (delivery.isWide) {
       return {
         runs: 1,
@@ -511,17 +519,28 @@ function evaluateShotCore(
     };
   }
 
-  // Quality score combining timing + zone fit + speed
-  const timingScore =
-    timing === 'PERFECT' ? 1.0 : timing === 'EARLY' || timing === 'LATE' ? 0.66 : 0.34;
-  const quality = clamp(timingScore * 0.68 + clamp(zoneScore, 0.2, 1) * 0.32, 0.18, 1.0);
+  // Moderate mistiming outside standard outerWin grades as VERY EARLY / VERY LATE weak contact
+  const timing: TimingRating =
+    rawTiming === 'MISSED' ? (timingDelta < 0 ? 'VERY EARLY' : 'VERY LATE') : rawTiming;
+  const isWeakEdge = rawTiming === 'MISSED';
+
+  // Quality score combining timing + zone fit + swing power
+  const timingScore = isWeakEdge
+    ? 0.24
+    : timing === 'PERFECT'
+      ? 1.0
+      : timing === 'EARLY' || timing === 'LATE'
+        ? 0.66
+        : 0.34;
+  const clampedPower = clamp(powerScale, 0.6, 1.15);
+  const quality = clamp((timingScore * 0.68 + clamp(zoneScore, 0.2, 1) * 0.32) * Math.min(1.06, 0.4 + clampedPower * 0.6), 0.16, 1.0);
 
   // Direction shifts slightly based on early/late timing
   const timingAngleShift = timingDelta * 34 * (shot.side === 'LEG' ? -1 : 1);
   const rawAngle = clamp(shot.baseAngle + timingAngleShift + rand(-7, 7), -150, 150);
   const radarAngle = rawAngle * mirrorSign;
 
-  // Check lofted risk for catches
+  // Check fielder proximity & lofted catch risk
   const fielders = FIELD_PRESETS[fieldPreset].fielders;
   let nearestFielder = fielders[0];
   let minAngularDiff = 999;
@@ -533,6 +552,34 @@ function evaluateShotCore(
       minAngularDiff = diff;
       nearestFielder = f;
     }
+  }
+
+  // Slow controlled defensive push -> soft block / safe single inside ring
+  if (!lofted && clampedPower <= 0.72) {
+    const pushRuns = minAngularDiff > 26 && timing === 'PERFECT' ? 1 : 0;
+    const blockAngle = shot.baseAngle * 0.45 * mirrorSign;
+    return {
+      runs: pushRuns,
+      isFour: false,
+      isSix: false,
+      isWide: false,
+      dismissal: null,
+      shotZone,
+      shotLabel: `${shot.label} · Defend`,
+      lofted: false,
+      timing,
+      timingDelta,
+      exitSpeedKph: Math.round(52 + quality * 28),
+      distanceM: pushRuns > 0 ? 22 : 9,
+      radarAngle: blockAngle,
+      radarDistFrac: pushRuns > 0 ? 0.34 : 0.16,
+      loftHeight: 0.05,
+      commentary:
+        pushRuns > 0
+          ? 'Soft hands! Tucked into the gap for a calm single.'
+          : 'Solid defensive block right under the eyes.',
+      ballLabel: delivery.label,
+    };
   }
 
   if (lofted) {
@@ -637,7 +684,7 @@ function evaluateShotCore(
   }
 
   // Grounded shots (safe, precision gap placement!)
-  const exitSpeed = Math.round((86 + quality * 60 * stadium.outfieldSpeed) * shot.powerMult * 0.96);
+  const exitSpeed = Math.round((86 + quality * 60 * stadium.outfieldSpeed) * shot.powerMult * 0.96 * clamp(0.65 + clampedPower * 0.35, 0.7, 1.06));
 
   if (timing === 'PERFECT' && zoneScore >= 0.6) {
     const gapBeat = minAngularDiff > 14 || quality >= 0.88;

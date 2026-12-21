@@ -1,5 +1,12 @@
 import { getCachedBowlerSprites, selectBowlerFrame } from './bowlerSprites';
-import { FIELD_PRESETS, getStadium } from './data';
+import { getStadium } from './data';
+import {
+  getWorldXViewSign,
+  projectSharedFielderToPitchCanvas,
+  viewXToWorldPitchX,
+  worldPitchXToViewX,
+} from './field/fieldProjection';
+import { buildSharedFieldState } from './field/fieldState';
 import type {
   DeliverySpec,
   FieldPresetId,
@@ -71,6 +78,7 @@ export interface RenderState {
   targetZ: number;
   hoverX: number | null;
   hoverZ: number | null;
+  showFieldDebug?: boolean;
   nowMs: number;
 }
 
@@ -128,10 +136,11 @@ export function screenToPitch(
   const screenZ = Math.pow(persp, 1 / 1.72);
   const physZ = role === 'bowling' ? (0.84 - screenZ) / 0.76 : screenZ;
   const halfW = g.topHalfW + (g.botHalfW - g.topHalfW) * persp;
-  const x = (sx - g.cx) / halfW;
-  if (Math.abs(x) > 1.25) return null;
+  const viewX = (sx - g.cx) / halfW;
+  if (Math.abs(viewX) > 1.25) return null;
+  const worldX = role === 'bowling' ? viewXToWorldPitchX(viewX, role) : viewX;
   return {
-    x: Math.max(-0.92, Math.min(0.92, x)),
+    x: Math.max(-0.92, Math.min(0.92, worldX)),
     z: Math.max(0.35, Math.min(0.96, physZ)),
   };
 }
@@ -145,44 +154,38 @@ function sampleFlightBallPos(
   role: InningsRole,
   rawT: number
 ): { px: number; py: number; gx: number; gy: number; scale: number; x: number; z: number; y: number } {
-  const startX =
-    role === 'bowling'
-      ? d.side === 'over'
-        ? -0.24
-        : 0.24
-      : d.side === 'over'
-        ? 0.28
-        : -0.28;
+  const worldStartX = d.side === 'over' ? 0.28 : -0.28;
   const physZ = 0.14 + rawT * 0.86;
   const z = role === 'bowling' ? bowlingScreenZ(physZ) : Math.max(0.14, 0.14 + rawT * 0.92);
-  let x = startX * (1 - rawT) + d.bounceX * rawT;
+  let worldX = worldStartX * (1 - rawT) + d.bounceX * rawT;
   let y = 0;
 
   if (role === 'bowling') {
     const bounceFrac = Math.max(0.20, Math.min(0.95, (d.bounceZ - 0.14) / 0.86));
     if (rawT <= bounceFrac) {
       const u = rawT / bounceFrac;
-      x = startX * (1 - u) + d.bounceX * u + d.swingAmount * Math.sin(u * Math.PI * 0.5) * 0.35;
+      worldX = worldStartX * (1 - u) + d.bounceX * u + d.swingAmount * Math.sin(u * Math.PI * 0.5) * 0.35;
       y = 0.48 * (1 - u * u);
     } else {
       const u = Math.min(1, (rawT - bounceFrac) / Math.max(0.06, 1 - bounceFrac));
-      x = d.bounceX + d.swingAmount * 0.35 + d.spinTurn * u * 0.38;
+      worldX = d.bounceX + d.swingAmount * 0.35 + d.spinTurn * u * 0.38;
       y = Math.max(0, 0.32 * d.bounceMult * Math.sin(u * Math.PI * 0.84));
     }
   } else if (z <= d.bounceZ) {
     const u = Math.max(0, (z - 0.14) / Math.max(0.12, d.bounceZ - 0.14));
-    x = startX * (1 - u) + d.bounceX * u + d.swingAmount * Math.sin(u * Math.PI * 0.5) * 0.45;
+    worldX = worldStartX * (1 - u) + d.bounceX * u + d.swingAmount * Math.sin(u * Math.PI * 0.5) * 0.45;
     y = 0.76 * (1 - u * u);
   } else {
     const u = (z - d.bounceZ) / Math.max(0.08, 1 - d.bounceZ);
-    x = d.bounceX + d.swingAmount * 0.45 + d.spinTurn * u * 0.46;
+    worldX = d.bounceX + d.swingAmount * 0.45 + d.spinTurn * u * 0.46;
     const peak = 0.38 * d.bounceMult;
     y = Math.max(0.04, peak * Math.sin(Math.min(1, u) * Math.PI * 0.85));
   }
 
-  const groundP = projectPitch(g, x, z, 0);
-  const ballP = projectPitch(g, x, z, y);
-  return { px: ballP.px, py: ballP.py, gx: groundP.px, gy: groundP.py, scale: ballP.scale, x, z, y };
+  const viewX = worldPitchXToViewX(worldX, role);
+  const groundP = projectPitch(g, viewX, z, 0);
+  const ballP = projectPitch(g, viewX, z, y);
+  return { px: ballP.px, py: ballP.py, gx: groundP.px, gy: groundP.py, scale: ballP.scale, x: viewX, z, y };
 }
 
 /**
@@ -195,14 +198,15 @@ function computeShotEndpoint(
   delivery: DeliverySpec | null
 ): { endX: number; endY: number; startX: number; startY: number; liftPeak: number; groundEndY: number } {
   const rad = (o.radarAngle * Math.PI) / 180;
+  const viewSign = getWorldXViewSign(role);
 
   if (role === 'bowling') {
     // Ball is hit FROM the far-end batsman (z = 0.08) OUT into the field / past the bowler!
-    const farImpactX = delivery ? delivery.bounceX * 0.5 : 0;
+    const farImpactX = worldPitchXToViewX(delivery ? delivery.bounceX * 0.5 : 0, 'bowling');
     const startP = projectPitch(g, farImpactX, 0.08, 0.25);
     const horizReach = (o.isSix ? 0.44 : o.isFour ? 0.40 : Math.max(0.18, o.radarDistFrac * 0.34)) * g.w;
     const forwardPush = Math.cos(rad); // +1 = straight back past bowler toward bottom camera
-    const endX = Math.max(g.w * 0.06, Math.min(g.w * 0.94, g.cx + Math.sin(rad) * horizReach));
+    const endX = Math.max(g.w * 0.06, Math.min(g.w * 0.94, g.cx + Math.sin(rad) * viewSign * horizReach));
     const travelDist = o.isSix ? g.h * 0.55 : o.isFour ? g.h * 0.48 : g.h * (0.18 + o.radarDistFrac * 0.3);
     const groundEndY = Math.max(g.topY - 12, Math.min(g.h * 0.95, startP.py + forwardPush * travelDist));
     const endY = o.isSix ? Math.max(g.h * 0.16, groundEndY - 80) : groundEndY;
@@ -217,7 +221,7 @@ function computeShotEndpoint(
   const startY = startP.py;
 
   const horizReach = (o.isSix ? 0.45 : o.isFour ? 0.41 : Math.max(0.16, o.radarDistFrac * 0.35)) * g.w;
-  const endX = Math.max(g.w * 0.06, Math.min(g.w * 0.94, g.cx + Math.sin(rad) * horizReach));
+  const endX = Math.max(g.w * 0.06, Math.min(g.w * 0.94, g.cx + Math.sin(rad) * viewSign * horizReach));
 
   // Forward shots fly deep toward topY/boundary rope; behind-square shots sweep laterally rather than snapping forward
   const forwardCos = Math.cos(rad);
@@ -640,8 +644,21 @@ function drawBowlingTargetGrid(ctx: CanvasRenderingContext2D, g: PitchGeom, stat
     }
   }
 
+  if (!isReleasePhase) {
+    // OFF / LEG crease markers consistent with opponentHandedness and bowling view orientation
+    const offViewSign = worldPitchXToViewX(state.opponentHandedness === 'RHB' ? 1 : -1, 'bowling');
+    const offEdge = projectPitch(g, offViewSign * 0.88, bowlingScreenZ(0.86));
+    const legEdge = projectPitch(g, -offViewSign * 0.88, bowlingScreenZ(0.86));
+    ctx.fillStyle = 'rgba(120, 255, 6, 0.78)';
+    ctx.font = '700 10px "JetBrains Mono", monospace';
+    ctx.textAlign = 'center';
+    ctx.fillText('OFF', offEdge.px, offEdge.py - 8);
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.78)';
+    ctx.fillText('LEG', legEdge.px, legEdge.py - 8);
+  }
+
   if (state.hoverX !== null && state.hoverZ !== null && state.phase === 'bowling_target') {
-    const hp = projectPitch(g, state.hoverX, bowlingScreenZ(state.hoverZ));
+    const hp = projectPitch(g, worldPitchXToViewX(state.hoverX, 'bowling'), bowlingScreenZ(state.hoverZ));
     ctx.strokeStyle = 'rgba(56, 189, 248, 0.55)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
@@ -649,7 +666,7 @@ function drawBowlingTargetGrid(ctx: CanvasRenderingContext2D, g: PitchGeom, stat
     ctx.stroke();
   }
 
-  const tp = projectPitch(g, state.targetX, bowlingScreenZ(state.targetZ));
+  const tp = projectPitch(g, worldPitchXToViewX(state.targetX, 'bowling'), bowlingScreenZ(state.targetZ));
   const pulse = 1 + Math.sin(state.nowMs * 0.008) * 0.14;
   ctx.strokeStyle = isReleasePhase ? '#38BDF8' : '#78FF06';
   ctx.lineWidth = 2.6;
@@ -678,7 +695,7 @@ function drawBounceRing(
     role === 'bowling'
       ? Math.max(0.20, Math.min(0.95, (delivery.bounceZ - 0.14) / 0.86))
       : Math.max(0.4, delivery.bounceZ);
-  const pos = projectPitch(g, delivery.bounceX, visualBounceZ);
+  const pos = projectPitch(g, worldPitchXToViewX(delivery.bounceX, role), visualBounceZ);
   const distToBounce = Math.max(0, 1 - progress / bounceProg);
   const ringScale = 0.62 + distToBounce * 1.15;
   const rx = 25 * pos.scale * ringScale;
@@ -766,7 +783,7 @@ function drawHawkeyeBadge(
   outcome: ShotOutcome | null
 ) {
   const visualBounceZ = role === 'bowling' ? bowlingScreenZ(d.bounceZ) : d.bounceZ;
-  const bp = projectPitch(g, d.bounceX, visualBounceZ);
+  const bp = projectPitch(g, worldPitchXToViewX(d.bounceX, role), visualBounceZ);
   const bx = Math.max(85, Math.min(g.w - 85, bp.px + 42));
   const by = Math.max(g.topY + 20, Math.min(g.botY - 60, bp.py - 12));
   const move = Math.abs(d.spinTurn) > 0.08 ? 'TURN' : Math.abs(d.swingAmount) > 0.08 ? 'SWING' : 'SEAM';
@@ -879,9 +896,13 @@ function drawFielders(ctx: CanvasRenderingContext2D, g: PitchGeom, state: Render
   const runSprite = sprites.fielder_run;
   const diveSprite = sprites.fielder_dive;
 
-  const fielders = FIELD_PRESETS[state.fieldPreset].fielders;
   const activeHand = state.role === 'batting' ? state.handedness : state.opponentHandedness;
-  const mirror = activeHand === 'RHB' ? 1 : -1;
+  const sharedField = buildSharedFieldState({
+    fieldPreset: state.fieldPreset,
+    handedness: activeHand,
+    role: state.role,
+    phase: state.phase,
+  });
   const chaseActive = state.phase === 'result' && Boolean(state.outcome && state.outcome.distanceM > 4);
   const shotEnd =
     chaseActive && state.outcome
@@ -890,71 +911,32 @@ function drawFielders(ctx: CanvasRenderingContext2D, g: PitchGeom, state: Render
 
   interface BaseFielder {
     idx: number;
+    id: string;
+    name: string;
+    side: 'OFF' | 'LEG' | 'STRAIGHT';
+    worldX: number;
+    worldZ: number;
     fx: number;
     fy: number;
-    sinA: number;
-    cosA: number;
     visible: boolean;
     facingBatterUpPitch: boolean;
   }
 
-  let leftVisible = 0;
-  let rightVisible = 0;
-
-  const baseCoords: BaseFielder[] = fielders.map((f, idx) => {
-    const rad = (f.angle * mirror * Math.PI) / 180;
-    const sinA = Math.sin(rad);
-    const cosA = Math.cos(rad);
-
-    let fx: number;
-    let fy: number;
-    let inPlayView: boolean;
-    let facingBatterUpPitch = false;
-
-    if (state.role === 'bowling') {
-      // In Bowling POV the far batsman is at z = 0.08, bowler at z = 1.0.
-      // Fielders in front of the batsman sit between z = 0.16 and z = 0.62, facing toward the batsman.
-      inPlayView = cosA >= -0.22 && Math.abs(sinA) >= 0.22;
-      const zField = Math.max(0.15, Math.min(0.60, 0.14 + Math.max(0, cosA) * 0.44 * f.dist));
-      const pPos = projectPitch(g, 0, zField);
-      const laneSign = sinA >= 0 ? 1 : -1;
-      const latFrac = Math.max(0.22, Math.abs(sinA)) * (0.42 + f.dist * 0.52);
-      const minClear = pPos.scale * 115 + 34;
-      const rawOffset = laneSign * latFrac * g.w * 0.46;
-      fx = Math.max(
-        g.w * 0.07,
-        Math.min(
-          g.w * 0.93,
-          Math.abs(rawOffset) < minClear ? g.cx + laneSign * minClear : g.cx + rawOffset
-        )
-      );
-      fy = pPos.py;
-      facingBatterUpPitch = zField > 0.20;
-    } else {
-      // Batting POV: outfielders sit beyond mid-pitch looking back toward the batter
-      inPlayView = cosA >= -0.18 && Math.abs(sinA) >= 0.28;
-      const rawFx = g.cx + sinA * g.w * 0.45 * f.dist;
-      const minPitchClear = g.topHalfW * 1.52;
-      fx =
-        Math.abs(rawFx - g.cx) < minPitchClear
-          ? g.cx + (sinA >= 0 ? 1 : -1) * minPitchClear
-          : Math.max(g.w * 0.07, Math.min(g.w * 0.93, rawFx));
-      fy = g.topY + 18 + (1 - cosA) * 82;
-    }
-
-    // Fixed consistent 5-fielder ring visible in EVERY phase so zero fielders pop in or teleport
-    let visible = false;
-    if (inPlayView) {
-      if (sinA < 0 && leftVisible < 2) {
-        visible = true;
-        leftVisible += 1;
-      } else if (sinA >= 0 && rightVisible < 3) {
-        visible = true;
-        rightVisible += 1;
-      }
-    }
-
-    return { idx, fx, fy, sinA, cosA, visible, facingBatterUpPitch };
+  const baseCoords: BaseFielder[] = sharedField.fielders.map((sf, idx) => {
+    const proj = projectSharedFielderToPitchCanvas(sf, g, state.role, projectPitch);
+    // Keep every active fielder from the shared preset visible across both views
+    return {
+      idx,
+      id: sf.id,
+      name: sf.name,
+      side: sf.side,
+      worldX: sf.worldX,
+      worldZ: sf.worldZ,
+      fx: proj.px,
+      fy: proj.py,
+      visible: sf.active,
+      facingBatterUpPitch: proj.facingUpPitch,
+    };
   });
 
   // Choose single chaser strictly among visible fielders nearest the shot landing area
@@ -1152,6 +1134,19 @@ function drawFielders(ctx: CanvasRenderingContext2D, g: PitchGeom, state: Render
     } else {
       ctx.fillStyle = '#0F172A';
       ctx.fillRect(fx - 6 * s, fy - 24 * s, 12 * s, 24 * s);
+    }
+
+    if (state.showFieldDebug) {
+      ctx.save();
+      ctx.font = '700 9px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      const label = `${base.id} ${base.side}`;
+      const tw = ctx.measureText(label).width + 8;
+      ctx.fillStyle = 'rgba(9, 15, 27, 0.85)';
+      ctx.fillRect(fx - tw * 0.5, fy - 42 * s - 12, tw, 12);
+      ctx.fillStyle = '#78FF06';
+      ctx.fillText(label, fx, fy - 42 * s - 3);
+      ctx.restore();
     }
   }
 }
@@ -1885,7 +1880,9 @@ function drawBowlerPovBatsman(ctx: CanvasRenderingContext2D, g: PitchGeom, state
   const sprites = getCachedBowlerSprites();
   const o = state.outcome;
   const activeHand = state.opponentHandedness;
-  const sideX = activeHand === 'RHB' ? -0.18 : 0.18;
+  const viewSign = getWorldXViewSign('bowling');
+  // In Bowling POV looking toward far striker, RHB stands on LEG side (screen-right = +0.18), LHB on screen-left (-0.18)
+  const sideX = activeHand === 'RHB' ? 0.18 : -0.18;
   const pos = projectPitch(g, sideX, 0.082);
   const s = pos.scale * 2.1;
   const x = pos.px;
@@ -1944,16 +1941,17 @@ function drawBowlerPovBatsman(ctx: CanvasRenderingContext2D, g: PitchGeom, state
   let swingTilt = 0;
   if (state.phase === 'result' && o && o.distanceM > 0) {
     const swingEase = Math.sin(Math.min(1, state.swingAnimProgress * 1.5) * Math.PI);
-    swingShiftX = (o.radarAngle > 0 ? 1 : -1) * swingEase * 5 * pos.scale;
-    swingTilt = (o.radarAngle > 0 ? 1 : -1) * swingEase * 0.08;
+    swingShiftX = (o.radarAngle > 0 ? 1 : -1) * viewSign * swingEase * 5 * pos.scale;
+    swingTilt = (o.radarAngle > 0 ? 1 : -1) * viewSign * swingEase * 0.08;
   }
 
-  // Match sprite swing direction with handedness & shot side
+  // Match sprite swing direction with bowling-POV orientation & shot side
+  const shotViewAngle = (o?.radarAngle ?? 0) * viewSign;
   const flipX =
     o
       ? activeHand === 'RHB'
-        ? o.radarAngle < -18
-        : o.radarAngle <= 18
+        ? shotViewAngle < -18
+        : shotViewAngle <= 18
       : activeHand === 'LHB';
 
   if (sprite) {
