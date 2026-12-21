@@ -21,7 +21,10 @@ import {
 } from './tracking/motionFeatures';
 import {
   getActivePoseRuntimeLabel,
+  getPoseRuntimeStatus,
   initPoseLandmarker,
+  nextMonotonicPoseTimestamp,
+  reinitPoseLandmarkerCpu,
   startPoseVideoLoop,
   type PoseLoopHandle,
   type VideoPoseLoopStats,
@@ -31,6 +34,7 @@ import { SwingStateMachine } from './tracking/swingStateMachine';
 import { TrackingDiagnosticsTracker } from './tracking/trackingDiagnostics';
 import {
   LM,
+  type BattingCommand,
   type CalibrationBaseline,
   type CalibrationStepId,
   type DeliveryContext,
@@ -62,14 +66,18 @@ export {
   evaluateFraming,
   evaluateLivePresence,
   getActivePoseRuntimeLabel,
+  getPoseRuntimeStatus,
   initPoseLandmarker,
   inspectLiveLandmarks,
+  nextMonotonicPoseTimestamp,
+  reinitPoseLandmarkerCpu,
   shouldTriggerRecalibration,
   startPoseVideoLoop,
   toDisplayX,
 };
 
 export type {
+  BattingCommand,
   CalibrationBaseline,
   CalibrationStepId,
   DeliveryContext,
@@ -148,20 +156,21 @@ export class SwingMotionDetector {
     nowMs: number,
     armed: boolean,
     deliveryCtx?: DeliveryContext | null,
-    qualityOverride?: LandmarkQualitySnapshot | null
+    qualityOverride?: LandmarkQualitySnapshot | null,
+    invertX = false
   ): DetectedSwing | null {
     const quality = qualityOverride ?? this.fallbackQuality.update(landmarks, nowMs, 0, true);
+    const activeId = deliveryCtx?.deliveryId ?? this.fallbackDeliverySeq;
     if (quality.health === 'LOST' || quality.stale || !landmarks || landmarks.length < 25) {
-      this.stateMachine.onTrackingLoss();
+      this.stateMachine.update(null, quality, baseline, nowMs, activeId, armed);
       return null;
     }
 
     const motion = this.extractor.extract(landmarks, baseline, nowMs, true);
-    const activeId = deliveryCtx?.deliveryId ?? this.fallbackDeliverySeq;
     const candidate = this.stateMachine.update(motion, quality, baseline, nowMs, activeId, armed);
     if (!candidate) return null;
 
-    return classifyCricketShot(candidate, baseline, handedness, deliveryCtx);
+    return classifyCricketShot(candidate, baseline, handedness, deliveryCtx, invertX);
   }
 }
 
@@ -174,12 +183,13 @@ export class SwingMotionDetector {
  *     wrist ht  -> length (yorker / full / good / short)
  */
 export class BowlingMotionDetector {
-  private wristFilter = new Point2DFilter(1.6, 0.07);
-  private shoulderYFilter = new OneEuroFilter(1.2, 0.03);
+  private wristFilter = new Point2DFilter(2.0, 3.0);
+  private shoulderYFilter = new OneEuroFilter(1.4, 0.5);
   private wristHistory: WristSample[] = [];
   private prevShoulderY: number | null = null;
   private energy = 0; // 0..1 run-up energy
   private lastReleaseAt = 0;
+  private activeArm: 'left' | 'right' = 'right';
   private sideHoldSide: BowlingSide | null = null;
   private sideHoldMs = 0;
   private lastTs = 0;
@@ -190,8 +200,11 @@ export class BowlingMotionDetector {
     this.wristHistory = [];
     this.prevShoulderY = null;
     this.energy = 0;
+    this.lastReleaseAt = 0;
+    this.activeArm = 'right';
     this.sideHoldSide = null;
     this.sideHoldMs = 0;
+    this.lastTs = 0;
   }
 
   public getTrail(): WristSample[] {
@@ -232,18 +245,58 @@ export class BowlingMotionDetector {
     const rs = landmarks[LM.R_SHOULDER];
     const lw = landmarks[LM.L_WRIST];
     const rw = landmarks[LM.R_WRIST];
+    const lVis = lw.visibility ?? 0;
+    const rVis = rw.visibility ?? 0;
+    const sVis = Math.max(ls.visibility ?? 0, rs.visibility ?? 0);
+    if (sVis < 0.2 || Math.max(lVis, rVis) < 0.2) {
+      this.energy = Math.max(0, this.energy - dtMs * 0.0004);
+      return {
+        paceEnergy: this.energy,
+        projectedKph: Math.round(118 + this.energy * 36),
+        suggestedSide: null,
+        release: null,
+      };
+    }
+
     const shoulderY = this.shoulderYFilter.filter((ls.y + rs.y) * 0.5, nowMs);
     const shoulderX = toDisplayX((ls.x + rs.x) * 0.5, true);
-    const torso = baseline?.torsoHeight ?? Math.max(0.16, Math.abs(landmarks[LM.L_HIP].y - shoulderY));
+    const torso =
+      baseline?.torsoHeight ?? Math.max(0.16, Math.abs(landmarks[LM.L_HIP].y - shoulderY));
 
     const lScreenX = toDisplayX(lw.x, true);
     const rScreenX = toDisplayX(rw.x, true);
-    const useRight = rw.y <= lw.y;
+    // Hysteresis prevents mid-swing arm swaps that create false velocity spikes
+    if (lVis >= 0.22 && rVis < 0.18) {
+      if (this.activeArm !== 'left') {
+        this.activeArm = 'left';
+        this.wristFilter.reset();
+        this.wristHistory = [];
+      }
+    } else if (rVis >= 0.22 && lVis < 0.18) {
+      if (this.activeArm !== 'right') {
+        this.activeArm = 'right';
+        this.wristFilter.reset();
+        this.wristHistory = [];
+      }
+    } else {
+      const switchThreshold = torso * 0.14;
+      if (this.activeArm === 'right' && lw.y + switchThreshold < rw.y && lVis >= 0.22) {
+        this.activeArm = 'left';
+        this.wristFilter.reset();
+        this.wristHistory = [];
+      } else if (this.activeArm === 'left' && rw.y + switchThreshold < lw.y && rVis >= 0.22) {
+        this.activeArm = 'right';
+        this.wristFilter.reset();
+        this.wristHistory = [];
+      }
+    }
+
+    const useRight = this.activeArm === 'right';
     const rawW = useRight ? { x: rScreenX, y: rw.y } : { x: lScreenX, y: lw.y };
     const activeW = this.wristFilter.filter(rawW.x, rawW.y, nowMs);
 
     this.wristHistory.push({ x: activeW.x, y: activeW.y, t: nowMs });
-    while (this.wristHistory.length > 0 && nowMs - this.wristHistory[0].t > 260) {
+    while (this.wristHistory.length > 0 && nowMs - this.wristHistory[0].t > 280) {
       this.wristHistory.shift();
     }
 
@@ -271,8 +324,8 @@ export class BowlingMotionDetector {
     }
 
     let suggestedSide: BowlingSide | null = null;
-    const lRaised = lw.y < shoulderY - torso * 0.25 && rw.y > shoulderY;
-    const rRaised = rw.y < shoulderY - torso * 0.25 && lw.y > shoulderY;
+    const lRaised = lVis >= 0.22 && lw.y < shoulderY - torso * 0.25 && rw.y > shoulderY;
+    const rRaised = rVis >= 0.22 && rw.y < shoulderY - torso * 0.25 && lw.y > shoulderY;
     if (lRaised || rRaised) {
       const targetSide: BowlingSide = lRaised ? 'around' : 'over';
       if (targetSide !== currentSide) {
@@ -293,20 +346,25 @@ export class BowlingMotionDetector {
     }
 
     let release: DetectedBowlRelease | null = null;
-    if (armed && nowMs - this.lastReleaseAt > 1050 && this.wristHistory.length >= 4) {
-      const start = this.wristHistory[0];
-      const peakMinY = Math.min(...this.wristHistory.map((p) => p.y));
+    if (armed && nowMs - this.lastReleaseAt > 950 && this.wristHistory.length >= 3) {
+      let peakIdx = 0;
+      for (let i = 1; i < this.wristHistory.length; i++) {
+        if (this.wristHistory[i].y < this.wristHistory[peakIdx].y) {
+          peakIdx = i;
+        }
+      }
+      const peak = this.wristHistory[peakIdx];
       const end = this.wristHistory[this.wristHistory.length - 1];
-      const dtSec = Math.max(0.05, (end.t - start.t) / 1000);
-      const downVel = (end.y - peakMinY) / dtSec / torso;
-      const wasHigh = peakMinY < shoulderY - torso * 0.1;
+      const dtDown = Math.max(0.035, (end.t - peak.t) / 1000);
+      const downVel = peakIdx < this.wristHistory.length - 1 ? (end.y - peak.y) / dtDown / torso : 0;
+      const wasHigh = peak.y < shoulderY - torso * 0.08;
 
-      if (wasHigh && downVel > 1.65) {
+      if (wasHigh && downVel > 1.35) {
         this.lastReleaseAt = nowMs;
         const tilt = (end.x - shoulderX) / Math.max(0.14, torso);
         const targetX = Math.max(-0.74, Math.min(0.74, tilt * 0.92));
 
-        const relH = (shoulderY - peakMinY) / Math.max(0.14, torso);
+        const relH = (shoulderY - peak.y) / Math.max(0.14, torso);
         const targetZ = Math.max(0.38, Math.min(0.95, 0.56 + relH * 0.42));
 
         const quality = Math.max(
@@ -377,7 +435,7 @@ export function drawPoseSkeleton(
   for (const [aIdx, bIdx] of SKELETON_EDGES) {
     const a = landmarks[aIdx];
     const b = landmarks[bIdx];
-    if ((a.visibility ?? 0) < 0.28 || (b.visibility ?? 0) < 0.28) continue;
+    if ((a.visibility ?? 0) < 0.2 || (b.visibility ?? 0) < 0.2) continue;
     ctx.beginPath();
     ctx.moveTo(toDisplayX(a.x, true) * w, a.y * h);
     ctx.lineTo(toDisplayX(b.x, true) * w, b.y * h);
@@ -399,7 +457,7 @@ export function drawPoseSkeleton(
   ];
   for (const id of jointIds) {
     const pt = landmarks[id];
-    if ((pt.visibility ?? 0) < 0.28) continue;
+    if ((pt.visibility ?? 0) < 0.2) continue;
     const isWrist = id === LM.L_WRIST || id === LM.R_WRIST;
     ctx.fillStyle = isWrist ? '#FFC20F' : '#FFFFFF';
     ctx.beginPath();

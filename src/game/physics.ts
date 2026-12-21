@@ -1,3 +1,9 @@
+import {
+  classifySwingTiming,
+  evaluateBallContact,
+  type ContactResult,
+  type TimingClass,
+} from './battingPipeline';
 import { FIELD_PRESETS, getShotDef, getStadium } from './data';
 import type {
   BowlingSide,
@@ -69,8 +75,12 @@ export function generateDelivery(
   const isSpin = kind === 'off_spin' || kind === 'leg_spin' || kind === 'googly';
   const style: BowlingStyle = isSpin ? 'spin' : 'fast';
 
-  let speedKph = isSpin ? rand(82, 96) : rand(132, 148);
-  speedKph = Math.round(speedKph * diffMult);
+  let speedKph = isSpin ? rand(68, 92) : rand(98, 122);
+  if (difficulty === 'legend') {
+    speedKph = isSpin ? rand(80, 96) : rand(118, 134);
+  } else if (difficulty === 'club') {
+    speedKph = isSpin ? rand(65, 82) : rand(88, 108);
+  }
 
   let bounceX = rand(-0.36, 0.52);
   let bounceZ = rand(0.62, 0.8);
@@ -105,7 +115,7 @@ export function generateDelivery(
       break;
     case 'bouncer':
       label = 'Bouncer';
-      speedKph = Math.round(rand(138, 152) * diffMult);
+      speedKph = Math.round(speedKph * 1.08);
       bounceX = rand(-0.32, 0.32);
       bounceZ = rand(0.36, 0.51);
       bounceMult = stadium.bounceFactor * 1.48;
@@ -113,7 +123,7 @@ export function generateDelivery(
       break;
     case 'yorker':
       label = 'Yorker';
-      speedKph = Math.round(rand(136, 150) * diffMult);
+      speedKph = Math.round(speedKph * 1.05);
       bounceX = rand(-0.24, 0.28);
       bounceZ = rand(0.89, 0.96);
       bounceMult = stadium.bounceFactor * 0.58;
@@ -121,7 +131,7 @@ export function generateDelivery(
       break;
     case 'full_toss':
       label = 'Full Toss';
-      speedKph = Math.round(rand(122, 138) * diffMult);
+      speedKph = Math.round(speedKph * 0.96);
       bounceX = rand(-0.3, 0.42);
       bounceZ = 0.98;
       bounceMult = 0.65;
@@ -271,18 +281,6 @@ export function buildPlayerDelivery(
   };
 }
 
-function getTimingBand(delta: number, difficulty: Difficulty): TimingRating {
-  const abs = Math.abs(delta);
-  const perfWin = difficulty === 'club' ? 0.2 : difficulty === 'pro' ? 0.145 : 0.105;
-  const goodWin = difficulty === 'club' ? 0.42 : difficulty === 'pro' ? 0.34 : 0.26;
-  const outerWin = difficulty === 'club' ? 0.68 : difficulty === 'pro' ? 0.56 : 0.46;
-
-  if (abs <= perfWin) return 'PERFECT';
-  if (abs <= goodWin) return delta < 0 ? 'EARLY' : 'LATE';
-  if (abs <= outerWin) return delta < 0 ? 'VERY EARLY' : 'VERY LATE';
-  return 'MISSED';
-}
-
 function lineRelativeToHandedness(x: number, handedness: Handedness): number {
   return handedness === 'RHB' ? x : -x;
 }
@@ -320,6 +318,12 @@ const WICKET_CAUGHT_LINES = [
   'Caught! Great awareness under the high ball!',
 ];
 
+export interface ShotEvaluationTimingOptions {
+  /** Signed ms offset relative to predicted contact (negative = early, positive = late). */
+  timingOffsetMs?: number;
+  flightDurationSec?: number;
+}
+
 export function evaluateShot(
   delivery: DeliverySpec,
   shotZone: ShotZone | null,
@@ -329,7 +333,8 @@ export function evaluateShot(
   handedness: Handedness,
   difficulty: Difficulty,
   fieldPreset: FieldPresetId,
-  powerScale = 1.0
+  powerScale = 1.0,
+  timingOptions?: ShotEvaluationTimingOptions
 ): ShotOutcome {
   const outcome = evaluateShotCore(
     delivery,
@@ -340,7 +345,8 @@ export function evaluateShot(
     handedness,
     difficulty,
     fieldPreset,
-    powerScale
+    powerScale,
+    timingOptions
   );
 
   // Enforce authentic No-Ball cricket laws: cannot be Bowled/LBW/Caught off a No-Ball, +1 extra run added
@@ -370,14 +376,14 @@ function evaluateShotCore(
   handedness: Handedness,
   difficulty: Difficulty,
   fieldPreset: FieldPresetId,
-  powerScale = 1.0
+  powerScale = 1.0,
+  timingOptions?: ShotEvaluationTimingOptions
 ): ShotOutcome {
   const stadium = getStadium(stadiumId);
   const effectiveX = lineRelativeToHandedness(
     delivery.bounceX + delivery.swingAmount * 0.42 + delivery.spinTurn * 0.36,
     handedness
   );
-  const effectiveLine = classifyLine(effectiveX);
   const mirrorSign = handedness === 'RHB' ? 1 : -1;
 
   // Player left the ball / didn't swing
@@ -401,17 +407,18 @@ function evaluateShotCore(
         loftHeight: 0,
         commentary: 'Wide called! Extra run added to the total.',
         ballLabel: delivery.label,
+        timingClass: 'MISSED',
+        contactResult: 'MISS',
       };
     }
 
     if (delivery.targetHitStumps) {
-      const bowled = Math.abs(effectiveX) < 0.21;
       return {
         runs: 0,
         isFour: false,
         isSix: false,
         isWide: false,
-        dismissal: bowled ? 'BOWLED' : 'LBW',
+        dismissal: 'BOWLED',
         shotZone: null,
         shotLabel: 'No Shot',
         lofted: false,
@@ -422,8 +429,10 @@ function evaluateShotCore(
         radarAngle: 0,
         radarDistFrac: 0.05,
         loftHeight: 0,
-        commentary: bowled ? pick(WICKET_BOWLED_LINES) : 'Trapped plumb in front! Umpire raises the finger.',
+        commentary: pick(WICKET_BOWLED_LINES),
         ballLabel: delivery.label,
+        timingClass: 'MISSED',
+        contactResult: 'MISS',
       };
     }
 
@@ -445,32 +454,38 @@ function evaluateShotCore(
       loftHeight: 0,
       commentary: 'Left alone safely outside the stumps.',
       ballLabel: delivery.label,
+      timingClass: 'MISSED',
+      contactResult: 'MISS',
     };
   }
 
   const shot = getShotDef(shotZone);
-  const rawTiming = getTimingBand(timingDelta, difficulty);
+  const flightDurationSec = timingOptions?.flightDurationSec ?? 1.0;
+  const derivedOffsetMs =
+    typeof timingOptions?.timingOffsetMs === 'number'
+      ? timingOptions.timingOffsetMs
+      : timingDelta * Math.max(260, Math.min(540, flightDurationSec * 420));
 
-  // Check zone suitability (line + length)
-  const lineMatch = shot.idealLines.includes(effectiveLine);
-  const lengthMatch = shot.idealLengths.includes(delivery.lengthBand);
-  let zoneScore = (lineMatch ? 0.55 : 0.12) + (lengthMatch ? 0.45 : 0.15);
+  const timingEval = classifySwingTiming(derivedOffsetMs, difficulty, flightDurationSec);
+  const contactEval = evaluateBallContact(
+    delivery,
+    shotZone,
+    derivedOffsetMs,
+    handedness,
+    difficulty
+  );
 
-  // Penalize clearly opposite-side shots (e.g., Cover Drive on Down Leg, Pull on Yorker)
-  const oppositeSide =
-    (shot.side === 'OFF' && (effectiveLine === 'leg_stump' || effectiveLine === 'down_leg')) ||
-    (shot.side === 'LEG' && (effectiveLine === 'outside_off' || effectiveLine === 'wide_off'));
-  if (oppositeSide) zoneScore -= 0.35;
-  if (shot.foot === 'BACK' && delivery.lengthBand === 'yorker') zoneScore -= 0.4;
-  if (shot.foot === 'FRONT' && delivery.lengthBand === 'short' && delivery.bounceMult > 1.25) zoneScore -= 0.3;
+  const effectiveDelta =
+    typeof timingOptions?.timingOffsetMs === 'number'
+      ? timingEval.normalizedDelta
+      : timingDelta;
+  const zoneScore = contactEval.zoneScore;
+  const timingClass: TimingClass = timingEval.timingClass;
+  const contactResult: ContactResult = contactEval.contactResult;
+  const roundedOffsetMs = Math.round(derivedOffsetMs);
 
-  // Graded contact: only extreme timing errors (|delta| > 0.88) or wild wrong-line swings whiff cleanly;
-  // moderate mistimed early/late swings near the ball line grade down into weak/edge contact.
-  const isExtremeMiss =
-    (rawTiming === 'MISSED' && (Math.abs(timingDelta) > 0.88 || zoneScore <= 0.16)) ||
-    zoneScore <= 0.05;
-
-  if (isExtremeMiss) {
+  // Genuine miss only when the ball is physically unreachable (far too early, past contact, or wrong line)
+  if (contactResult === 'MISS') {
     if (delivery.isWide) {
       return {
         runs: 1,
@@ -482,7 +497,7 @@ function evaluateShotCore(
         shotLabel: shot.label,
         lofted,
         timing: 'MISSED',
-        timingDelta,
+        timingDelta: effectiveDelta,
         exitSpeedKph: 0,
         distanceM: 0,
         radarAngle: shot.baseAngle * mirrorSign,
@@ -490,10 +505,21 @@ function evaluateShotCore(
         loftHeight: 0,
         commentary: 'Swing and a miss, but the umpire stretches wide!',
         ballLabel: delivery.label,
+        timingClass,
+        contactResult: 'MISS',
+        timingOffsetMs: roundedOffsetMs,
       };
     }
 
-    const hitStumps = delivery.targetHitStumps && Math.random() < (difficulty === 'legend' ? 0.85 : 0.68);
+    const hitStumps =
+      delivery.targetHitStumps && Math.random() < (difficulty === 'legend' ? 0.85 : 0.68);
+    const missCommentary = hitStumps
+      ? pick(WICKET_BOWLED_LINES)
+      : contactEval.reason === 'wrong_line'
+        ? `Wrong line against the ${delivery.label.toLowerCase()} — beaten!`
+        : contactEval.reason === 'too_early'
+          ? 'Swung way too early — the ball had not arrived yet!'
+          : 'Swung too late — the ball had already zipped past the bat!';
     return {
       runs: 0,
       isFour: false,
@@ -503,41 +529,56 @@ function evaluateShotCore(
       shotZone,
       shotLabel: shot.label,
       lofted,
-      timing: zoneScore <= 0.05 ? 'WRONG SHOT' : 'MISSED',
-      timingDelta,
+      timing: contactEval.reason === 'wrong_line' ? 'WRONG SHOT' : 'MISSED',
+      timingDelta: effectiveDelta,
       exitSpeedKph: 0,
       distanceM: 0,
       radarAngle: shot.baseAngle * mirrorSign,
       radarDistFrac: 0.05,
       loftHeight: 0,
-      commentary: hitStumps
-        ? pick(WICKET_BOWLED_LINES)
-        : zoneScore <= 0.05
-          ? `Wrong shot selection against the ${delivery.label.toLowerCase()} — beaten!`
-          : `Beaten for pace! Swung ${timingDelta < 0 ? 'too early' : 'too late'}.`,
+      commentary: missCommentary,
       ballLabel: delivery.label,
+      timingClass,
+      contactResult: 'MISS',
+      timingOffsetMs: roundedOffsetMs,
     };
   }
 
-  // Moderate mistiming outside standard outerWin grades as VERY EARLY / VERY LATE weak contact
+  // Every HIT or EDGE shot preserves its honest timing classification (EARLY / PERFECT / LATE)
+  const isEdge = contactResult === 'EDGE';
   const timing: TimingRating =
-    rawTiming === 'MISSED' ? (timingDelta < 0 ? 'VERY EARLY' : 'VERY LATE') : rawTiming;
-  const isWeakEdge = rawTiming === 'MISSED';
+    timingClass === 'PERFECT'
+      ? 'PERFECT'
+      : timingEval.severity === 'slight'
+        ? timingClass === 'EARLY'
+          ? 'EARLY'
+          : 'LATE'
+        : timingClass === 'EARLY'
+          ? 'VERY EARLY'
+          : 'VERY LATE';
 
-  // Quality score combining timing + zone fit + swing power
-  const timingScore = isWeakEdge
-    ? 0.24
-    : timing === 'PERFECT'
+  // Quality score combining timing + zone fit + contact type + swing power
+  const timingScore =
+    timingClass === 'PERFECT'
       ? 1.0
-      : timing === 'EARLY' || timing === 'LATE'
-        ? 0.66
-        : 0.34;
+      : timingEval.severity === 'slight'
+        ? 0.68
+        : timingEval.severity === 'moderate'
+          ? 0.36
+          : 0.24;
   const clampedPower = clamp(powerScale, 0.6, 1.15);
-  const quality = clamp((timingScore * 0.68 + clamp(zoneScore, 0.2, 1) * 0.32) * Math.min(1.06, 0.4 + clampedPower * 0.6), 0.16, 1.0);
+  const contactPenalty = isEdge ? 0.62 : 1.0;
+  const quality = clamp(
+    (timingScore * 0.76 + clamp(zoneScore, 0.3, 1) * 0.24) *
+      contactPenalty *
+      Math.min(1.18, 0.55 + clampedPower * 0.65),
+    0.28,
+    1.0
+  );
 
-  // Direction shifts slightly based on early/late timing
-  const timingAngleShift = timingDelta * 34 * (shot.side === 'LEG' ? -1 : 1);
-  const rawAngle = clamp(shot.baseAngle + timingAngleShift + rand(-7, 7), -150, 150);
+  // Direction shifts moderately based on early/late timing without inverting the chosen shot side
+  const timingAngleShift = effectiveDelta * 26 * (shot.side === 'LEG' ? -1 : 1);
+  const rawAngle = clamp(shot.baseAngle + timingAngleShift + rand(-6, 6), -150, 150);
   const radarAngle = rawAngle * mirrorSign;
 
   // Check fielder proximity & lofted catch risk
@@ -554,11 +595,19 @@ function evaluateShotCore(
     }
   }
 
+  const withContactMeta = (res: ShotOutcome): ShotOutcome => ({
+    ...res,
+    timingDelta: effectiveDelta,
+    timingClass,
+    contactResult,
+    timingOffsetMs: roundedOffsetMs,
+  });
+
   // Slow controlled defensive push -> soft block / safe single inside ring
   if (!lofted && clampedPower <= 0.72) {
     const pushRuns = minAngularDiff > 26 && timing === 'PERFECT' ? 1 : 0;
     const blockAngle = shot.baseAngle * 0.45 * mirrorSign;
-    return {
+    return withContactMeta({
       runs: pushRuns,
       isFour: false,
       isSix: false,
@@ -568,18 +617,21 @@ function evaluateShotCore(
       shotLabel: `${shot.label} · Defend`,
       lofted: false,
       timing,
-      timingDelta,
+      timingDelta: effectiveDelta,
       exitSpeedKph: Math.round(52 + quality * 28),
       distanceM: pushRuns > 0 ? 22 : 9,
       radarAngle: blockAngle,
       radarDistFrac: pushRuns > 0 ? 0.34 : 0.16,
       loftHeight: 0.05,
-      commentary:
-        pushRuns > 0
+      commentary: isEdge
+        ? timingClass === 'EARLY'
+          ? 'Leading edge off the defensive push — drops harmlessly.'
+          : 'Thick outside edge defending late — rolls away safely.'
+        : pushRuns > 0
           ? 'Soft hands! Tucked into the gap for a calm single.'
           : 'Solid defensive block right under the eyes.',
       ballLabel: delivery.label,
-    };
+    });
   }
 
   if (lofted) {
@@ -589,10 +641,12 @@ function evaluateShotCore(
         ? zoneScore > 0.7 ? 0.02 : 0.14
         : timing === 'EARLY' || timing === 'LATE'
           ? minAngularDiff < 24 ? 0.44 : 0.18
-          : 0.68;
+          : isEdge
+            ? 0.56
+            : 0.68;
 
     if (Math.random() < catchChance) {
-      return {
+      return withContactMeta({
         runs: 0,
         isFour: false,
         isSix: false,
@@ -602,21 +656,23 @@ function evaluateShotCore(
         shotLabel: `${shot.label} · Lofted`,
         lofted: true,
         timing,
-        timingDelta,
+        timingDelta: effectiveDelta,
         exitSpeedKph: Math.round(92 + quality * 36),
         distanceM: Math.round(48 + quality * 22),
         radarAngle,
         radarDistFrac: 0.72 + quality * 0.14,
         loftHeight: 0.88,
         caughtBy: nearestFielder.name,
-        commentary: `In the air... ${nearestFielder.name} settles underneath and takes it!`,
+        commentary: isEdge
+          ? `Top edge ${timingClass === 'EARLY' ? 'swung early' : 'swung late'}... ${nearestFielder.name} takes it cleanly!`
+          : `In the air... ${nearestFielder.name} settles underneath and takes it!`,
         ballLabel: delivery.label,
-      };
+      });
     }
 
-    if (quality >= 0.78) {
+    if (quality >= 0.78 && !isEdge) {
       const dist = Math.round(74 + quality * 29 * stadium.outfieldSpeed * shot.powerMult * 0.94);
-      return {
+      return withContactMeta({
         runs: 6,
         isFour: false,
         isSix: true,
@@ -626,7 +682,7 @@ function evaluateShotCore(
         shotLabel: `${shot.label} · Lofted`,
         lofted: true,
         timing,
-        timingDelta,
+        timingDelta: effectiveDelta,
         exitSpeedKph: Math.round(132 + quality * 32),
         distanceM: dist,
         radarAngle,
@@ -634,12 +690,12 @@ function evaluateShotCore(
         loftHeight: 0.95,
         commentary: `${pick(SIX_LINES)} (${dist}m)`,
         ballLabel: delivery.label,
-      };
+      });
     }
 
-    if (quality >= 0.52) {
+    if (quality >= 0.52 && !isEdge) {
       const isFour = minAngularDiff > 16 || Math.random() < 0.62;
-      return {
+      return withContactMeta({
         runs: isFour ? 4 : 2,
         isFour,
         isSix: false,
@@ -649,7 +705,7 @@ function evaluateShotCore(
         shotLabel: `${shot.label} · Lofted`,
         lofted: true,
         timing,
-        timingDelta,
+        timingDelta: effectiveDelta,
         exitSpeedKph: Math.round(108 + quality * 26),
         distanceM: isFour ? Math.round(64 + rand(2, 6)) : Math.round(42 + rand(4, 14)),
         radarAngle,
@@ -659,10 +715,10 @@ function evaluateShotCore(
           ? 'Clears the inner ring and bounces over the rope for four!'
           : 'Drops safely in the outfield gap — they hustle back for two.',
         ballLabel: delivery.label,
-      };
+      });
     }
 
-    return {
+    return withContactMeta({
       runs: 1,
       isFour: false,
       isSix: false,
@@ -672,21 +728,30 @@ function evaluateShotCore(
       shotLabel: `${shot.label} · Lofted`,
       lofted: true,
       timing,
-      timingDelta,
+      timingDelta: effectiveDelta,
       exitSpeedKph: Math.round(78 + quality * 24),
       distanceM: Math.round(28 + quality * 18),
       radarAngle,
       radarDistFrac: 0.48,
       loftHeight: 0.45,
-      commentary: 'Lofted off the toe of the bat — lands short for a single.',
+      commentary: isEdge
+        ? timingClass === 'EARLY'
+          ? 'Mistimed early loft off the toe — lands short for a single.'
+          : 'Sliced late off the edge — drops in safely for a single.'
+        : 'Lofted off the toe of the bat — lands short for a single.',
       ballLabel: delivery.label,
-    };
+    });
   }
 
   // Grounded shots (safe, precision gap placement!)
-  const exitSpeed = Math.round((86 + quality * 60 * stadium.outfieldSpeed) * shot.powerMult * 0.96 * clamp(0.65 + clampedPower * 0.35, 0.7, 1.06));
+  const exitSpeed = Math.round(
+    (86 + quality * 60 * stadium.outfieldSpeed) *
+      shot.powerMult *
+      0.96 *
+      clamp(0.65 + clampedPower * 0.35, 0.7, 1.06)
+  );
 
-  if (timing === 'PERFECT' && zoneScore >= 0.6) {
+  if (timing === 'PERFECT' && !isEdge && zoneScore >= 0.6) {
     const gapBeat = minAngularDiff > 14 || quality >= 0.88;
     if (gapBeat) {
       let fourAngle = radarAngle;
@@ -695,7 +760,7 @@ function evaluateShotCore(
         const pushDir = radarAngle >= fAng ? 1 : -1;
         fourAngle = clamp(fAng + pushDir * 21, -148, 148);
       }
-      return {
+      return withContactMeta({
         runs: 4,
         isFour: true,
         isSix: false,
@@ -705,7 +770,7 @@ function evaluateShotCore(
         shotLabel: shot.label,
         lofted: false,
         timing,
-        timingDelta,
+        timingDelta: effectiveDelta,
         exitSpeedKph: exitSpeed,
         distanceM: Math.round(65 + rand(2, 7)),
         radarAngle: fourAngle,
@@ -713,9 +778,9 @@ function evaluateShotCore(
         loftHeight: 0.14,
         commentary: pick(FOUR_LINES),
         ballLabel: delivery.label,
-      };
+      });
     }
-    return {
+    return withContactMeta({
       runs: Math.random() < 0.5 ? 2 : 3,
       isFour: false,
       isSix: false,
@@ -725,7 +790,7 @@ function evaluateShotCore(
       shotLabel: shot.label,
       lofted: false,
       timing,
-      timingDelta,
+      timingDelta: effectiveDelta,
       exitSpeedKph: exitSpeed,
       distanceM: Math.round(48 + rand(4, 12)),
       radarAngle,
@@ -733,12 +798,12 @@ function evaluateShotCore(
       loftHeight: 0.12,
       commentary: `Crisp ${shot.label.toLowerCase()} stopped right near the boundary rope!`,
       ballLabel: delivery.label,
-    };
+    });
   }
 
-  if (quality >= 0.55) {
+  if (quality >= 0.55 && !isEdge) {
     const runs = minAngularDiff > 24 && Math.random() < 0.46 ? 2 : 1;
-    return {
+    return withContactMeta({
       runs,
       isFour: false,
       isSix: false,
@@ -748,7 +813,7 @@ function evaluateShotCore(
       shotLabel: shot.label,
       lofted: false,
       timing,
-      timingDelta,
+      timingDelta: effectiveDelta,
       exitSpeedKph: exitSpeed,
       distanceM: Math.round(28 + quality * 28),
       radarAngle,
@@ -756,16 +821,30 @@ function evaluateShotCore(
       loftHeight: 0.09,
       commentary:
         runs === 2
-          ? `Placed into the space past ${nearestFielder.name} for a comfortable double.`
-          : `Worked away past ${nearestFielder.name} for a quick single.`,
+          ? `Placed ${timingClass === 'EARLY' ? 'early' : 'late'} into the gap past ${nearestFielder.name} for two.`
+          : `Worked ${timingClass === 'EARLY' ? 'early' : 'late'} past ${nearestFielder.name} for a single.`,
       ballLabel: delivery.label,
-    };
+    });
   }
 
-  // Soft edge / mistimed grounded stroke
-  const caughtSlip = timing === 'VERY LATE' && Math.random() < 0.22;
+  // Soft edge / mistimed grounded stroke (always executed, never silently cancelled)
+  // Keep edge deflection physically consistent with shot side (LEG glances fine-leg; OFF edges to slip/third-man)
+  const lateEdgeAngle =
+    shot.side === 'LEG'
+      ? -124 * mirrorSign
+      : shot.side === 'OFF'
+        ? 128 * mirrorSign
+        : clamp(radarAngle + (rawAngle >= 0 ? 34 : -34) * mirrorSign, -142, 142);
+
+  const caughtSlip = isEdge && timingClass === 'LATE' && Math.random() < 0.24;
   if (caughtSlip) {
-    return {
+    const catchAngle =
+      shot.side === 'LEG'
+        ? -132 * mirrorSign
+        : shot.side === 'OFF'
+          ? 138 * mirrorSign
+          : clamp((rawAngle >= 0 ? 126 : -126) * mirrorSign, -145, 145);
+    return withContactMeta({
       runs: 0,
       isFour: false,
       isSix: false,
@@ -775,37 +854,51 @@ function evaluateShotCore(
       shotLabel: shot.label,
       lofted: false,
       timing,
-      timingDelta,
+      timingDelta: effectiveDelta,
       exitSpeedKph: 68,
       distanceM: 12,
-      radarAngle: 138 * mirrorSign,
+      radarAngle: catchAngle,
       radarDistFrac: 0.34,
       loftHeight: 0.25,
       caughtBy: 'Keeper',
-      commentary: pick(WICKET_CAUGHT_LINES),
+      commentary:
+        shot.side === 'LEG'
+          ? `Glanced fine off a late swing! ${pick(WICKET_CAUGHT_LINES)}`
+          : `Edged behind off a late swing! ${pick(WICKET_CAUGHT_LINES)}`,
       ballLabel: delivery.label,
-    };
+    });
   }
 
-  return {
-    runs: Math.random() < 0.32 ? 1 : 0,
+  const edgeRuns = Math.random() < 0.38 ? 1 : 0;
+  return withContactMeta({
+    runs: edgeRuns,
     isFour: false,
     isSix: false,
     isWide: false,
     dismissal: null,
     shotZone,
-    shotLabel: shot.label,
+    shotLabel: isEdge ? `${shot.label} · Edge` : shot.label,
     lofted: false,
     timing,
-    timingDelta,
-    exitSpeedKph: exitSpeed,
+    timingDelta: effectiveDelta,
+    exitSpeedKph: Math.max(48, Math.round(exitSpeed * (isEdge ? 0.78 : 1))),
     distanceM: Math.round(10 + quality * 18),
-    radarAngle,
-    radarDistFrac: 0.26,
-    loftHeight: 0.07,
-    commentary: pick(DOT_LINES),
+    radarAngle: isEdge && timingClass === 'LATE' ? lateEdgeAngle : radarAngle,
+    radarDistFrac: edgeRuns > 0 ? 0.34 : 0.22,
+    loftHeight: isEdge ? 0.16 : 0.07,
+    commentary: isEdge
+      ? timingClass === 'EARLY'
+        ? edgeRuns > 0
+          ? 'Leading edge off an early swing — squirts away for a single.'
+          : 'Played early off the toe of the bat — dies short of the fielder.'
+        : edgeRuns > 0
+          ? shot.side === 'LEG'
+            ? 'Glanced late off the pads/bat toward fine leg for a cheeky single.'
+            : 'Late thick edge squeezed past slip for a cheeky single.'
+          : 'Inside edge from a late swing — rolls safely near the pitch.'
+      : pick(DOT_LINES),
     ballLabel: delivery.label,
-  };
+  });
 }
 
 export function simulateBotShot(

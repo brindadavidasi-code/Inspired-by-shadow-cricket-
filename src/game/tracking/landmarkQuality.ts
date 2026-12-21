@@ -10,26 +10,39 @@ export function toDisplayX(rawX: number, mirrored = true): number {
 }
 
 export const CALIBRATION_THRESHOLDS = {
-  shoulderVis: 0.48,
-  hipVis: 0.34,
-  elbowVis: 0.38,
-  wristVis: 0.40,
+  shoulderVisStrong: 0.38,
+  shoulderVisWeak: 0.18,
+  hipVisStrong: 0.22,
+  hipVisWeak: 0.12,
+  elbowVisStrong: 0.24,
+  elbowVisWeak: 0.14,
+  wristVisStrong: 0.30,
+  wristVisWeak: 0.16,
 } as const;
 
 export const LIVE_THRESHOLDS = {
-  shoulderVis: 0.36,
-  hipVis: 0.25,
-  elbowVis: 0.26,
-  wristVisStrong: 0.46,
-  wristVisMinimal: 0.24,
-  staleFrameMs: 480,
+  shoulderVisStrong: 0.35,
+  shoulderVisWeak: 0.18,
+  hipVisStrong: 0.22,
+  hipVisWeak: 0.12,
+  elbowVisStrong: 0.22,
+  elbowVisWeak: 0.14,
+  wristVisStrong: 0.30,
+  wristVisMinimal: 0.16,
+  staleFrameMs: 750,
 } as const;
 
 export const TRACKING_USER_HINTS: Record<'GOOD' | 'LOW' | 'LOST', string> = {
   GOOD: 'Ready — keep your stance',
-  LOW: 'দুই হাত camera-তে রাখুন',
+  LOW: 'Side-on OK — keep lead hand visible',
   LOST: 'ক্যামেরার সামনে ফিরে আসুন',
 };
+
+function weightedAverage(aVal: number, aW: number, bVal: number, bW: number): number {
+  const total = aW + bW;
+  if (total <= 0.0001) return (aVal + bVal) * 0.5;
+  return (aVal * aW + bVal * bW) / total;
+}
 
 export function inspectLiveLandmarks(
   landmarks: NormalizedLandmark[] | null,
@@ -49,6 +62,7 @@ export function inspectLiveLandmarks(
       shouldersOk: false,
       hipsOk: false,
       inPosition: false,
+      sideOnDetected: false,
       userHint: TRACKING_USER_HINTS.LOST,
       inPosCommand: 'Step into camera view — Stand centered in front of the camera',
     };
@@ -72,32 +86,72 @@ export function inspectLiveLandmarks(
   const lhVis = lh.visibility ?? 0;
   const rhVis = rh.visibility ?? 0;
 
-  const shouldersOk = lsVis > LIVE_THRESHOLDS.shoulderVis && rsVis > LIVE_THRESHOLDS.shoulderVis;
-  const hipsOk = lhVis > LIVE_THRESHOLDS.hipVis && rhVis > LIVE_THRESHOLDS.hipVis;
-  const elbowsOk = leVis > LIVE_THRESHOLDS.elbowVis && reVis > LIVE_THRESHOLDS.elbowVis;
-  const bothWristsOk = lwVis > LIVE_THRESHOLDS.wristVisMinimal && rwVis > LIVE_THRESHOLDS.wristVisMinimal;
-  const dominantWristOk = Math.max(lwVis, rwVis) > LIVE_THRESHOLDS.wristVisStrong;
+  const bestShoulder = Math.max(lsVis, rsVis);
+  const minShoulder = Math.min(lsVis, rsVis);
+  const bestHip = Math.max(lhVis, rhVis);
+  const minHip = Math.min(lhVis, rhVis);
+  const bestElbow = Math.max(leVis, reVis);
+  const minElbow = Math.min(leVis, reVis);
+  const bestWrist = Math.max(lwVis, rwVis);
+  const minWrist = Math.min(lwVis, rwVis);
 
-  const shoulderScore = (lsVis + rsVis) * 0.5;
-  const elbowScore = (leVis + reVis) * 0.5;
-  const wristBest = Math.max(lwVis, rwVis);
-  const wristAvg = (lwVis + rwVis) * 0.5;
-  const hipScore = (lhVis + rhVis) * 0.5;
+  // Side-on cricket stance allows the far shoulder/elbow/wrist to be partially occluded by the torso
+  const hipsOk =
+    bestHip >= LIVE_THRESHOLDS.hipVisStrong ||
+    (bestHip >= LIVE_THRESHOLDS.hipVisWeak && minHip >= LIVE_THRESHOLDS.hipVisWeak);
+  const shouldersOk =
+    (bestShoulder >= LIVE_THRESHOLDS.shoulderVisStrong && (minShoulder >= LIVE_THRESHOLDS.shoulderVisWeak || hipsOk)) ||
+    (lsVis >= 0.34 && rsVis >= 0.34);
+  const elbowsOk =
+    bestElbow >= LIVE_THRESHOLDS.elbowVisStrong ||
+    (leVis >= LIVE_THRESHOLDS.elbowVisWeak && reVis >= LIVE_THRESHOLDS.elbowVisWeak);
+  const bothWristsOk =
+    lwVis >= LIVE_THRESHOLDS.wristVisMinimal && rwVis >= LIVE_THRESHOLDS.wristVisMinimal;
+  const dominantWristOk = bestWrist >= LIVE_THRESHOLDS.wristVisStrong;
+
+  // Weighted landmark quality emphasizes best visible side for side-on batters
+  const shoulderScore = bestShoulder * 0.68 + minShoulder * 0.32;
+  const hipScore = bestHip * 0.68 + minHip * 0.32;
+  const elbowScore = bestElbow * 0.65 + minElbow * 0.35;
+  const wristScore = bestWrist * 0.72 + minWrist * 0.28;
 
   const internalScore = Math.round(
     Math.max(
       0,
       Math.min(
         100,
-        (shoulderScore * 0.34 + wristAvg * 0.28 + wristBest * 0.14 + elbowScore * 0.12 + hipScore * 0.12) * 100
+        (shoulderScore * 0.32 + wristScore * 0.34 + elbowScore * 0.16 + hipScore * 0.18) * 100
       )
     )
   );
 
+  // Weighted center calculation so an occluded back shoulder does not pull framing coordinates off-screen
+  const lsX = toDisplayX(ls.x, mirrored);
+  const rsX = toDisplayX(rs.x, mirrored);
+  const midX = weightedAverage(lsX, lsVis, rsX, rsVis);
+  const midY = weightedAverage(ls.y, lsVis, rs.y, rsVis);
+  const hipMidY = weightedAverage(lh.y, lhVis, rh.y, rhVis);
+  const torsoHeight = hipsOk ? Math.max(0.10, Math.abs(hipMidY - midY)) : 0.26;
+  const shoulderSpan = Math.abs(lsX - rsX);
+
+  // Side-on heuristic: narrow horizontal shoulder span relative to torso OR strong left/right shoulder occlusion asymmetry
+  const sideOnDetected =
+    shouldersOk &&
+    (shoulderSpan / Math.max(0.14, torsoHeight) < 0.62 || Math.abs(lsVis - rsVis) > 0.22);
+
+  // Genuine frame exit vs temporary landmark occlusion
+  const bodyOutsideFrame =
+    midX <= 0.12 || midX >= 0.88 || midY <= 0.06 || midY >= 0.78 || torsoHeight > 0.64;
+
   let health: 'GOOD' | 'LOW' | 'LOST' = 'GOOD';
-  if (!shouldersOk || (!dominantWristOk && !bothWristsOk) || internalScore < 32) {
+  if (!shouldersOk || (!dominantWristOk && !bothWristsOk && !elbowsOk) || internalScore < 28) {
     health = 'LOST';
-  } else if (!bothWristsOk || !elbowsOk || internalScore < 58) {
+  } else if (
+    bodyOutsideFrame ||
+    (!dominantWristOk && !bothWristsOk) ||
+    internalScore < 52 ||
+    (!hipsOk && !elbowsOk)
+  ) {
     health = 'LOW';
   }
 
@@ -105,29 +159,21 @@ export function inspectLiveLandmarks(
   let inPosCommand = 'In position';
   if (!shouldersOk) {
     inPosition = false;
-    inPosCommand = 'Shoulders not visible — Step back and face the camera';
-  } else {
-    const midX = toDisplayX((ls.x + rs.x) * 0.5, mirrored);
-    const midY = (ls.y + rs.y) * 0.5;
-    const torsoHeight = hipsOk ? Math.abs((lh.y + rh.y) * 0.5 - midY) : 0.25;
-
-    if (midX <= 0.16) {
-      inPosition = false;
-      inPosCommand = 'Too far left — Step right to stand in the center';
-    } else if (midX >= 0.84) {
-      inPosition = false;
-      inPosCommand = 'Too far right — Step left to stand in the center';
-    } else if (midY <= 0.08 || torsoHeight > 0.58) {
-      inPosition = false;
-      inPosCommand = 'Too close to camera — Step back so upper body fits';
-    } else if (midY >= 0.74) {
-      inPosition = false;
-      inPosCommand = 'Stand upright — Raise camera slightly or step back';
-    } else if (!bothWristsOk && !dominantWristOk) {
-      inPosition = false;
-      inPosCommand = TRACKING_USER_HINTS.LOW;
-    }
+    inPosCommand = 'Shoulders not visible — Step back into camera frame';
+  } else if (midX <= 0.12) {
+    inPosition = false;
+    inPosCommand = 'Too far left — Step right to stand in the center';
+  } else if (midX >= 0.88) {
+    inPosition = false;
+    inPosCommand = 'Too far right — Step left to stand in the center';
+  } else if (midY <= 0.06 || torsoHeight > 0.64) {
+    inPosition = false;
+    inPosCommand = 'Too close to camera — Step back so upper body fits';
+  } else if (midY >= 0.78) {
+    inPosition = false;
+    inPosCommand = 'Stand upright — Raise camera slightly or step back';
   }
+  // Note: temporary wrist occlusion keeps inPosition = true (health = LOW) so gameplay does not falsely pause mid-stance!
 
   const userHint = TRACKING_USER_HINTS[health];
   return {
@@ -141,6 +187,7 @@ export function inspectLiveLandmarks(
     shouldersOk,
     hipsOk,
     inPosition,
+    sideOnDetected,
     userHint,
     inPosCommand,
   };
@@ -199,7 +246,8 @@ export class DebouncedQualityMonitor {
       this.pendingSinceMs = nowMs;
     }
 
-    const holdRequiredMs = raw.health === 'LOST' ? 320 : raw.health === 'LOW' ? 240 : 180;
+    // Hold longer before downgrading to LOST during fast swings; recover quickly when player re-enters
+    const holdRequiredMs = raw.health === 'LOST' ? 620 : raw.health === 'LOW' ? 320 : 120;
     if (nowMs - this.pendingSinceMs >= holdRequiredMs) {
       this.stableHealth = raw.health;
       this.pendingHealth = null;

@@ -96,6 +96,10 @@ export function CalibrationOverlay({
   const calibSessionRef = useRef<CalibrationSession>(new CalibrationSession());
   const lockedRef = useRef(false);
   const manualRetryRef = useRef(false);
+  const handednessRef = useRef<Handedness>(handedness);
+  const onCalibratedRef = useRef(onCalibrated);
+  handednessRef.current = handedness;
+  onCalibratedRef.current = onCalibrated;
 
   const [status, setStatus] = useState<'loading' | 'active' | 'error'>('loading');
   const [errorKind, setErrorKind] = useState<CameraErrorKind>('unknown');
@@ -246,7 +250,7 @@ export function CalibrationOverlay({
               stats.timestampMs,
               video.videoWidth,
               video.videoHeight,
-              handedness,
+              handednessRef.current,
               true
             );
             setCheck(evalRes.check);
@@ -271,10 +275,13 @@ export function CalibrationOverlay({
               loopHandle.stop();
               loopStopRef.current = null;
               soundEngine.playCalibLock();
-              onCalibrated(stream, evalRes.completedBaseline);
+              onCalibratedRef.current(stream, evalRes.completedBaseline);
             }
           },
-          34
+          24,
+          (errMsg) => {
+            console.warn('[Calibration] Pose frame error:', errMsg);
+          }
         );
         loopStopRef.current = loopHandle.stop;
       } catch (err) {
@@ -306,7 +313,7 @@ export function CalibrationOverlay({
       cancelled = true;
       stopStreamAndLoop();
     };
-  }, [handedness, onCalibrated, queryPermission, retryCount, stopStreamAndLoop]);
+  }, [queryPermission, retryCount, stopStreamAndLoop]);
 
   // Real-time permission watcher (Permissions API onchange + tab visibilitychange auto-retry)
   useEffect(() => {
@@ -381,8 +388,8 @@ export function CalibrationOverlay({
           : 'Auto-retry active when you return';
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#070C16]/96 backdrop-blur-md flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-      <div className="w-full max-w-3xl max-h-[94dvh] flex flex-col rounded-2xl border border-white/12 bg-[#0D1628] overflow-hidden shadow-2xl">
+    <div className="fixed inset-0 z-50 bg-[#070C16]/96 backdrop-blur-md flex items-center justify-center pt-safe pb-safe px-safe overflow-y-auto">
+      <div className="w-full max-w-3xl max-h-[calc(var(--app-height,100dvh)-1.5rem)] flex flex-col rounded-2xl border border-white/12 bg-[#0D1628] overflow-y-auto shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">

@@ -153,6 +153,9 @@ export interface ShotOutcome {
   caughtBy?: string;
   commentary: string;
   ballLabel: string;
+  timingClass?: 'EARLY' | 'PERFECT' | 'LATE' | 'MISSED';
+  contactResult?: 'HIT' | 'EDGE' | 'MISS';
+  timingOffsetMs?: number;
 }
 
 export interface BallRecord {
@@ -197,6 +200,7 @@ export interface SettingsState {
   soundEnabled: boolean;
   crowdEnabled: boolean;
   controlMode: ControlMode;
+  cameraInvertX?: boolean;
 }
 
 export interface SavedStats {

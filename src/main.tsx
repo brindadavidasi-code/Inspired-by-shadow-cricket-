@@ -43,6 +43,21 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
   }
 }
 
+function syncAppHeight() {
+  if (typeof window === 'undefined') return;
+  const h = window.visualViewport?.height || window.innerHeight;
+  if (h > 0) {
+    document.documentElement.style.setProperty('--app-height', `${Math.round(h)}px`);
+  }
+}
+
+syncAppHeight();
+window.addEventListener('resize', syncAppHeight, { passive: true });
+window.addEventListener('orientationchange', () => {
+  window.setTimeout(syncAppHeight, 120);
+}, { passive: true });
+window.visualViewport?.addEventListener('resize', syncAppHeight, { passive: true });
+
 createRoot(document.getElementById('root')!).render(
   <AppErrorBoundary>
     <App />

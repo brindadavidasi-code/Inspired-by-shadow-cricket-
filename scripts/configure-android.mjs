@@ -19,8 +19,31 @@ if (fs.existsSync(manifestPath)) {
       '<application',
       `    ${missingTags.join('\n    ')}\n\n    <application`
     );
-    fs.writeFileSync(manifestPath, manifest, 'utf8');
   }
+
+  if (!manifest.includes('android:hardwareAccelerated=')) {
+    manifest = manifest.replace(
+      '<application',
+      '<application\n        android:hardwareAccelerated="true"'
+    );
+  }
+
+  if (manifest.includes('<activity')) {
+    if (!manifest.includes('android:windowSoftInputMode=')) {
+      manifest = manifest.replace(
+        '<activity',
+        '<activity\n            android:windowSoftInputMode="adjustResize"'
+      );
+    }
+    if (!manifest.includes('android:configChanges=')) {
+      manifest = manifest.replace(
+        '<activity',
+        '<activity\n            android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"'
+      );
+    }
+  }
+
+  fs.writeFileSync(manifestPath, manifest, 'utf8');
 }
 
 function findMainActivity(dir) {
@@ -54,6 +77,10 @@ public class MainActivity extends BridgeActivity {
         if (getBridge() != null && getBridge().getWebView() != null) {
             WebSettings settings = getBridge().getWebView().getSettings();
             settings.setMediaPlaybackRequiresUserGesture(false);
+            settings.setDomStorageEnabled(true);
+            settings.setDatabaseEnabled(true);
+            settings.setUseWideViewPort(true);
+            settings.setLoadWithOverviewMode(true);
         }
     }
 }

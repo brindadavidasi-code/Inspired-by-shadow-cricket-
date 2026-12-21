@@ -15,6 +15,11 @@ import {
   Radar,
 } from 'lucide-react';
 import { soundEngine } from '../game/audio';
+import {
+  createEmptyShotDebugInfo,
+  predictBallContactTimeMs,
+  type ShotExecutionDebugInfo,
+} from '../game/battingPipeline';
 import { loadBowlerSprites } from '../game/bowlerSprites';
 import {
   bowlingScreenZ,
@@ -63,9 +68,12 @@ import {
   TrackingDiagnosticsTracker,
   drawPoseSkeleton,
   getActivePoseRuntimeLabel,
+  getPoseRuntimeStatus,
   initPoseLandmarker,
+  reinitPoseLandmarkerCpu,
   shouldTriggerRecalibration,
   startPoseVideoLoop,
+  type BattingCommand,
   type CalibrationBaseline,
   type TrackingDiagnosticsSnapshot,
 } from '../game/poseTracker';
@@ -183,6 +191,9 @@ export function MatchView({
   const cameraReleaseQualityRef = useRef<number | null>(null);
   const lastPaceUiTsRef = useRef<number>(0);
   const lastConfUiTsRef = useRef<number>(0);
+  const lastDiagUiTsRef = useRef<number>(0);
+  const cameraPermRef = useRef<string>('unknown');
+  const cameraLastErrRef = useRef<string | null>(null);
   const poseRafRef = useRef<number | null>(null);
   const stopPoseLoopRef = useRef<(() => void) | null>(null);
   const poseSessionRef = useRef<number>(0);
@@ -194,6 +205,11 @@ export function MatchView({
   const ballSeqRef = useRef<number>(1);
   const resolvedBallSeqRef = useRef<number>(0);
   const showDebugOverlayRef = useRef<boolean>(false);
+  const cameraInvertXRef = useRef<boolean>(Boolean(settings.cameraInvertX));
+  const lastSwingDxRef = useRef<number | null>(null);
+  const flightStartMsRef = useRef<number>(0);
+  const predictedContactTimeMsRef = useRef<number>(0);
+  const shotDebugRef = useRef<ShotExecutionDebugInfo>(createEmptyShotDebugInfo(1));
 
   // Touch Swipe Batting & Pitch Drag-to-Aim refs
   const swipeRef = useRef<{ pointerId: number; x: number; y: number; fired: boolean } | null>(null);
@@ -214,6 +230,9 @@ export function MatchView({
   const [showDebugOverlay, setShowDebugOverlay] = useState(false);
   const [sceneDebugSnap, setSceneDebugSnap] = useState<SceneDebugSnapshot | null>(null);
   const [diagSnapshot, setDiagSnapshot] = useState<TrackingDiagnosticsSnapshot | null>(null);
+  const [shotDebugSnap, setShotDebugSnap] = useState<ShotExecutionDebugInfo>(() =>
+    createEmptyShotDebugInfo(1)
+  );
   const [recalSuggestedMsg, setRecalSuggestedMsg] = useState<string | null>(null);
   const [lastCamSwing, setLastCamSwing] = useState<string | null>(null);
   const [lastCamBowl, setLastCamBowl] = useState<string | null>(null);
@@ -422,6 +441,7 @@ export function MatchView({
     simRef.current.handedness = settings.handedness;
     simRef.current.difficulty = settings.difficulty;
     simRef.current.showBounceRing = settings.showBounceRing;
+    cameraInvertXRef.current = Boolean(settings.cameraInvertX);
     soundEngine.configure(settings.soundEnabled, settings.crowdEnabled);
   }, [settings]);
 
@@ -466,6 +486,7 @@ export function MatchView({
     const refreshDebug = () => {
       const snap = threeCtrlRef.current?.getDebugSnapshot() ?? null;
       setSceneDebugSnap(snap);
+      setShotDebugSnap(shotDebugRef.current);
     };
     refreshDebug();
     const timer = window.setInterval(refreshDebug, 200);
@@ -700,7 +721,10 @@ export function MatchView({
       zone: ShotZone,
       overrideLofted?: boolean,
       powerScale = 1.0,
-      timingDeltaOverride?: number
+      timingDeltaOverride?: number,
+      source: 'camera' | 'swipe' | 'button' | 'keyboard' = 'button',
+      swingTimestampMs?: number,
+      estimatedContactAtMs?: number
     ) => {
       const s = simRef.current;
       if (
@@ -710,12 +734,16 @@ export function MatchView({
         s.inningsBreak ||
         s.inningsLocked ||
         s.ballResolved ||
-        s.shotTriggered
+        s.shotTriggered ||
+        !s.delivery
       ) {
         return;
       }
-      // Strictly avoid input during delivery transitions (only trigger during live ball flight)
-      if (s.phase !== 'flight' || !s.delivery) return;
+
+      const runupProg = s.phase === 'runup' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
+      const inLateRunup = s.phase === 'runup' && runupProg >= 0.82;
+      // Accept swings during live flight AND late run-up anticipation window (never silently drop early swings)
+      if (s.phase !== 'flight' && !inLateRunup) return;
 
       const isLoft = overrideLofted ?? s.lofted;
       s.shotTriggered = true;
@@ -724,11 +752,32 @@ export function MatchView({
       s.swingAnim = 0.01;
       soundEngine.playWhoosh();
 
-      const progress = s.phaseTimer / Math.max(0.01, s.phaseDuration);
+      const nowMs = performance.now();
+      const swingTs = typeof swingTimestampMs === 'number' ? swingTimestampMs : nowMs;
+      const contactRefTs =
+        typeof estimatedContactAtMs === 'number' ? estimatedContactAtMs : swingTs;
+
+      let expectedFlightSec = s.phaseDuration;
+      let predictedMs: number;
+      if (s.phase === 'flight' && predictedContactTimeMsRef.current > 0) {
+        expectedFlightSec = Math.max(0.25, s.phaseDuration);
+        predictedMs = predictedContactTimeMsRef.current;
+      } else if (s.phase === 'flight') {
+        expectedFlightSec = Math.max(0.25, s.phaseDuration);
+        predictedMs = predictBallContactTimeMs(nowMs - s.phaseTimer * 1000, expectedFlightSec);
+      } else {
+        // Late run-up anticipation swing before release
+        expectedFlightSec = computeFlightDuration(s.delivery, s.difficulty);
+        const remRunupMs = Math.max(0, (s.phaseDuration - s.phaseTimer) * 1000);
+        predictedMs = predictBallContactTimeMs(nowMs + remRunupMs, expectedFlightSec);
+      }
+
+      const timingOffsetMs = contactRefTs - predictedMs;
+      const scaleMs = Math.max(260, Math.min(540, expectedFlightSec * 420));
       const timingDelta =
         typeof timingDeltaOverride === 'number'
           ? Math.max(-1, Math.min(1, timingDeltaOverride))
-          : Math.max(-1, Math.min(1, (progress - 0.84) / 0.34));
+          : Math.max(-1, Math.min(1, timingOffsetMs / scaleMs));
 
       const outcome = evaluateShot(
         s.delivery,
@@ -739,11 +788,53 @@ export function MatchView({
         s.handedness,
         s.difficulty,
         s.fieldPreset,
-        powerScale
+        powerScale,
+        {
+          timingOffsetMs,
+          flightDurationSec: expectedFlightSec,
+        }
       );
+
+      shotDebugRef.current = {
+        deliveryId: ballSeqRef.current,
+        source,
+        swingDetected: true,
+        swingTimestampMs: Math.round(swingTs),
+        predictedContactTimeMs: Math.round(predictedMs),
+        timingOffsetMs: Math.round(timingOffsetMs),
+        timingClassification: outcome.timingClass ?? 'MISSED',
+        shotExecuted: true,
+        contactResult: outcome.contactResult ?? 'MISS',
+        contactReason: null,
+        shotLabel: outcome.shotLabel,
+        swingDx: source === 'camera' ? lastSwingDxRef.current : null,
+        shotAngleDeg: Math.round(outcome.radarAngle),
+      };
+      lastSwingDxRef.current = null;
+      setShotDebugSnap(shotDebugRef.current);
+
       commitOutcome(outcome, s.delivery);
     },
     [commitOutcome, config.stadiumId]
+  );
+
+  // Unified batting command entrypoint for Camera, Swipe, Buttons, and Keyboard
+  const executeBattingCommand = useCallback(
+    (cmd: BattingCommand) => {
+      if (typeof cmd.deliveryId === 'number' && cmd.deliveryId !== ballSeqRef.current) {
+        return;
+      }
+      triggerShot(
+        cmd.zone,
+        cmd.lofted,
+        cmd.powerScale ?? 1.0,
+        cmd.timingDeltaOverride,
+        cmd.source,
+        cmd.swingTimestampMs,
+        cmd.estimatedContactAtMs
+      );
+    },
+    [triggerShot]
   );
 
   const startNextBallOrTransition = useCallback(() => {
@@ -815,6 +906,12 @@ export function MatchView({
 
     // Reset umpire & advance ball sequence cleanly BEFORE next delivery begins
     ballSeqRef.current += 1;
+    flightStartMsRef.current = 0;
+    predictedContactTimeMsRef.current = 0;
+    shotDebugRef.current = createEmptyShotDebugInfo(ballSeqRef.current);
+    if (showDebugOverlayRef.current) {
+      setShotDebugSnap(shotDebugRef.current);
+    }
     s.stumpsBroken = false;
     s.stumpDebris = [];
     s.umpireSignal = 'idle';
@@ -888,11 +985,26 @@ export function MatchView({
   // Start live in-match Pose Tracking loop once calibration locks
   const startLivePoseLoop = useCallback(
     async (stream: MediaStream, baseline: CalibrationBaseline) => {
-      stopCameraResources();
-      const sessionId = ++poseSessionRef.current;
+      // Never kill the exact incoming stream if re-attaching
+      const reusingSameStream = camStreamRef.current === stream;
+      poseSessionRef.current += 1;
+      const sessionId = poseSessionRef.current;
+
+      if (stopPoseLoopRef.current) {
+        stopPoseLoopRef.current();
+        stopPoseLoopRef.current = null;
+      }
+      if (poseRafRef.current !== null) {
+        cancelAnimationFrame(poseRafRef.current);
+        poseRafRef.current = null;
+      }
+      if (camStreamRef.current && !reusingSameStream) {
+        camStreamRef.current.getTracks().forEach((t) => t.stop());
+      }
 
       camStreamRef.current = stream;
       baselineRef.current = baseline;
+      cameraLastErrRef.current = null;
       setCameraActive(true);
       setControlMode('camera');
       onUpdateSettings({ controlMode: 'camera' });
@@ -905,37 +1017,94 @@ export function MatchView({
       diagTrackerRef.current.reset();
       cameraReleaseQualityRef.current = null;
 
+      // Query real camera permission state for diagnostics
+      if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+        navigator.permissions
+          .query({ name: 'camera' as PermissionName })
+          .then((res) => {
+            cameraPermRef.current = res.state;
+          })
+          .catch(() => {
+            cameraPermRef.current = 'unknown';
+          });
+      }
+
       const videoTrack = stream.getVideoTracks()[0];
       if (videoTrack) {
+        videoTrack.onmute = () => {
+          if (sessionId === poseSessionRef.current) {
+            cameraLastErrRef.current = 'Camera track muted (app interruption?)';
+            setCamHealth('LOST');
+            setCamHint('Camera paused — checking…');
+          }
+        };
+        videoTrack.onunmute = () => {
+          if (sessionId === poseSessionRef.current) {
+            cameraLastErrRef.current = null;
+            if (pipVideoRef.current) {
+              pipVideoRef.current.play().catch(() => {});
+            }
+          }
+        };
         videoTrack.onended = () => {
           if (sessionId === poseSessionRef.current) {
-            stopCameraResources();
-            setControlMode('swipe');
-            onUpdateSettings({ controlMode: 'swipe' });
+            cameraLastErrRef.current = 'Camera stream ended by OS/browser';
+            setCamHealth('LOST');
+            setCamHint('Camera ended — tap Recalibrate or Touch Mode');
           }
         };
       }
 
-      if (pipVideoRef.current) {
-        pipVideoRef.current.srcObject = stream;
-        pipVideoRef.current.play().catch(() => {});
-      }
-
-      let landmarker;
-      try {
-        landmarker = await initPoseLandmarker();
-      } catch {
-        if (sessionId === poseSessionRef.current) {
-          stopCameraResources();
-          setControlMode('swipe');
-          onUpdateSettings({ controlMode: 'swipe' });
+      // Wait for React to mount <video ref={pipVideoRef}> after setCameraActive(true)
+      const waitForVideoEl = async (): Promise<HTMLVideoElement | null> => {
+        for (let attempt = 0; attempt < 36; attempt += 1) {
+          if (sessionId !== poseSessionRef.current) return null;
+          if (pipVideoRef.current) return pipVideoRef.current;
+          await new Promise<void>((resolve) => {
+            requestAnimationFrame(() => resolve());
+          });
         }
+        return pipVideoRef.current;
+      };
+
+      const landmarkerPromise = initPoseLandmarker();
+      const [videoEl, landmarker] = await Promise.all([
+        waitForVideoEl(),
+        landmarkerPromise.catch((err) => {
+          cameraLastErrRef.current =
+            err instanceof Error ? err.message : 'PoseLandmarker init failed';
+          console.warn('[MatchView] PoseLandmarker init failed:', cameraLastErrRef.current);
+          return null;
+        }),
+      ]);
+
+      if (sessionId !== poseSessionRef.current) return;
+      if (!videoEl || !landmarker) {
+        setCamHealth('LOST');
+        setCamHint(
+          !landmarker
+            ? 'Tracker init error — tap Recalibrate or Touch Mode'
+            : 'Camera preview not ready — tap Recalibrate'
+        );
         return;
       }
 
-      if (sessionId !== poseSessionRef.current || !pipVideoRef.current) {
-        return;
+      if (videoEl.srcObject !== stream) {
+        videoEl.srcObject = stream;
       }
+      videoEl.play().catch((err) => {
+        cameraLastErrRef.current =
+          err instanceof Error ? `video.play: ${err.message}` : 'video.play blocked';
+        console.warn('[MatchView]', cameraLastErrRef.current);
+      });
+
+      const isMobile =
+        typeof navigator !== 'undefined' &&
+        (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1);
+      // Do not throttle 30fps cameras down to 15fps; inFlight already gates concurrent inference
+      const minIntervalMs = isMobile ? 24 : 20;
+      let consecutiveInferErrs = 0;
+      let cpuFallbackTriggered = false;
 
       let prevFrameTs = 0;
       outOfFrameMsRef.current = 0;
@@ -946,7 +1115,7 @@ export function MatchView({
       setOutOfPositionBanner({ active: false, command: '' });
 
       const loopHandle = startPoseVideoLoop(
-        pipVideoRef.current,
+        videoEl,
         landmarker,
         (results, stats) => {
           if (sessionId !== poseSessionRef.current) return;
@@ -955,7 +1124,7 @@ export function MatchView({
           if (!video) return;
 
           const ts = stats.timestampMs;
-          const dtFrame = prevFrameTs > 0 ? Math.min(120, Math.max(10, ts - prevFrameTs)) : 34;
+          const dtFrame = prevFrameTs > 0 ? Math.min(120, Math.max(10, ts - prevFrameTs)) : 38;
           prevFrameTs = ts;
 
           const lm = results.landmarks?.[0] ?? null;
@@ -964,12 +1133,19 @@ export function MatchView({
 
           if (quality.health === 'LOST' || quality.stale) {
             lostTrackingMsRef.current += dtFrame;
-            detectorRef.current.onTrackingLoss();
+            // Allow fast-swing motion blur to pass without wiping out an active shot trajectory
+            if (lostTrackingMsRef.current >= 420) {
+              detectorRef.current.onTrackingLoss();
+            }
           } else {
             lostTrackingMsRef.current = 0;
+            consecutiveInferErrs = 0;
+            if (stats.lastError === null) {
+              cameraLastErrRef.current = null;
+            }
           }
 
-          if (ts - lastConfUiTsRef.current >= 160) {
+          if (ts - lastConfUiTsRef.current >= 180) {
             lastConfUiTsRef.current = ts;
             setCamHealth((prev) => (prev === quality.health ? prev : quality.health));
             setCamHint((prev) => (prev === quality.userHint ? prev : quality.userHint));
@@ -984,12 +1160,18 @@ export function MatchView({
             setRecalSuggestedMsg((prev) => (prev === recalHint ? prev : recalHint));
           }
 
+          const runupProgForPos =
+            s.phase === 'runup' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
+          const isLiveSwingWindow =
+            s.role === 'batting' && (s.phase === 'flight' || (s.phase === 'runup' && runupProgForPos >= 0.72));
+          // Never abort or pause out-of-position while the batter is actively leaning/swinging at a ball
           const shouldMonitorPos =
             !s.paused &&
             !s.calibrating &&
             !s.inningsBreak &&
             !s.inningsLocked &&
             !s.pendingFinish &&
+            !isLiveSwingWindow &&
             (s.phase !== 'result' || outPausedUiRef.current);
 
           if (shouldMonitorPos) {
@@ -997,16 +1179,9 @@ export function MatchView({
               recoverInFrameMsRef.current = 0;
               outOfFrameMsRef.current += dtFrame;
 
-              if (!outPausedUiRef.current && outOfFrameMsRef.current >= 620) {
+              if (!outPausedUiRef.current && outOfFrameMsRef.current >= 950) {
                 outPausedUiRef.current = true;
                 s.outOfPosition = true;
-                if (s.role === 'batting' && s.phase === 'flight' && !s.shotTriggered && !s.ballResolved) {
-                  s.phase = 'ready';
-                  s.phaseTimer = 0;
-                  s.phaseDuration = 0.65;
-                  s.bouncePlayed = false;
-                  setPhaseUi('ready');
-                }
                 setOutOfPositionBanner({ active: true, command: quality.inPosCommand });
                 triggerHaptic(35);
               } else if (outPausedUiRef.current) {
@@ -1025,7 +1200,7 @@ export function MatchView({
                     ? prev
                     : { active: true, command: 'Back in position — Hold steady to resume…' }
                 );
-                if (recoverInFrameMsRef.current >= 480) {
+                if (recoverInFrameMsRef.current >= 450) {
                   outPausedUiRef.current = false;
                   s.outOfPosition = false;
                   recoverInFrameMsRef.current = 0;
@@ -1040,7 +1215,11 @@ export function MatchView({
           let accent = outPausedUiRef.current ? '#F59E0B' : '#38BDF8';
 
           if (s.role === 'batting') {
-            const flightProg = s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
+            const runupProg =
+              s.phase === 'runup' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
+            const flightProg =
+              s.phase === 'flight' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
+            const inLateRunup = s.phase === 'runup' && runupProg >= 0.82;
             const armed =
               !s.paused &&
               !s.calibrating &&
@@ -1049,15 +1228,17 @@ export function MatchView({
               !s.inningsLocked &&
               !s.ballResolved &&
               !s.shotTriggered &&
-              s.phase === 'flight' &&
-              flightProg >= 0.02;
+              (s.phase === 'flight' && flightProg >= 0.02 && flightProg <= 0.92);
 
             const deliveryCtx = s.delivery
               ? {
                   deliveryId: ballSeqRef.current,
                   delivery: s.delivery,
-                  flightProgress: flightProg,
-                  flightDurationSec: s.phaseDuration,
+                  flightProgress: s.phase === 'flight' ? flightProg : 0,
+                  flightDurationSec:
+                    s.phase === 'flight'
+                      ? s.phaseDuration
+                      : computeFlightDuration(s.delivery, s.difficulty),
                 }
               : null;
 
@@ -1068,9 +1249,11 @@ export function MatchView({
               ts,
               armed,
               deliveryCtx,
-              quality
+              quality,
+              cameraInvertXRef.current
             );
             if (swing && armed) {
+              lastSwingDxRef.current = typeof swing.swingDx === 'number' ? swing.swingDx : null;
               const shotLabel = getShotDef(swing.zone).label;
               setLastCamSwing(
                 `${shotLabel}${swing.shotClass === 'defensive' ? ' · DEF' : swing.lofted ? ' · LOFT' : ''}`
@@ -1080,7 +1263,16 @@ export function MatchView({
                 swing.trackingQuality,
                 swing.deliveryId
               );
-              triggerShot(swing.zone, swing.lofted, swing.powerScale, swing.timingDeltaOverride);
+              executeBattingCommand({
+                zone: swing.zone,
+                lofted: swing.lofted,
+                powerScale: swing.powerScale,
+                timingDeltaOverride: swing.timingDeltaOverride,
+                source: 'camera',
+                deliveryId: swing.deliveryId,
+                swingTimestampMs: swing.timestamp,
+                estimatedContactAtMs: swing.estimatedContactAt,
+              });
             }
             trail = detectorRef.current.getTrail();
             accent = armed ? '#78FF06' : '#38BDF8';
@@ -1164,6 +1356,21 @@ export function MatchView({
           }
 
           if (showDebugOverlayRef.current) {
+            const rt = getPoseRuntimeStatus();
+            const liveTrack = camStreamRef.current?.getVideoTracks()[0];
+            const streamStatus: TrackingDiagnosticsSnapshot['streamStatus'] = liveTrack
+              ? liveTrack.readyState === 'live'
+                ? liveTrack.muted
+                  ? 'muted'
+                  : 'active'
+                : 'ended'
+              : 'none';
+            const permState: TrackingDiagnosticsSnapshot['permissionStatus'] =
+              cameraPermRef.current === 'granted' ||
+              cameraPermRef.current === 'denied' ||
+              cameraPermRef.current === 'prompt'
+                ? cameraPermRef.current
+                : 'unknown';
             const snap = diagTrackerRef.current.recordFrame(
               ts,
               stats.inferenceMs,
@@ -1172,9 +1379,27 @@ export function MatchView({
               quality.health,
               quality.internalScore,
               detectorRef.current.getPhase(),
-              getActivePoseRuntimeLabel()
+              getActivePoseRuntimeLabel(),
+              {
+                poseDetected: Boolean(lm && lm.length >= 25),
+                lastTimestampMs: ts,
+                lastError: stats.lastError ?? cameraLastErrRef.current ?? rt.lastInferenceError,
+                sessionId: stats.loopSessionId,
+                videoReadyState: video.readyState,
+                videoWidth: video.videoWidth,
+                videoHeight: video.videoHeight,
+                streamStatus,
+                landmarkerStatus: rt.initStatus,
+                delegate: rt.delegate,
+                permissionStatus: permState,
+                sideOnDetected: quality.sideOnDetected,
+              }
             );
-            setDiagSnapshot(snap);
+            // Throttle React state update (~250ms) so mobile UI stays smooth
+            if (ts - lastDiagUiTsRef.current >= 250) {
+              lastDiagUiTsRef.current = ts;
+              setDiagSnapshot(snap);
+            }
           }
 
           if (canvas) {
@@ -1192,27 +1417,67 @@ export function MatchView({
                 trail,
                 accent,
                 true,
-                showDebugOverlayRef.current
+                true
               );
             }
           }
         },
-        32
+        minIntervalMs,
+        (errMsg) => {
+          cameraLastErrRef.current = errMsg;
+          consecutiveInferErrs += 1;
+          // Auto-recover incompatible Android WebView GPU delegates by switching cleanly to CPU
+          if (
+            !cpuFallbackTriggered &&
+            consecutiveInferErrs >= 5 &&
+            getPoseRuntimeStatus().delegate === 'GPU' &&
+            sessionId === poseSessionRef.current
+          ) {
+            cpuFallbackTriggered = true;
+            setCamHint('Switching tracker to CPU mode…');
+            reinitPoseLandmarkerCpu()
+              .then(() => {
+                if (sessionId === poseSessionRef.current && camStreamRef.current && baselineRef.current) {
+                  startLivePoseLoop(camStreamRef.current, baselineRef.current);
+                }
+              })
+              .catch((e) => {
+                cameraLastErrRef.current =
+                  e instanceof Error ? `CPU fallback: ${e.message}` : 'CPU fallback failed';
+              });
+          }
+        }
       );
 
       stopPoseLoopRef.current = loopHandle.stop;
     },
-    [config.stadiumId, onUpdateSettings, stopCameraResources, triggerShot]
+    [config.stadiumId, executeBattingCommand, onUpdateSettings]
   );
 
-  // Ensure PiP video attaches stream if toggled back visible
+  // Keep PiP video stream attached and recover playback after Android WebView visibility interruptions
   useEffect(() => {
-    if (showPip && cameraActive && pipVideoRef.current && camStreamRef.current) {
-      if (pipVideoRef.current.srcObject !== camStreamRef.current) {
-        pipVideoRef.current.srcObject = camStreamRef.current;
-        pipVideoRef.current.play().catch(() => {});
+    if (!cameraActive) return;
+    const ensurePlay = () => {
+      const video = pipVideoRef.current;
+      const stream = camStreamRef.current;
+      if (!video || !stream) return;
+      if (video.srcObject !== stream) {
+        video.srcObject = stream;
       }
-    }
+      if (video.paused) {
+        video.play().catch(() => {});
+      }
+    };
+    ensurePlay();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        ensurePlay();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
   }, [showPip, cameraActive]);
 
   const handleCameraFallback = useCallback(() => {
@@ -1358,7 +1623,7 @@ export function MatchView({
         };
         if (map[k]) {
           e.preventDefault();
-          triggerShot(map[k]);
+          executeBattingCommand({ zone: map[k], source: 'keyboard' });
         }
       } else {
         if (k === ' ' || k === 'enter') {
@@ -1370,7 +1635,7 @@ export function MatchView({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [inningsBreak, releaseBowl, showCalibration, startReleaseMeter, triggerShot]);
+  }, [executeBattingCommand, inningsBreak, releaseBowl, showCalibration, startReleaseMeter]);
 
   // Main 60fps requestAnimationFrame loop
   useEffect(() => {
@@ -1444,6 +1709,8 @@ export function MatchView({
               s.phaseTimer = 0;
               s.phaseDuration = 0.96;
               s.footstepIdx = 0;
+              // Clear pre-ball idle fidgets cleanly before bowler begins run-up
+              detectorRef.current.clearSamples(ballSeqRef.current);
               setPhaseUi('runup');
             }
           } else if (s.phase === 'runup' && !s.inningsLocked) {
@@ -1458,8 +1725,29 @@ export function MatchView({
               s.phase = 'flight';
               s.phaseTimer = 0;
               s.phaseDuration = computeFlightDuration(s.delivery, s.difficulty);
-              // Clear pre-release stance/fidget samples so camera never fires a phantom swing on release
-              detectorRef.current.clearSamples(ballSeqRef.current);
+              flightStartMsRef.current = performance.now();
+              predictedContactTimeMsRef.current = predictBallContactTimeMs(
+                flightStartMsRef.current,
+                s.phaseDuration
+              );
+              if (!s.shotTriggered) {
+                shotDebugRef.current = {
+                  ...createEmptyShotDebugInfo(ballSeqRef.current),
+                  predictedContactTimeMs: Math.round(predictedContactTimeMsRef.current),
+                };
+                if (showDebugOverlayRef.current) {
+                  setShotDebugSnap(shotDebugRef.current);
+                }
+                const curSwingPhase = detectorRef.current.getPhase();
+                // Preserve live anticipation swings initiated in late run-up; only clear idle fidgets
+                if (
+                  curSwingPhase !== 'PREPARE' &&
+                  curSwingPhase !== 'SWINGING' &&
+                  curSwingPhase !== 'CONTACT_WINDOW'
+                ) {
+                  detectorRef.current.clearSamples(ballSeqRef.current);
+                }
+              }
               triggerHaptic(18);
               soundEngine.playReleaseChime();
               setPhaseUi('flight');
@@ -1495,7 +1783,8 @@ export function MatchView({
               }
             }
 
-            if (prog >= 1.06 && s.delivery && !s.ballResolved) {
+            // Allow late swings shortly past ball arrival before auto-resolving as a Leave
+            if (prog >= 1.24 && s.delivery && !s.ballResolved) {
               if (s.role === 'batting' && !s.shotTriggered) {
                 const outcome = evaluateShot(
                   s.delivery,
@@ -1507,6 +1796,22 @@ export function MatchView({
                   s.difficulty,
                   s.fieldPreset
                 );
+                shotDebugRef.current = {
+                  ...shotDebugRef.current,
+                  deliveryId: ballSeqRef.current,
+                  predictedContactTimeMs:
+                    predictedContactTimeMsRef.current > 0
+                      ? Math.round(predictedContactTimeMsRef.current)
+                      : null,
+                  swingDetected: false,
+                  timingClassification: 'MISSED',
+                  shotExecuted: false,
+                  contactResult: 'MISS',
+                  shotLabel: outcome.shotLabel,
+                };
+                if (showDebugOverlayRef.current) {
+                  setShotDebugSnap(shotDebugRef.current);
+                }
                 commitOutcome(outcome, s.delivery);
               } else if (s.role === 'bowling' && !s.shotTriggered) {
                 s.shotTriggered = true;
@@ -1766,7 +2071,7 @@ export function MatchView({
         const mapped = mapSwipeToShot(dx, dy, s.handedness, s.lofted);
         if (mapped) {
           swipeRef.current.fired = true;
-          triggerShot(mapped.zone, mapped.lofted);
+          executeBattingCommand({ zone: mapped.zone, lofted: mapped.lofted, source: 'swipe' });
         }
       }
     }
@@ -1794,7 +2099,7 @@ export function MatchView({
       const mapped = mapSwipeToShot(dx, dy, s.handedness, s.lofted);
       if (mapped) {
         swipeRef.current.fired = true;
-        triggerShot(mapped.zone, mapped.lofted);
+        executeBattingCommand({ zone: mapped.zone, lofted: mapped.lofted, source: 'swipe' });
       }
     }
 
@@ -1825,8 +2130,19 @@ export function MatchView({
   const activeTeamObj = role === 'batting' ? playerTeam : opponentTeam;
   const showShotButtons = role === 'batting' && controlMode === 'buttons';
 
+  const pipBottomOffsetClass =
+    role === 'bowling'
+      ? phaseUi === 'bowling_target'
+        ? 'bottom-[190px] sm:bottom-28'
+        : 'bottom-[138px] sm:bottom-28'
+      : controlMode === 'buttons'
+        ? 'bottom-[216px] sm:bottom-28'
+        : controlMode === 'swipe'
+          ? 'bottom-[138px] sm:bottom-28'
+          : 'bottom-[104px] sm:bottom-4';
+
   return (
-    <div className="relative w-full h-[100dvh] overflow-hidden bg-[#090F1B] select-none">
+    <div className="relative w-full h-[var(--app-height,100dvh)] overflow-hidden bg-[#090F1B] select-none">
       {/* Shared Interactive Stage: Unified Three.js 3D Stadium (Batting & Bowling POV) + 2D Fallback Canvas */}
       <div
         onPointerDown={handleCanvasPointerDown}
@@ -1850,26 +2166,26 @@ export function MatchView({
       </div>
 
       {/* TOP BROADCAST SCOREBOARD BAR */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 p-2 sm:p-4 flex items-start justify-between gap-1.5 sm:gap-2">
-        <div className="pointer-events-none flex flex-col items-start gap-1.5 min-w-0 flex-1">
-          <div className="pointer-events-auto flex items-center gap-2.5 sm:gap-5 max-w-full rounded-xl bg-[#090F1B]/92 border border-white/12 px-2.5 sm:px-5 py-1.5 sm:py-2">
-            <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 pt-safe pl-safe pr-safe pb-1 sm:p-4 flex items-start justify-between gap-1 sm:gap-2">
+        <div className="pointer-events-none flex flex-col items-start gap-1.5 min-w-0 flex-1 overflow-hidden">
+          <div className="pointer-events-auto flex items-center gap-2 sm:gap-5 max-w-full overflow-hidden rounded-xl bg-[#090F1B]/92 border border-white/12 px-2 sm:px-5 py-1.5 sm:py-2">
+            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
               <span
-                className="w-2 sm:w-2.5 h-7 sm:h-8 rounded-sm shrink-0"
+                className="w-1.5 sm:w-2.5 h-6 sm:h-8 rounded-sm shrink-0"
                 style={{ backgroundColor: activeTeamObj.primary }}
               />
               <div className="min-w-0">
-                <div className="flex items-baseline gap-1.5 sm:gap-2 whitespace-nowrap">
-                  <span className="text-[11px] sm:text-xs font-semibold text-slate-300">{activeTeamObj.short}</span>
-                  <span className="font-display text-xl sm:text-3xl leading-none text-white tabular-nums">
+                <div className="flex items-baseline gap-1 sm:gap-2 whitespace-nowrap">
+                  <span className="text-[10px] sm:text-xs font-semibold text-slate-300">{activeTeamObj.short}</span>
+                  <span className="font-display text-lg sm:text-3xl leading-none text-white tabular-nums">
                     {activeTeamScore}/{activeTeamWkts}
                   </span>
-                  <span className="font-mono-num text-[11px] sm:text-xs text-slate-400">
+                  <span className="font-mono-num text-[10px] sm:text-xs text-slate-400">
                     {formatOvers(activeTeamBalls)}
                     {config.mode !== 'nets' ? `/${config.overs}` : ''}
                   </span>
                 </div>
-                <div className="text-[10px] sm:text-[11px] text-slate-300 leading-tight mt-0.5 font-mono-num truncate">
+                <div className="hidden sm:block text-[11px] text-slate-300 leading-tight mt-0.5 font-mono-num truncate">
                   {runsNeeded !== null && ballsRemaining !== null
                     ? `Need ${runsNeeded} off ${ballsRemaining} · ${role === 'batting' ? 'Chase' : 'Defend'}`
                     : config.mode === 'nets'
@@ -2153,13 +2469,146 @@ export function MatchView({
         return (
           <div
             data-testid="field-debug-overlay"
-            className="pointer-events-none absolute left-2 sm:left-4 top-20 z-30 w-[min(90vw,310px)] max-h-[54vh] overflow-y-auto rounded-xl bg-[#050A14]/92 border border-cyan-400/50 px-2.5 py-2 text-[10px] font-mono-num text-cyan-100 shadow-2xl"
+            className="pointer-events-none absolute left-2 sm:left-4 top-[calc(max(0.5rem,env(safe-area-inset-top,0px))+4.25rem)] z-30 w-[min(92vw,316px)] max-h-[46vh] overflow-y-auto rounded-xl bg-[#050A14]/94 border border-cyan-400/50 px-2.5 py-2 text-[10px] font-mono-num text-cyan-100 shadow-2xl"
           >
             <div className="flex items-center justify-between border-b border-white/10 pb-1 mb-1">
               <span className="font-bold text-cyan-300">DBG · {role.toUpperCase()}</span>
               <span>
                 {fieldPreset} · {activeHand} · {snap?.phase ?? phaseUi}
               </span>
+            </div>
+            {/* Real-Runtime Camera & MediaPipe Tracking Diagnostics (14 live metrics) */}
+            <div className="mb-1.5 rounded-lg bg-black/50 border border-white/10 p-1.5 text-[9px] leading-snug space-y-0.5">
+              <div className="font-bold text-cyan-300 flex justify-between">
+                <span>CAM TRACKING RUNTIME</span>
+                <span>{diagSnapshot ? `SES#${diagSnapshot.sessionId}` : cameraActive ? 'INIT' : 'OFF'}</span>
+              </div>
+              <div className="grid grid-cols-2 gap-x-2 text-slate-200">
+                <span>perm: {diagSnapshot?.permissionStatus ?? cameraPermRef.current}</span>
+                <span>stream: {diagSnapshot?.streamStatus ?? (camStreamRef.current ? 'live' : 'none')}</span>
+                <span>ready: {diagSnapshot?.videoReadyState ?? (pipVideoRef.current?.readyState ?? 0)}</span>
+                <span>
+                  res: {diagSnapshot ? `${diagSnapshot.videoWidth}x${diagSnapshot.videoHeight}` : '0x0'}
+                </span>
+                <span>lm: {diagSnapshot?.landmarkerStatus ?? getPoseRuntimeStatus().initStatus}</span>
+                <span>dev: {diagSnapshot?.delegate ?? getPoseRuntimeStatus().delegate}</span>
+                <span className={diagSnapshot?.poseDetected ? 'text-[#78FF06]' : 'text-amber-300'}>
+                  pose: {diagSnapshot?.poseDetected ? 'DETECTED' : 'NOT DETECTED'}
+                </span>
+                <span
+                  className={
+                    (diagSnapshot?.health ?? camHealth) === 'GOOD'
+                      ? 'text-[#78FF06]'
+                      : (diagSnapshot?.health ?? camHealth) === 'LOW'
+                        ? 'text-amber-300'
+                        : 'text-rose-400'
+                  }
+                >
+                  status: {diagSnapshot?.health ?? camHealth}
+                </span>
+                <span>vis: {diagSnapshot?.internalScore ?? 0}%{diagSnapshot?.sideOnDetected ? ' (side)' : ''}</span>
+                <span>inf: {diagSnapshot?.inferenceMs ?? 0}ms</span>
+                <span>fps: {diagSnapshot?.fps ?? 0}</span>
+                <span>ts: {diagSnapshot?.lastTimestampMs ?? 0}ms</span>
+              </div>
+              {(diagSnapshot?.lastError || cameraLastErrRef.current) && (
+                <div className="text-rose-300 truncate">
+                  err: {diagSnapshot?.lastError ?? cameraLastErrRef.current}
+                </div>
+              )}
+            </div>
+            {/* Temporary Shot Execution Pipeline Debug Telemetry */}
+            <div
+              data-testid="shot-pipeline-debug"
+              className="mb-1.5 rounded-lg bg-black/55 border border-lime-400/35 p-1.5 text-[9px] leading-snug space-y-0.5"
+            >
+              <div className="font-bold text-[#78FF06] flex justify-between">
+                <span>SHOT EXECUTION PIPELINE</span>
+                <span>
+                  #{shotDebugSnap.deliveryId}
+                  {shotDebugSnap.source ? ` · ${shotDebugSnap.source.toUpperCase()}` : ''}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 gap-y-0.5 text-slate-100">
+                <div>
+                  Swing detected:{' '}
+                  <span
+                    className={
+                      shotDebugSnap.swingDetected ? 'font-bold text-[#78FF06]' : 'text-amber-300'
+                    }
+                  >
+                    {shotDebugSnap.swingDetected ? 'YES' : 'NO'}
+                  </span>
+                </div>
+                <div>
+                  Swing timestamp:{' '}
+                  <span>
+                    {shotDebugSnap.swingTimestampMs !== null
+                      ? `${shotDebugSnap.swingTimestampMs}ms`
+                      : '—'}
+                  </span>
+                </div>
+                <div>
+                  Ball predicted contact:{' '}
+                  <span>
+                    {shotDebugSnap.predictedContactTimeMs !== null
+                      ? `${shotDebugSnap.predictedContactTimeMs}ms`
+                      : '—'}
+                  </span>
+                </div>
+                <div>
+                  Timing classification:{' '}
+                  <span
+                    className={
+                      shotDebugSnap.timingClassification === 'PERFECT'
+                        ? 'font-bold text-[#78FF06]'
+                        : shotDebugSnap.timingClassification === 'EARLY'
+                          ? 'font-bold text-cyan-300'
+                          : shotDebugSnap.timingClassification === 'LATE'
+                            ? 'font-bold text-amber-300'
+                            : 'text-rose-300'
+                    }
+                  >
+                    {shotDebugSnap.timingClassification ?? '—'}
+                    {shotDebugSnap.timingOffsetMs !== null
+                      ? ` (${shotDebugSnap.timingOffsetMs >= 0 ? '+' : ''}${shotDebugSnap.timingOffsetMs}ms)`
+                      : ''}
+                  </span>
+                </div>
+                <div>
+                  Shot execution:{' '}
+                  <span
+                    className={
+                      shotDebugSnap.shotExecuted ? 'font-bold text-[#78FF06]' : 'text-amber-300'
+                    }
+                  >
+                    {shotDebugSnap.shotExecuted ? 'YES' : 'NO'}
+                    {shotDebugSnap.shotLabel ? ` · ${shotDebugSnap.shotLabel}` : ''}
+                  </span>
+                </div>
+                <div>
+                  Contact result:{' '}
+                  <span
+                    className={
+                      shotDebugSnap.contactResult === 'HIT'
+                        ? 'font-bold text-[#78FF06]'
+                        : shotDebugSnap.contactResult === 'EDGE'
+                          ? 'font-bold text-amber-300'
+                          : 'font-bold text-rose-300'
+                    }
+                  >
+                    {shotDebugSnap.contactResult ?? '—'}
+                  </span>
+                </div>
+                <div>
+                  Dir:{' '}
+                  <span>
+                    dx={shotDebugSnap.swingDx !== null && shotDebugSnap.swingDx !== undefined ? shotDebugSnap.swingDx : '—'}
+                    {' · '}ang={shotDebugSnap.shotAngleDeg !== null && shotDebugSnap.shotAngleDeg !== undefined ? `${shotDebugSnap.shotAngleDeg}°` : '—'}
+                    {' · '}flip={settings.cameraInvertX ? 'ON' : 'OFF'}
+                  </span>
+                </div>
+              </div>
             </div>
             {snap && (
               <div className="text-[9px] text-slate-300 space-y-0.5 mb-1.5">
@@ -2282,107 +2731,130 @@ export function MatchView({
           </div>
         )}
 
-      {/* COMPACT LIVE WEBCAM PiP WITH GOOD/LOW/LOST TRACKING FEEDBACK & OPTIONAL DEBUG TELEMETRY */}
+      {/* COMPACT LIVE WEBCAM PiP — video element stays mounted while hidden so pose tracking never stops */}
       {cameraActive && (
-        <div className="absolute left-3 sm:left-4 bottom-24 sm:bottom-4 z-20 flex flex-col gap-1.5">
-          {showPip && (
-            <div
-              className={`relative w-36 sm:w-48 aspect-[4/3] rounded-xl overflow-hidden border bg-black shadow-xl ${
-                camHealth === 'LOST'
-                  ? 'border-rose-500/80'
-                  : camHealth === 'LOW'
-                    ? 'border-amber-400/80'
-                    : role === 'bowling' && camBowlPace > 0.35
-                      ? 'border-[#FFC20F]/75'
-                      : 'border-[#78FF06]/60'
-              }`}
-            >
-              <video
-                ref={pipVideoRef}
-                playsInline
-                muted
-                className="w-full h-full object-cover -scale-x-100 opacity-82"
-              />
-              <canvas
-                ref={pipCanvasRef}
-                className="absolute inset-0 w-full h-full object-cover pointer-events-none"
-              />
-              <div className="absolute inset-x-0 top-0 px-2 py-1 bg-black/75 flex items-center justify-between gap-1 text-[9px] font-mono-num leading-none">
-                <span className="text-slate-300 truncate">{camHint}</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded font-bold shrink-0 ${
-                    camHealth === 'GOOD'
-                      ? 'bg-[#78FF06]/20 text-[#78FF06]'
+        <div
+          className={`pointer-events-none absolute left-2.5 sm:left-4 ${pipBottomOffsetClass} z-20 flex flex-col gap-1 max-w-[min(46vw,210px)] sm:max-w-[230px]`}
+        >
+          <div
+            className={
+              showPip
+                ? `relative w-28 sm:w-44 aspect-[4/3] rounded-xl overflow-hidden border bg-black shadow-xl ${
+                    camHealth === 'LOST'
+                      ? 'border-rose-500/80'
                       : camHealth === 'LOW'
-                        ? 'bg-amber-400/20 text-amber-300'
-                        : 'bg-rose-500/25 text-rose-300'
-                  }`}
-                >
-                  {camHealth}
-                </span>
-              </div>
-              {role === 'bowling' && (
-                <div className="absolute inset-x-0 top-6 p-1.5 bg-gradient-to-b from-black/80 to-transparent">
-                  <div className="flex items-center justify-between text-[9px] font-mono-num text-slate-200 mb-0.5">
-                    <span>PACE</span>
-                    <span className="text-[#FFC20F] font-bold">{camBowlKph} KPH</span>
-                  </div>
-                  <div className="h-1.5 rounded-full bg-white/15 overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-gradient-to-r from-[#78FF06] to-[#FFC20F] transition-all duration-75"
-                      style={{ width: `${Math.round(Math.min(1, camBowlPace) * 100)}%` }}
-                    />
-                  </div>
+                        ? 'border-amber-400/80'
+                        : role === 'bowling' && camBowlPace > 0.35
+                          ? 'border-[#FFC20F]/75'
+                          : 'border-[#78FF06]/60'
+                  }`
+                : 'absolute w-px h-px opacity-0 pointer-events-none overflow-hidden'
+            }
+            aria-hidden={!showPip}
+          >
+            <video
+              ref={pipVideoRef}
+              playsInline
+              muted
+              autoPlay
+              className="w-full h-full object-cover -scale-x-100 opacity-82"
+            />
+            <canvas
+              ref={pipCanvasRef}
+              className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+            />
+            {showPip && (
+              <>
+                <div className="absolute inset-x-0 top-0 px-1.5 py-1 bg-black/75 flex items-center justify-between gap-1 text-[8px] sm:text-[9px] font-mono-num leading-none">
+                  <span className="text-slate-300 truncate">{camHint}</span>
+                  <span
+                    className={`px-1 py-0.5 rounded font-bold shrink-0 ${
+                      camHealth === 'GOOD'
+                        ? 'bg-[#78FF06]/20 text-[#78FF06]'
+                        : camHealth === 'LOW'
+                          ? 'bg-amber-400/20 text-amber-300'
+                          : 'bg-rose-500/25 text-rose-300'
+                    }`}
+                  >
+                    {camHealth}
+                  </span>
                 </div>
-              )}
-              {showDebugOverlay && diagSnapshot && (
-                <div className="absolute inset-x-0 bottom-5 px-1.5 py-1 bg-black/82 text-[8px] font-mono-num text-cyan-200 leading-tight">
-                  <div>
-                    {diagSnapshot.fps}fps · {diagSnapshot.inferenceMs}ms · {diagSnapshot.swingPhase}
+                {role === 'bowling' && (
+                  <div className="absolute inset-x-0 top-5 p-1 bg-gradient-to-b from-black/80 to-transparent">
+                    <div className="flex items-center justify-between text-[8px] sm:text-[9px] font-mono-num text-slate-200 mb-0.5">
+                      <span>PACE</span>
+                      <span className="text-[#FFC20F] font-bold">{camBowlKph} KPH</span>
+                    </div>
+                    <div className="h-1 rounded-full bg-white/15 overflow-hidden">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#78FF06] to-[#FFC20F] transition-all duration-75"
+                        style={{ width: `${Math.round(Math.min(1, camBowlPace) * 100)}%` }}
+                      />
+                    </div>
                   </div>
-                  <div className="truncate text-slate-300">
-                    q:{diagSnapshot.internalScore} drop:{diagSnapshot.droppedFrames} {diagSnapshot.lastShotClass ?? ''}
+                )}
+                {showDebugOverlay && diagSnapshot && (
+                  <div className="absolute inset-x-0 bottom-4 px-1.5 py-0.5 bg-black/82 text-[8px] font-mono-num text-cyan-200 leading-tight">
+                    <div>
+                      {diagSnapshot.fps}fps · {diagSnapshot.inferenceMs}ms · {diagSnapshot.swingPhase}
+                    </div>
+                    <div className="truncate text-slate-300">
+                      q:{diagSnapshot.internalScore} {diagSnapshot.delegate} {diagSnapshot.lastShotClass ?? ''}
+                    </div>
                   </div>
+                )}
+                <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/88 to-transparent flex items-center justify-between text-[9px] sm:text-[10px] font-mono-num text-slate-200">
+                  <span className="truncate">
+                    {role === 'batting'
+                      ? lastCamSwing ?? 'Swing to hit'
+                      : lastCamBowl ?? 'Jog: pace · Whip: bowl'}
+                  </span>
                 </div>
-              )}
-              <div className="absolute inset-x-0 bottom-0 px-2 py-1 bg-gradient-to-t from-black/88 to-transparent flex items-center justify-between text-[10px] font-mono-num text-slate-200">
-                <span className="truncate">
-                  {role === 'batting'
-                    ? lastCamSwing ?? 'Swing to hit'
-                    : lastCamBowl ?? 'Jog: pace · Whip: bowl'}
-                </span>
-              </div>
-            </div>
-          )}
+              </>
+            )}
+          </div>
           {recalSuggestedMsg && (
             <button
               type="button"
               onClick={handleRecalibrate}
-              className="px-2 py-1 rounded bg-amber-500/20 border border-amber-400/60 text-[10px] font-medium text-amber-200 text-left max-w-[210px] cursor-pointer"
+              className="pointer-events-auto px-2 py-1.5 rounded bg-amber-500/20 border border-amber-400/60 text-[10px] font-medium text-amber-200 text-left cursor-pointer"
             >
               {recalSuggestedMsg}
             </button>
           )}
-          <div className="flex items-center gap-1.5 flex-wrap">
+          <div className="pointer-events-auto flex items-center gap-1 flex-wrap">
             <button
               type="button"
               onClick={() => setShowPip((v) => !v)}
-              className="px-2 py-1 rounded bg-[#090F1B]/92 border border-white/15 text-[10px] font-medium text-slate-200 hover:text-white cursor-pointer"
+              className="min-h-[32px] px-2 py-1 rounded bg-[#090F1B]/92 border border-white/15 text-[10px] font-medium text-slate-200 hover:text-white cursor-pointer"
             >
-              {showPip ? 'Hide Cam' : 'Show Cam'}
+              {showPip ? 'Hide' : 'Cam'}
             </button>
             <button
               type="button"
               onClick={handleRecalibrate}
-              className="inline-flex items-center gap-1 px-2 py-1 rounded bg-[#090F1B]/92 border border-white/15 text-[10px] font-medium text-slate-200 hover:text-white cursor-pointer"
+              aria-label="Recalibrate"
+              className="min-h-[32px] inline-flex items-center gap-1 px-2 py-1 rounded bg-[#090F1B]/92 border border-white/15 text-[10px] font-medium text-slate-200 hover:text-white cursor-pointer"
             >
               <RefreshCw className="w-2.5 h-2.5" />
-              Recalibrate
+              <span className="hidden sm:inline">Recalibrate</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onUpdateSettings({ cameraInvertX: !settings.cameraInvertX })}
+              title="Flip camera shot direction left/right"
+              className={`min-h-[32px] px-2 py-1 rounded border text-[10px] font-mono-num cursor-pointer ${
+                settings.cameraInvertX
+                  ? 'bg-amber-500/25 border-amber-400/60 text-amber-200'
+                  : 'bg-[#090F1B]/92 border-white/15 text-slate-300 hover:text-white'
+              }`}
+            >
+              L↔R
             </button>
             <button
               type="button"
               onClick={() => setShowDebugOverlay((v) => !v)}
-              className={`px-2 py-1 rounded border text-[10px] font-mono-num cursor-pointer ${
+              className={`min-h-[32px] px-2 py-1 rounded border text-[10px] font-mono-num cursor-pointer ${
                 showDebugOverlay
                   ? 'bg-cyan-500/25 border-cyan-400/60 text-cyan-200'
                   : 'bg-[#090F1B]/92 border-white/15 text-slate-300 hover:text-white'
@@ -2393,9 +2865,9 @@ export function MatchView({
             <button
               type="button"
               onClick={() => switchControlMode('swipe')}
-              className="px-2 py-1 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/30 cursor-pointer"
+              className="min-h-[32px] px-2 py-1 rounded bg-amber-500/20 border border-amber-400/50 text-[10px] font-semibold text-amber-200 hover:bg-amber-500/30 cursor-pointer"
             >
-              Touch Mode
+              Touch
             </button>
           </div>
         </div>
@@ -2485,7 +2957,7 @@ export function MatchView({
       })()}
 
       {/* BOTTOM CONTROLS AREA */}
-      <div className="absolute inset-x-0 bottom-0 z-10 p-2.5 sm:p-4 flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-none">
+      <div className="absolute inset-x-0 bottom-0 z-10 pt-1.5 pl-safe pr-safe pb-safe sm:p-4 flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-none">
         {/* Live Commentary Line */}
         <div className="max-w-xl text-center px-3 py-1 rounded bg-[#090F1B]/88 text-[11px] sm:text-xs text-slate-200 truncate">
           {commentary}
@@ -2553,7 +3025,7 @@ export function MatchView({
                         type="button"
                         onPointerDown={(e) => {
                           e.preventDefault();
-                          triggerShot(shot.id);
+                          executeBattingCommand({ zone: shot.id, source: 'button' });
                         }}
                         className={`min-h-[48px] sm:min-h-[52px] px-2 sm:px-3 py-1.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-center touch-manipulation ${
                           active
@@ -2770,6 +3242,12 @@ export function MatchView({
               onClick={() => {
                 const s = simRef.current;
                 ballSeqRef.current += 1;
+                flightStartMsRef.current = 0;
+                predictedContactTimeMsRef.current = 0;
+                shotDebugRef.current = createEmptyShotDebugInfo(ballSeqRef.current);
+                if (showDebugOverlayRef.current) {
+                  setShotDebugSnap(shotDebugRef.current);
+                }
                 s.inningsLocked = false;
                 s.inningsTransitioned = false;
                 s.ballResolved = false;
@@ -2891,6 +3369,19 @@ export function MatchView({
                   }`}
                 >
                   {settings.showBounceRing ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-slate-300">Flip Camera Direction (L↔R)</span>
+                <button
+                  type="button"
+                  onClick={() => onUpdateSettings({ cameraInvertX: !settings.cameraInvertX })}
+                  className={`px-3 py-1 rounded text-xs font-mono-num font-semibold cursor-pointer ${
+                    settings.cameraInvertX ? 'bg-amber-400 text-[#090F1B]' : 'bg-white/10 text-slate-300'
+                  }`}
+                >
+                  {settings.cameraInvertX ? 'ON' : 'OFF'}
                 </button>
               </div>
 

@@ -125,18 +125,35 @@ export class CalibrationSession {
     const lh = landmarks[LM.L_HIP];
     const rh = landmarks[LM.R_HIP];
 
-    const shoulderVis =
-      (ls.visibility ?? 0) > CALIBRATION_THRESHOLDS.shoulderVis &&
-      (rs.visibility ?? 0) > CALIBRATION_THRESHOLDS.shoulderVis;
+    const lsVis = ls.visibility ?? 0;
+    const rsVis = rs.visibility ?? 0;
+    const lhVis = lh.visibility ?? 0;
+    const rhVis = rh.visibility ?? 0;
+    const leVis = le.visibility ?? 0;
+    const reVis = re.visibility ?? 0;
+    const lwVis = lw.visibility ?? 0;
+    const rwVis = rw.visibility ?? 0;
+
+    const bestShoulder = Math.max(lsVis, rsVis);
+    const minShoulder = Math.min(lsVis, rsVis);
+    const bestHip = Math.max(lhVis, rhVis);
+    const bestElbow = Math.max(leVis, reVis);
+    const bestWrist = Math.max(lwVis, rwVis);
+    const minWrist = Math.min(lwVis, rwVis);
+
     const hipVis =
-      (lh.visibility ?? 0) > CALIBRATION_THRESHOLDS.hipVis &&
-      (rh.visibility ?? 0) > CALIBRATION_THRESHOLDS.hipVis;
+      bestHip >= CALIBRATION_THRESHOLDS.hipVisStrong ||
+      (lhVis >= CALIBRATION_THRESHOLDS.hipVisWeak && rhVis >= CALIBRATION_THRESHOLDS.hipVisWeak);
+    const shoulderVis =
+      (bestShoulder >= CALIBRATION_THRESHOLDS.shoulderVisStrong &&
+        (minShoulder >= CALIBRATION_THRESHOLDS.shoulderVisWeak || hipVis)) ||
+      (lsVis >= 0.36 && rsVis >= 0.36);
     const elbowsVis =
-      (le.visibility ?? 0) > CALIBRATION_THRESHOLDS.elbowVis &&
-      (re.visibility ?? 0) > CALIBRATION_THRESHOLDS.elbowVis;
-    const bothWristsVis =
-      (lw.visibility ?? 0) > CALIBRATION_THRESHOLDS.wristVis &&
-      (rw.visibility ?? 0) > CALIBRATION_THRESHOLDS.wristVis;
+      bestElbow >= CALIBRATION_THRESHOLDS.elbowVisStrong ||
+      (leVis >= CALIBRATION_THRESHOLDS.elbowVisWeak && reVis >= CALIBRATION_THRESHOLDS.elbowVisWeak);
+    const handsVis =
+      bestWrist >= CALIBRATION_THRESHOLDS.wristVisStrong ||
+      (lwVis >= CALIBRATION_THRESHOLDS.wristVisWeak && rwVis >= CALIBRATION_THRESHOLDS.wristVisWeak);
 
     const lsX = toDisplayX(ls.x, mirrored);
     const rsX = toDisplayX(rs.x, mirrored);
@@ -145,33 +162,49 @@ export class CalibrationSession {
     const lwX = toDisplayX(lw.x, mirrored);
     const rwX = toDisplayX(rw.x, mirrored);
 
-    const shMidX = (lsX + rsX) * 0.5;
-    const shMidY = (ls.y + rs.y) * 0.5;
-    const hipMidX = (lhX + rhX) * 0.5;
-    const hipMidY = (lh.y + rh.y) * 0.5;
+    const shW = Math.max(0.001, lsVis + rsVis);
+    const hipW = Math.max(0.001, lhVis + rhVis);
+    const shMidX = (lsX * lsVis + rsX * rsVis) / shW;
+    const shMidY = (ls.y * lsVis + rs.y * rsVis) / shW;
+    const hipMidX = hipVis ? (lhX * lhVis + rhX * rhVis) / hipW : shMidX;
+    const hipMidY = hipVis ? (lh.y * lhVis + rh.y * rhVis) / hipW : Math.min(0.95, shMidY + 0.32);
     const shoulderWidth = Math.max(0.08, Math.abs(lsX - rsX));
     const torsoHeight = Math.max(0.11, Math.abs(hipMidY - shMidY));
 
-    const upperBodyVisible = shoulderVis && hipVis && torsoHeight >= 0.11 && torsoHeight <= 0.56;
-    const centered = shMidX > 0.22 && shMidX < 0.78 && shMidY > 0.09 && shMidY < 0.64;
-    const handsVisible = elbowsVis && bothWristsVis;
+    // Allow upper-body lock when hips are just clipped at bottom of a phone propped 3-5ft away
+    const upperBodyVisible =
+      shoulderVis &&
+      (hipVis || (elbowsVis && handsVis)) &&
+      torsoHeight >= 0.10 &&
+      torsoHeight <= 0.68;
+    const centered = shMidX > 0.14 && shMidX < 0.86 && shMidY > 0.06 && shMidY < 0.72;
+    const handsVisible = elbowsVis && handsVis;
 
-    const shMotion = this.prevSample ? Math.hypot(shMidX - this.prevSample.shX, shMidY - this.prevSample.shY) : 0;
-    const lwMotion = this.prevSample ? Math.hypot(lwX - this.prevSample.lwX, lw.y - this.prevSample.lwY) : 0;
-    const rwMotion = this.prevSample ? Math.hypot(rwX - this.prevSample.rwX, rw.y - this.prevSample.rwY) : 0;
+    const shMotion = this.prevSample
+      ? Math.hypot(shMidX - this.prevSample.shX, shMidY - this.prevSample.shY)
+      : 0;
+    const lwMotion =
+      this.prevSample && lwVis >= CALIBRATION_THRESHOLDS.wristVisWeak
+        ? Math.hypot(lwX - this.prevSample.lwX, lw.y - this.prevSample.lwY)
+        : 0;
+    const rwMotion =
+      this.prevSample && rwVis >= CALIBRATION_THRESHOLDS.wristVisWeak
+        ? Math.hypot(rwX - this.prevSample.rwX, rw.y - this.prevSample.rwY)
+        : 0;
     this.prevSample = { shX: shMidX, shY: shMidY, lwX, lwY: lw.y, rwX, rwY: rw.y };
 
-    const holdingStill = shMotion < 0.032 && lwMotion < 0.048 && rwMotion < 0.048;
+    // Forgiving jitter tolerance avoids repeatedly resetting lock on noisy 15-20fps mobile webcams
+    const holdingStill = shMotion < 0.048 && lwMotion < 0.072 && rwMotion < 0.072;
 
     const qualityScore = Math.round(
       Math.max(
         0,
         Math.min(
           100,
-          ((((ls.visibility ?? 0) + (rs.visibility ?? 0)) * 0.5) * 0.34 +
-            (((lh.visibility ?? 0) + (rh.visibility ?? 0)) * 0.5) * 0.2 +
-            (((le.visibility ?? 0) + (re.visibility ?? 0)) * 0.5) * 0.18 +
-            (((lw.visibility ?? 0) + (rw.visibility ?? 0)) * 0.5) * 0.28) *
+          ((bestShoulder * 0.68 + minShoulder * 0.32) * 0.32 +
+            (bestHip * 0.68 + Math.min(lhVis, rhVis) * 0.32) * 0.18 +
+            (bestElbow * 0.65 + Math.min(leVis, reVis) * 0.35) * 0.16 +
+            (bestWrist * 0.72 + minWrist * 0.28) * 0.34) *
             100
         )
       )
@@ -185,14 +218,12 @@ export class CalibrationSession {
       let hint = 'ক্যামেরা থেকে এমন দূরত্বে দাঁড়ান যাতে মাথা থেকে কোমর দেখা যায়';
       if (!upperBodyVisible) {
         hint =
-          torsoHeight > 0.56
-            ? 'একটু পিছিয়ে দাঁড়ান (5–7 ft) যাতে কোমর পর্যন্ত দেখা যায়'
-            : !hipVis
-              ? 'কাঁধ ও কোমর (hips) ফ্রেমের ভেতর আনুন'
-              : 'দুই কাঁধ ক্যামেরার সামনে স্পষ্টভাবে রাখুন';
-      } else if (shMidX <= 0.22) {
+          torsoHeight > 0.68
+            ? 'একটু পিছিয়ে দাঁড়ান (4–7 ft) যাতে কাঁধ ও হাত দেখা যায়'
+            : 'আপনার কাঁধ ও হাত ক্যামেরার ফ্রেমে স্পষ্ট রাখুন (side-on OK)';
+      } else if (shMidX <= 0.14) {
         hint = 'একটু ডানে সরে ফ্রেমের মাঝখানে আসুন';
-      } else if (shMidX >= 0.78) {
+      } else if (shMidX >= 0.86) {
         hint = 'একটু বামে সরে ফ্রেমের মাঝখানে আসুন';
       } else {
         hint = 'বুক ও কাঁধ ফ্রেমের মাঝখানে রাখুন';
@@ -220,9 +251,6 @@ export class CalibrationSession {
       this.handsHoldMs = Math.max(0, this.handsHoldMs - dtMs);
       this.stanceHoldMs = Math.max(0, this.stanceHoldMs - dtMs * 1.4);
       this.stanceSamples = [];
-      const missingHand =
-        (lw.visibility ?? 0) <= CALIBRATION_THRESHOLDS.wristVis ||
-        (rw.visibility ?? 0) <= CALIBRATION_THRESHOLDS.wristVis;
       return {
         check: {
           step: 'hands_check',
@@ -232,9 +260,9 @@ export class CalibrationSession {
           upperBodyVisible: true,
           handsVisible: false,
           holdingStill,
-          hint: missingHand
-            ? 'দুই হাত (কনুই ও কবজি) camera frame-এর মধ্যে আনুন'
-            : 'দুই কনুই ও হাত পরিষ্কারভাবে দেখা যাচ্ছে না — একটু জায়গা নিন',
+          hint: !handsVis
+            ? 'কমপক্ষে সামনের হাত (কবজি) camera frame-এর মধ্যে রাখুন'
+            : 'কনুই ও হাত পরিষ্কারভাবে দেখান — একটু জায়গা নিন',
           allReady: false,
           qualityScore,
         },
@@ -243,9 +271,9 @@ export class CalibrationSession {
       };
     }
 
-    // Hands hold window (~280ms) before locking into stance baseline capture
-    this.handsHoldMs = Math.min(280, this.handsHoldMs + dtMs);
-    if (this.handsHoldMs < 280) {
+    // Hands hold window (~200ms) before locking into stance baseline capture
+    this.handsHoldMs = Math.min(200, this.handsHoldMs + dtMs);
+    if (this.handsHoldMs < 200) {
       return {
         check: {
           step: 'hands_check',
@@ -265,8 +293,9 @@ export class CalibrationSession {
     }
 
     const step: CalibrationStepId = 'stance_capture';
+    const stanceRequiredMs = 950;
     if (holdingStill) {
-      this.stanceHoldMs = Math.min(1350, this.stanceHoldMs + dtMs);
+      this.stanceHoldMs = Math.min(stanceRequiredMs, this.stanceHoldMs + dtMs);
       this.stanceSamples.push({
         shoulderMidX: shMidX,
         shoulderMidY: shMidY,
@@ -285,14 +314,14 @@ export class CalibrationSession {
         this.stanceSamples.shift();
       }
     } else {
-      this.stanceHoldMs = Math.max(0, this.stanceHoldMs - dtMs * 1.1);
-      if (this.stanceHoldMs < 150) {
+      this.stanceHoldMs = Math.max(0, this.stanceHoldMs - dtMs * 0.85);
+      if (this.stanceHoldMs < 120) {
         this.stanceSamples = [];
       }
     }
 
-    const progress = Math.min(1, this.stanceHoldMs / 1350);
-    if (this.stanceHoldMs >= 1350 && this.stanceSamples.length >= 6) {
+    const progress = Math.min(1, this.stanceHoldMs / stanceRequiredMs);
+    if (this.stanceHoldMs >= stanceRequiredMs && this.stanceSamples.length >= 4) {
       const s = this.stanceSamples;
       const lwRest = { x: median(s.map((x) => x.lwX)), y: median(s.map((x) => x.lwY)) };
       const rwRest = { x: median(s.map((x) => x.rwX)), y: median(s.map((x) => x.rwY)) };

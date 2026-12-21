@@ -1367,12 +1367,16 @@ export function createCricket3DScene(
   }
 
   const isSoftwareGl = detectSoftwareGL(gl);
+  const isMobileGpu =
+    typeof navigator !== 'undefined' &&
+    (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
+      Math.min(window.innerWidth, window.innerHeight) < 768);
   if (isSoftwareGl) {
     // Recreate lightweight context if possible without MSAA
     renderer.setPixelRatio(1);
     renderer.shadowMap.enabled = false;
   } else {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileGpu ? 1.5 : 2));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   }
@@ -1451,7 +1455,8 @@ export function createCricket3DScene(
   sunLight.position.set(24, 42, -18);
   if (!isSoftwareGl) {
     sunLight.castShadow = true;
-    sunLight.shadow.mapSize.set(1024, 1024);
+    const shadowSize = isMobileGpu ? 512 : 1024;
+    sunLight.shadow.mapSize.set(shadowSize, shadowSize);
     sunLight.shadow.camera.near = 2;
     sunLight.shadow.camera.far = 110;
     const d = 22;

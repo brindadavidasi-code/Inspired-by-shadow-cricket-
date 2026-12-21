@@ -116,7 +116,7 @@ export function WagonWheel({
         if (b.isWide || (b.runs === 0 && !b.dismissal && b.distanceM === 0)) return null;
         const isLast = highlightLast && idx === balls.length - 1;
         const rad = (b.radarAngle * Math.PI) / 180;
-        const dist = Math.min(1.06, Math.max(0.18, b.radarDistFrac)) * outerR;
+        const dist = Math.min(0.96, Math.max(0.18, b.radarDistFrac)) * outerR;
         const tx = cx + Math.sin(rad) * dist;
         const ty = cy - Math.cos(rad) * dist;
         const color = getColor(b);

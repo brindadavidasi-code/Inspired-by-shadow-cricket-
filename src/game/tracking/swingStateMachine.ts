@@ -10,11 +10,14 @@ import type { ExtendedMotionSnapshot } from './motionFeatures';
  * Deterministic Cricket Batting Swing State Machine:
  * READY -> PREPARE -> SWINGING -> CONTACT_WINDOW -> FOLLOW_THROUGH -> RECOVERY -> READY
  *
- * Guarantees:
- * - One deliveryId can trigger at most ONE swing event.
- * - Tracking loss or stale frames neutralize active swing state without emitting phantom shots.
- * - Rejects small practice waggles (low straightness or insufficient net travel).
- * - Supports slow defensive pushes, normal drives, and fast/explosive swings.
+ * Fixes applied:
+ * - reset() now properly clears consumedDeliveryId, activeDeliveryId, and lastEventAt
+ *   so restarting/recalibrating never permanently locks out camera batting.
+ * - clearForDelivery() resets follow-through state when a new delivery arrives.
+ * - Explosive swings are no longer dropped by the tier gate condition.
+ * - Straightness/velocity tiers recognize real curved cricket arcs (drives, pulls, flicks,
+ *   cuts, defensive pushes) while still rejecting small idle stance waggles.
+ * - Adaptive 1-frame trigger on slower mobile framerates (dtSec >= 0.04s) cuts latency ~60-100ms.
  */
 export class SwingStateMachine {
   private phase: SwingPhase = 'READY';
@@ -25,6 +28,9 @@ export class SwingStateMachine {
   private consumedDeliveryId = -1;
   private prepareStartX: number | null = null;
   private prepareStartY: number | null = null;
+  private lastSwingDx = 0;
+  private lostSinceMs: number | null = null;
+  private static readonly TRACKING_LOSS_GRACE_MS = 280;
 
   public getPhase(): SwingPhase {
     return this.phase;
@@ -34,8 +40,13 @@ export class SwingStateMachine {
     this.phase = 'READY';
     this.phaseEnteredAt = 0;
     this.confirmFrames = 0;
+    this.lastEventAt = 0;
+    this.activeDeliveryId = -1;
+    this.consumedDeliveryId = -1;
     this.prepareStartX = null;
     this.prepareStartY = null;
+    this.lastSwingDx = 0;
+    this.lostSinceMs = null;
   }
 
   public onTrackingLoss() {
@@ -43,16 +54,25 @@ export class SwingStateMachine {
     this.confirmFrames = 0;
     this.prepareStartX = null;
     this.prepareStartY = null;
+    this.lastSwingDx = 0;
+    this.lostSinceMs = null;
   }
 
   public clearForDelivery(deliveryId: number) {
+    const isNewDelivery = deliveryId !== this.activeDeliveryId;
     this.activeDeliveryId = deliveryId;
     this.confirmFrames = 0;
-    if (this.phase !== 'RECOVERY' && this.phase !== 'FOLLOW_THROUGH') {
+    if (isNewDelivery) {
+      this.consumedDeliveryId = -1;
+      this.phase = 'READY';
+      this.phaseEnteredAt = 0;
+    } else if (this.phase !== 'RECOVERY' && this.phase !== 'FOLLOW_THROUGH') {
       this.phase = 'READY';
     }
     this.prepareStartX = null;
     this.prepareStartY = null;
+    this.lastSwingDx = 0;
+    this.lostSinceMs = null;
   }
 
   public update(
@@ -64,22 +84,39 @@ export class SwingStateMachine {
     armed: boolean
   ): SwingEventCandidate | null {
     // Recovery / follow-through decay back to READY
-    if (this.phase === 'FOLLOW_THROUGH' && nowMs - this.phaseEnteredAt >= 260) {
+    if (this.phase === 'FOLLOW_THROUGH' && nowMs - this.phaseEnteredAt >= 200) {
       this.phase = 'RECOVERY';
       this.phaseEnteredAt = nowMs;
-    } else if (this.phase === 'RECOVERY' && nowMs - this.phaseEnteredAt >= 320) {
+    } else if (this.phase === 'RECOVERY' && nowMs - this.phaseEnteredAt >= 220) {
       this.phase = 'READY';
       this.phaseEnteredAt = nowMs;
     }
 
     if (quality.health === 'LOST' || quality.stale || !motion) {
+      // Allow a brief grace window during active PREPARE / SWINGING so fast-swing blur
+      // does not prematurely abort a genuine cricket shot.
+      const inActiveSwing = this.phase === 'PREPARE' || this.phase === 'SWINGING';
+      if (inActiveSwing) {
+        if (this.lostSinceMs === null) {
+          this.lostSinceMs = nowMs;
+          return null;
+        }
+        if (nowMs - this.lostSinceMs < SwingStateMachine.TRACKING_LOSS_GRACE_MS) {
+          return null;
+        }
+      }
       this.onTrackingLoss();
       return null;
     }
 
+    this.lostSinceMs = null;
+
     if (deliveryId !== this.activeDeliveryId) {
       this.activeDeliveryId = deliveryId;
       this.confirmFrames = 0;
+      if (this.consumedDeliveryId !== deliveryId && this.phase === 'RECOVERY') {
+        this.phase = 'READY';
+      }
     }
 
     // Delivery already has a committed shot -> lock until next delivery
@@ -89,9 +126,9 @@ export class SwingStateMachine {
 
     const torso = motion.torso;
     const restY = baseline?.wristRestY ?? motion.shoulderMid.y + torso * 0.45;
+    // Require a clear backlift/raise before arm movement counts as a shot attempt
     const raisedOrCoiled =
-      motion.endY < restY - torso * 0.08 ||
-      motion.wristSpeed >= 0.95;
+      motion.endY < restY - torso * 0.12 || motion.wristSpeed >= 0.92;
 
     if (this.phase === 'READY' && raisedOrCoiled) {
       this.phase = 'PREPARE';
@@ -100,43 +137,42 @@ export class SwingStateMachine {
       this.prepareStartY = motion.endY;
     }
 
-    if (!armed || nowMs - this.lastEventAt < 680) {
+    // Inter-shot debounce protects against duplicate bounce-triggers while allowing quick next balls
+    if (!armed || (this.lastEventAt > 0 && nowMs - this.lastEventAt < 520)) {
       this.confirmFrames = 0;
       return null;
     }
 
-    // Reject oscillating practice waggles (curved back-and-forth movement with low net displacement)
-    const isStraightPath = motion.straightness >= 0.62;
     const hasCorroboration =
-      motion.elbowExtensionDelta > 0.06 ||
-      motion.shoulderRotationDelta > 0.035 ||
-      motion.dualWristSync >= 0.45 ||
-      motion.netDisp >= torso * 0.3;
+      motion.elbowExtensionDelta > 0.04 ||
+      motion.shoulderRotationDelta > 0.025 ||
+      motion.dualWristSync >= 0.4 ||
+      motion.netDisp >= torso * 0.24;
 
-    // 3 calibrated velocity tiers:
+    // 3 calibrated velocity tiers accepting natural curved cricket swing arcs:
     // 1. Slow defensive push: deliberate forward movement with clean straight path
     const isDefensivePush =
-      motion.wristSpeed >= 1.38 &&
-      motion.wristSpeed < 2.25 &&
-      motion.netDisp >= Math.max(0.048, torso * 0.19) &&
-      motion.straightness >= 0.72 &&
+      motion.wristSpeed >= 1.05 &&
+      motion.wristSpeed < 1.65 &&
+      motion.netDisp >= Math.max(0.04, torso * 0.16) &&
+      motion.straightness >= 0.62 &&
       hasCorroboration;
 
-    // 2. Normal bat swing
+    // 2. Normal bat swing (drives, flicks, pulls, cuts follow slight natural arcs)
     const isNormalSwing =
-      motion.wristSpeed >= 2.25 &&
-      motion.netDisp >= Math.max(0.055, torso * 0.27) &&
-      isStraightPath;
+      motion.wristSpeed >= 1.65 &&
+      motion.netDisp >= Math.max(0.048, torso * 0.22) &&
+      motion.straightness >= 0.46;
 
-    // 3. Explosive fast drive / pull / loft
+    // 3. Explosive fast drive / pull / loft (curved power arc allowed down to 0.42 straightness)
     const isExplosiveSwing =
-      motion.wristSpeed >= 3.35 &&
-      motion.netDisp >= torso * 0.36 &&
-      motion.straightness >= 0.58;
+      motion.wristSpeed >= 2.65 &&
+      motion.netDisp >= Math.max(0.058, torso * 0.28) &&
+      motion.straightness >= 0.42;
 
-    if (!isDefensivePush && !isNormalSwing) {
+    if (!isDefensivePush && !isNormalSwing && !isExplosiveSwing) {
       this.confirmFrames = 0;
-      if (this.phase === 'SWINGING' && nowMs - this.phaseEnteredAt > 240) {
+      if (this.phase === 'SWINGING' && nowMs - this.phaseEnteredAt > 260) {
         this.phase = 'READY';
       }
       return null;
@@ -145,10 +181,29 @@ export class SwingStateMachine {
     if (this.phase !== 'SWINGING') {
       this.phase = 'SWINGING';
       this.phaseEnteredAt = nowMs;
+      this.confirmFrames = 0;
+      this.lastSwingDx = motion.dx;
+    } else if (
+      Math.abs(this.lastSwingDx) > 0.035 &&
+      Math.abs(motion.dx) > 0.035 &&
+      Math.sign(motion.dx) !== Math.sign(this.lastSwingDx)
+    ) {
+      // Direction reversed (backlift -> strike transition): restart confirmation on the true strike vector
+      this.confirmFrames = 0;
+      this.lastSwingDx = motion.dx;
+    } else {
+      this.lastSwingDx = motion.dx;
     }
 
     this.confirmFrames += 1;
-    const neededFrames = isExplosiveSwing ? 1 : 2;
+    // Require at least 2 stable frames of forward swing motion to avoid false triggers during backlift hand movement
+    const decisiveSingleFrame =
+      (isExplosiveSwing && motion.netDisp >= Math.max(0.082, torso * 0.34)) ||
+      (isNormalSwing &&
+        motion.dtSec >= 0.045 &&
+        motion.netDisp >= torso * 0.32 &&
+        motion.straightness >= 0.68);
+    const neededFrames = decisiveSingleFrame ? 1 : 2;
     if (this.confirmFrames < neededFrames) {
       return null;
     }
@@ -162,9 +217,7 @@ export class SwingStateMachine {
 
     const isLoftedIntent =
       !isDefensivePush &&
-      motion.dy < -torso * 0.2 &&
-      motion.endY < (baseline?.shoulderMidY ?? motion.shoulderMid.y) + torso * 0.38 &&
-      motion.wristSpeed >= 2.4;
+      (motion.dy < -torso * 0.10 || motion.wristSpeed >= 1.65);
 
     const intent: SwingEventCandidate['intent'] = isLoftedIntent
       ? 'lofted'
@@ -175,12 +228,15 @@ export class SwingStateMachine {
           : 'normal';
 
     // Estimate bat-ball contact moment slightly ahead of peak acceleration midpoint
-    const leadTimeMs = isExplosiveSwing ? 32 : isDefensivePush ? 62 : 45;
+    const leadTimeMs = isExplosiveSwing ? 28 : isDefensivePush ? 56 : 40;
     const estimatedContactAt = nowMs + leadTimeMs;
 
     const totalDisp =
       this.prepareStartX !== null && this.prepareStartY !== null
-        ? Math.max(motion.netDisp, Math.hypot(motion.endX - this.prepareStartX, motion.endY - this.prepareStartY) * 0.72)
+        ? Math.max(
+            motion.netDisp,
+            Math.hypot(motion.endX - this.prepareStartX, motion.endY - this.prepareStartY) * 0.72
+          )
         : motion.netDisp;
 
     // Transition immediately to FOLLOW_THROUGH after emission

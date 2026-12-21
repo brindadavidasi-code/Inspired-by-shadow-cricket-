@@ -79,8 +79,20 @@ export interface LandmarkQualitySnapshot {
   shouldersOk: boolean;
   hipsOk: boolean;
   inPosition: boolean;
+  sideOnDetected?: boolean;
   userHint: string;
   inPosCommand: string;
+}
+
+export interface BattingCommand {
+  zone: ShotZone;
+  lofted?: boolean;
+  powerScale?: number;
+  timingDeltaOverride?: number;
+  source: 'camera' | 'swipe' | 'button' | 'keyboard';
+  deliveryId?: number;
+  swingTimestampMs?: number;
+  estimatedContactAtMs?: number;
 }
 
 export interface LivePresenceStatus {
@@ -156,6 +168,9 @@ export interface DetectedSwing {
   trackingQuality: 'GOOD' | 'LOW';
   deliveryId: number;
   timingDeltaOverride?: number;
+  swingDx?: number;
+  swingDy?: number;
+  dirX?: number;
 }
 
 export interface DetectedBowlRelease {
@@ -178,6 +193,18 @@ export interface TrackingDiagnosticsSnapshot {
   lastShotClass: ShotClass | null;
   lastTiming: string | null;
   lastDeliveryId: number | null;
+  poseDetected: boolean;
+  lastTimestampMs: number;
+  lastError: string | null;
+  sessionId: number;
+  videoReadyState: number;
+  videoWidth: number;
+  videoHeight: number;
+  streamStatus: 'active' | 'ended' | 'muted' | 'none';
+  landmarkerStatus: 'uninitialized' | 'loading' | 'ready' | 'error';
+  delegate: 'GPU' | 'CPU' | 'UNKNOWN';
+  permissionStatus: 'granted' | 'denied' | 'prompt' | 'unknown';
+  sideOnDetected: boolean;
 }
 
 export const LM = {

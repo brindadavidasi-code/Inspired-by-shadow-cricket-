@@ -98,26 +98,26 @@ export function TournamentView({ tournament, onPlayMatch, onBack, onReset }: Tou
   };
 
   return (
-    <div className="min-h-screen px-4 sm:px-8 py-8 max-w-6xl mx-auto">
-      <div className="flex items-center justify-between gap-4 pb-6 border-b border-white/10">
-        <div className="flex items-center gap-4">
+    <div className="min-h-[var(--app-height,100dvh)] px-safe pt-safe pb-safe sm:px-8 py-6 sm:py-8 max-w-6xl mx-auto">
+      <div className="flex flex-wrap items-center justify-between gap-3 pb-5 border-b border-white/10">
+        <div className="flex items-center gap-3 min-w-0">
           <button
             onClick={onBack}
-            className="inline-flex items-center gap-2 px-3 py-2 text-sm text-slate-300 hover:text-white border border-white/12 rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
+            className="inline-flex items-center gap-1.5 min-h-[40px] px-3 py-2 text-sm text-slate-300 hover:text-white border border-white/12 rounded-lg hover:bg-white/5 transition-colors cursor-pointer shrink-0"
           >
             <ArrowLeft className="w-4 h-4" />
             Menu
           </button>
-          <div>
-            <h1 className="font-display text-3xl sm:text-4xl text-white leading-none">Shadow Cup Bracket</h1>
-            <p className="text-xs text-slate-400 mt-1">
+          <div className="min-w-0">
+            <h1 className="font-display text-3xl sm:text-4xl text-white leading-none truncate">Shadow Cup Bracket</h1>
+            <p className="text-xs text-slate-400 mt-1 truncate">
               {playerTeam.name} · Knockout Championship · 2 Overs Per Match
             </p>
           </div>
         </div>
         <button
           onClick={onReset}
-          className="px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white border border-white/12 rounded-lg hover:bg-white/5 transition-colors cursor-pointer whitespace-nowrap"
+          className="min-h-[40px] px-3.5 py-2 text-xs font-medium text-slate-300 hover:text-white border border-white/12 rounded-lg hover:bg-white/5 transition-colors cursor-pointer whitespace-nowrap shrink-0"
         >
           New Draw
         </button>

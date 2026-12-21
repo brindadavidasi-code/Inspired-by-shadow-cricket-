@@ -367,10 +367,10 @@ export default function App() {
 
   // MAIN MENU & SETUP
   return (
-    <div className="min-h-screen bg-[#090F1B] text-slate-100 flex flex-col">
+    <div className="min-h-[var(--app-height,100dvh)] bg-[#090F1B] text-slate-100 flex flex-col">
       {/* Top Bar Contract: 1-line brand — nav links — 1 primary action */}
-      <header className="sticky top-0 z-30 bg-[#090F1B]/82 backdrop-blur-md border-b border-white/10">
-        <div className="max-w-7xl mx-auto px-4 sm:px-8 h-16 flex items-center justify-between gap-8">
+      <header className="sticky top-0 z-30 bg-[#090F1B]/88 backdrop-blur-md border-b border-white/10 pt-safe">
+        <div className="max-w-7xl mx-auto px-safe sm:px-8 h-14 sm:h-16 flex items-center justify-between gap-3 sm:gap-8">
           <button
             onClick={() => {
               setScreen('MENU');
@@ -562,23 +562,25 @@ export default function App() {
 
       {/* MAIN CONTENT TABS */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-8 py-10">
-        {/* Segmented Control Tabs */}
-        <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#0F192E] border border-white/10 mb-8">
-          {[
-            { id: 'play' as const, label: 'Match Setup' },
-            { id: 'scenarios' as const, label: `Scenarios (${stats.scenariosCompleted.length}/${SCENARIOS.length})` },
-            { id: 'analysis' as const, label: 'Controls & XAPK Analysis' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                activeTab === tab.id ? 'bg-[#78FF06] text-[#090F1B]' : 'text-slate-300 hover:text-white'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+        {/* Segmented Control Tabs (horizontally scrollable on narrow Android screens) */}
+        <div className="max-w-full overflow-x-auto pb-1 mb-6 sm:mb-8">
+          <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#0F192E] border border-white/10 min-w-max">
+            {[
+              { id: 'play' as const, label: 'Match Setup' },
+              { id: 'scenarios' as const, label: `Scenarios (${stats.scenariosCompleted.length}/${SCENARIOS.length})` },
+              { id: 'analysis' as const, label: 'Controls & XAPK' },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id)}
+                className={`min-h-[38px] px-3.5 sm:px-4 py-2 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
+                  activeTab === tab.id ? 'bg-[#78FF06] text-[#090F1B]' : 'text-slate-300 hover:text-white'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* TAB 1: MATCH SETUP */}
@@ -882,8 +884,8 @@ export default function App() {
 
       {/* SETTINGS MODAL */}
       {showSettingsModal && (
-        <div className="fixed inset-0 z-50 bg-[#090F1B]/80 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0F192E] p-6">
+        <div className="fixed inset-0 z-50 bg-[#090F1B]/80 backdrop-blur-md flex items-center justify-center pt-safe pb-safe px-safe">
+          <div className="w-full max-w-md max-h-[calc(var(--app-height,100dvh)-2rem)] overflow-y-auto rounded-2xl border border-white/15 bg-[#0F192E] p-5 sm:p-6">
             <div className="flex items-center justify-between mb-5">
               <h2 className="font-display text-3xl text-white">Settings</h2>
               <button
@@ -983,7 +985,7 @@ export default function App() {
       )}
 
       {/* Minimal Footer */}
-      <footer className="border-t border-white/10 py-4 px-4 sm:px-8 text-center text-xs text-slate-500">
+      <footer className="border-t border-white/10 py-4 px-safe pb-safe sm:px-8 text-center text-xs text-slate-500">
         Shadow Cricket · Original web edition built after full architectural analysis of the Shadow Cricket XAPK
       </footer>
     </div>

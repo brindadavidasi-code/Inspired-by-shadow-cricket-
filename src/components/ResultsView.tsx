@@ -26,7 +26,7 @@ export function ResultsView({
   const battingBalls = result.ballLog.filter((b) => b.role === 'batting');
 
   return (
-    <div className="min-h-screen px-4 sm:px-8 py-8 max-w-5xl mx-auto">
+    <div className="min-h-[var(--app-height,100dvh)] px-safe pt-safe pb-safe sm:px-8 py-6 sm:py-8 max-w-5xl mx-auto">
       {/* Header Banner */}
       <div className="rounded-2xl border border-white/10 bg-[#0D1628]/92 overflow-hidden">
         <div className="relative h-36 sm:h-44">
@@ -185,11 +185,11 @@ export function ResultsView({
       </div>
 
       {/* Action Buttons */}
-      <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+      <div className="mt-6 flex flex-wrap items-center justify-center gap-3 pb-4">
         {onReturnToTournament ? (
           <button
             onClick={onReturnToTournament}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#78FF06] text-[#090F1B] font-semibold text-sm hover:brightness-105 transition-all cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-3 rounded-lg bg-[#78FF06] text-[#090F1B] font-semibold text-sm hover:brightness-105 transition-all cursor-pointer"
           >
             Continue Shadow Cup
             <ArrowRight className="w-4 h-4" />
@@ -197,7 +197,7 @@ export function ResultsView({
         ) : (
           <button
             onClick={onPlayAgain}
-            className="inline-flex items-center gap-2 px-6 py-3 rounded-lg bg-[#78FF06] text-[#090F1B] font-semibold text-sm hover:brightness-105 transition-all cursor-pointer"
+            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-3 rounded-lg bg-[#78FF06] text-[#090F1B] font-semibold text-sm hover:brightness-105 transition-all cursor-pointer"
           >
             <RotateCcw className="w-4 h-4" />
             Play Again
@@ -205,7 +205,7 @@ export function ResultsView({
         )}
         <button
           onClick={onMenu}
-          className="inline-flex items-center gap-2 px-6 py-3 rounded-lg border border-white/15 bg-white/5 text-white font-medium text-sm hover:bg-white/10 transition-colors cursor-pointer"
+          className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-3 rounded-lg border border-white/15 bg-white/5 text-white font-medium text-sm hover:bg-white/10 transition-colors cursor-pointer"
         >
           <Home className="w-4 h-4" />
           Main Menu

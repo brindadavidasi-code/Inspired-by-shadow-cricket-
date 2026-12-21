@@ -5,6 +5,21 @@ import type {
   TrackingHealthState,
 } from './types';
 
+export interface RuntimeDiagnosticMeta {
+  poseDetected: boolean;
+  lastTimestampMs: number;
+  lastError: string | null;
+  sessionId: number;
+  videoReadyState: number;
+  videoWidth: number;
+  videoHeight: number;
+  streamStatus: TrackingDiagnosticsSnapshot['streamStatus'];
+  landmarkerStatus: TrackingDiagnosticsSnapshot['landmarkerStatus'];
+  delegate: TrackingDiagnosticsSnapshot['delegate'];
+  permissionStatus: TrackingDiagnosticsSnapshot['permissionStatus'];
+  sideOnDetected?: boolean;
+}
+
 export class TrackingDiagnosticsTracker {
   private frameTimes: number[] = [];
   private avgInferenceMs = 0;
@@ -34,14 +49,17 @@ export class TrackingDiagnosticsTracker {
     health: TrackingHealthState,
     internalScore: number,
     swingPhase: SwingPhase,
-    runtimeLabel: string
+    runtimeLabel: string,
+    meta?: Partial<RuntimeDiagnosticMeta>
   ): TrackingDiagnosticsSnapshot {
     this.frameTimes.push(timestampMs);
     while (this.frameTimes.length > 0 && timestampMs - this.frameTimes[0] > 1000) {
       this.frameTimes.shift();
     }
-    this.avgInferenceMs =
-      this.avgInferenceMs === 0 ? inferenceMs : this.avgInferenceMs * 0.8 + inferenceMs * 0.2;
+    if (inferenceMs > 0) {
+      this.avgInferenceMs =
+        this.avgInferenceMs === 0 ? inferenceMs : this.avgInferenceMs * 0.8 + inferenceMs * 0.2;
+    }
 
     return {
       fps: this.frameTimes.length,
@@ -55,6 +73,18 @@ export class TrackingDiagnosticsTracker {
       lastShotClass: this.lastShotClass,
       lastTiming: this.lastTiming,
       lastDeliveryId: this.lastDeliveryId,
+      poseDetected: meta?.poseDetected ?? health !== 'LOST',
+      lastTimestampMs: Math.round(meta?.lastTimestampMs ?? timestampMs),
+      lastError: meta?.lastError ?? null,
+      sessionId: meta?.sessionId ?? 0,
+      videoReadyState: meta?.videoReadyState ?? 0,
+      videoWidth: meta?.videoWidth ?? 0,
+      videoHeight: meta?.videoHeight ?? 0,
+      streamStatus: meta?.streamStatus ?? 'none',
+      landmarkerStatus: meta?.landmarkerStatus ?? 'uninitialized',
+      delegate: meta?.delegate ?? 'UNKNOWN',
+      permissionStatus: meta?.permissionStatus ?? 'unknown',
+      sideOnDetected: meta?.sideOnDetected ?? false,
     };
   }
 }
