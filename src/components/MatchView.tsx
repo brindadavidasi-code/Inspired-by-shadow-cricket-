@@ -1101,8 +1101,8 @@ export function MatchView({
       const isMobile =
         typeof navigator !== 'undefined' &&
         (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1);
-      // Throttle mobile pose inference to ~24fps (42ms) to eliminate FPS drops on Android WebViews
-      const minIntervalMs = isMobile ? 42 : 20;
+      // Throttle mobile pose inference to ~18fps (55ms) to guarantee zero stutter on all Android devices
+      const minIntervalMs = isMobile ? 55 : 20;
       let consecutiveInferErrs = 0;
       let cpuFallbackTriggered = false;
 
