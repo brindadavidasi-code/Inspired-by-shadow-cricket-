@@ -378,7 +378,7 @@ export default function App() {
             }}
             className="font-display text-2xl text-white tracking-wide whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Shadow Cricket
+            NEXTGEN CRICKET
           </button>
 
           <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-300">
@@ -986,7 +986,7 @@ export default function App() {
 
       {/* Minimal Footer */}
       <footer className="border-t border-white/10 py-4 px-safe pb-safe sm:px-8 text-center text-xs text-slate-500">
-        Shadow Cricket · Original web edition built after full architectural analysis of the Shadow Cricket XAPK
+        NEXTGEN CRICKET · Professional mobile edition built after complete UI/UX architectural redesign
       </footer>
     </div>
   );
