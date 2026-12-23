@@ -67,6 +67,7 @@ export interface RenderState {
   swingAnimProgress: number; // 0..1
   umpireSignal: UmpireSignal;
   umpireAnim: number;
+  umpireCutsceneActive?: boolean;
   shake: number;
   flashAlpha: number;
   particles: Particle[];

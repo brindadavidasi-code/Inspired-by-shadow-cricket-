@@ -33,6 +33,15 @@ export type BowlingSide = 'over' | 'around';
 
 export type BowlingStyle = 'fast' | 'spin';
 
+export type BowlerArchetype = 'express' | 'medium' | 'off_spin' | 'leg_spin';
+
+export interface BowlerProfile {
+  name: string;
+  archetype: BowlerArchetype;
+  style: BowlingStyle;
+  label: string;
+}
+
 export type LengthBand = 'yorker' | 'full' | 'good' | 'short';
 
 export type LineBand = 'wide_off' | 'outside_off' | 'off_stump' | 'middle' | 'leg_stump' | 'down_leg';
@@ -139,6 +148,7 @@ export interface ShotOutcome {
   isSix: boolean;
   isWide: boolean;
   isNoBall?: boolean;
+  isFreeHit?: boolean;
   dismissal: DismissalType;
   shotZone: ShotZone | null;
   shotLabel: string;
@@ -164,6 +174,8 @@ export interface BallRecord {
   runs: number;
   isWide: boolean;
   isNoBall?: boolean;
+  isFreeHit?: boolean;
+  bowlerName?: string;
   isFour: boolean;
   isSix: boolean;
   dismissal: DismissalType;

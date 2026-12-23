@@ -91,9 +91,11 @@ export function classifyCricketShot(
   let powerScale =
     candidate.intent === 'defensive'
       ? 0.68
-      : candidate.intent === 'fast' || lofted
+      : lofted
         ? 1.06
-        : 0.96;
+        : candidate.intent === 'fast'
+          ? 1.00
+          : 0.90;
   if (candidate.trackingHealth === 'LOW') {
     powerScale *= 0.9;
   }

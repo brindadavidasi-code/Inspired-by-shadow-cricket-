@@ -126,9 +126,9 @@ export class SwingStateMachine {
 
     const torso = motion.torso;
     const restY = baseline?.wristRestY ?? motion.shoulderMid.y + torso * 0.45;
-    // Require a light backlift/coil OR active wrist acceleration
+    // Require a clear backlift/coil OR active wrist speed before arming PREPARE
     const raisedOrCoiled =
-      motion.endY < restY - torso * 0.08 || motion.wristSpeed >= 0.72;
+      motion.endY < restY - torso * 0.11 || motion.wristSpeed >= 0.96;
 
     if (this.phase === 'READY' && raisedOrCoiled) {
       this.phase = 'PREPARE';
@@ -138,37 +138,38 @@ export class SwingStateMachine {
     }
 
     // Inter-shot debounce protects against duplicate bounce-triggers while allowing quick next balls
-    if (!armed || (this.lastEventAt > 0 && nowMs - this.lastEventAt < 420)) {
+    if (!armed || (this.lastEventAt > 0 && nowMs - this.lastEventAt < 480)) {
       this.confirmFrames = 0;
       return null;
     }
 
     const hasCorroboration =
-      motion.elbowExtensionDelta > 0.025 ||
-      motion.shoulderRotationDelta > 0.018 ||
-      motion.dualWristSync >= 0.32 ||
-      motion.netDisp >= torso * 0.16;
+      motion.elbowExtensionDelta > 0.032 ||
+      motion.shoulderRotationDelta > 0.022 ||
+      motion.dualWristSync >= 0.36 ||
+      motion.netDisp >= torso * 0.22;
 
-    // 3 calibrated velocity tiers tuned for real phone cameras & natural curved cricket arcs:
-    // 1. Slow defensive push: deliberate forward movement
+    // 3 calibrated velocity tiers rejecting casual stance fidgets & clearly separating blocks from power hits:
+    // 1. Controlled defensive push: gentle/deliberate forward press, strictly grounded (never a 4 or 6)
     const isDefensivePush =
-      motion.wristSpeed >= 0.85 &&
-      motion.wristSpeed < 1.32 &&
-      motion.netDisp >= Math.max(0.032, torso * 0.13) &&
-      motion.straightness >= 0.48 &&
+      motion.wristSpeed >= 1.05 &&
+      motion.wristSpeed < 2.02 &&
+      motion.netDisp >= Math.max(0.052, torso * 0.19) &&
+      motion.straightness >= 0.50 &&
       hasCorroboration;
 
-    // 2. Normal bat swing (drives, flicks, pulls, cuts follow natural curved arcs)
+    // 2. Normal bat swing (drives, flicks, pulls, cuts follow natural curved ground arcs)
     const isNormalSwing =
-      motion.wristSpeed >= 1.32 &&
-      motion.netDisp >= Math.max(0.038, torso * 0.17) &&
-      motion.straightness >= 0.36;
+      motion.wristSpeed >= 2.02 &&
+      motion.netDisp >= Math.max(0.068, torso * 0.25) &&
+      motion.straightness >= 0.40 &&
+      hasCorroboration;
 
-    // 3. Explosive fast drive / pull / loft (curved power arc allowed down to 0.30 straightness)
+    // 3. Explosive fast drive / pull / loft (requires real fast full bat sweep)
     const isExplosiveSwing =
-      motion.wristSpeed >= 2.15 &&
-      motion.netDisp >= Math.max(0.048, torso * 0.22) &&
-      motion.straightness >= 0.30;
+      motion.wristSpeed >= 2.85 &&
+      motion.netDisp >= Math.max(0.088, torso * 0.34) &&
+      motion.straightness >= 0.36;
 
     if (!isDefensivePush && !isNormalSwing && !isExplosiveSwing) {
       this.confirmFrames = 0;
@@ -196,11 +197,10 @@ export class SwingStateMachine {
     }
 
     this.confirmFrames += 1;
-    // Trigger immediately on decisive swings so mobile camera latency doesn't push shots past the contact point
+    // Allow 1-frame trigger only on explosive/clear full swings; defensive blocks always require 2 frames
     const decisiveSingleFrame =
       isExplosiveSwing ||
-      (isNormalSwing && motion.netDisp >= Math.max(0.05, torso * 0.22)) ||
-      (isDefensivePush && motion.dtSec >= 0.045);
+      (isNormalSwing && motion.netDisp >= Math.max(0.088, torso * 0.34));
     const neededFrames = decisiveSingleFrame ? 1 : 2;
     if (this.confirmFrames < neededFrames) {
       return null;
@@ -213,9 +213,12 @@ export class SwingStateMachine {
     this.lastEventAt = nowMs;
     this.consumedDeliveryId = deliveryId;
 
+    // Require a genuinely steep, fast upward slog so normal drive follow-throughs stay along the ground
     const isLoftedIntent =
       !isDefensivePush &&
-      (motion.dy < -torso * 0.06 || motion.wristSpeed >= 1.95);
+      motion.dy < -torso * 0.24 &&
+      -motion.dy > Math.abs(motion.dx) * 0.55 &&
+      motion.wristSpeed >= 2.85;
 
     const intent: SwingEventCandidate['intent'] = isLoftedIntent
       ? 'lofted'
@@ -226,7 +229,7 @@ export class SwingStateMachine {
           : 'normal';
 
     // Estimate bat-ball contact moment compensating lightly for camera inference latency
-    const leadTimeMs = isExplosiveSwing ? 18 : isDefensivePush ? 42 : 28;
+    const leadTimeMs = isExplosiveSwing ? 16 : isDefensivePush ? 40 : 26;
     const estimatedContactAt = nowMs + leadTimeMs;
 
     const totalDisp =

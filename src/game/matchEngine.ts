@@ -1,6 +1,8 @@
 import type {
   BallRecord,
+  BowlerProfile,
   DeliverySpec,
+  GameMode,
   Handedness,
   InningsRole,
   MatchConfig,
@@ -9,6 +11,7 @@ import type {
   ShotZone,
   UmpireSignal,
 } from './types';
+import { getSquadBatter, getSquadBowlerRotation } from './squads';
 
 export interface BatterStats {
   name: string;
@@ -26,11 +29,57 @@ export interface InningsState {
   extras: number;
   wides: number;
   noBalls: number;
+  freeHitNext: boolean;
   striker: BatterStats;
   nonStriker: BatterStats;
   nextBatterIdx: number;
   inningsEnded: boolean;
   endReason: 'all_out' | 'overs_complete' | 'target_chased' | null;
+}
+
+export function getPowerplayOvers(totalOvers: number): number {
+  if (totalOvers >= 20) return 6;
+  if (totalOvers >= 10) return Math.max(2, Math.round(totalOvers * 0.3));
+  if (totalOvers >= 5) return 2;
+  return 1;
+}
+
+export function isPowerplayOver(legalBalls: number, totalOvers: number, mode: GameMode): boolean {
+  if (mode === 'nets') return false;
+  const overIdx = Math.floor(legalBalls / 6);
+  return overIdx < getPowerplayOvers(totalOvers);
+}
+
+/**
+ * Deterministic per-team bowling attack rotating Express Fast -> Off-Spin (Slow)
+ * -> Medium/Swing -> Leg-Spin so matches never feel like endless fast bowling.
+ */
+export function getBowlerForOver(
+  teamShort: string,
+  overIdx: number,
+  forcedFilter?: 'mixed' | 'fast' | 'spin' | 'yorker'
+): BowlerProfile {
+  const safeOver = Math.max(0, Math.floor(overIdx));
+  const [expressP, offSpinP, mediumP, legSpinP] = getSquadBowlerRotation(teamShort);
+
+  if (forcedFilter === 'fast' || forcedFilter === 'yorker') {
+    return safeOver % 2 === 0
+      ? { name: expressP.name, archetype: 'express', style: 'fast', label: 'Express Fast' }
+      : { name: mediumP.name, archetype: 'medium', style: 'fast', label: 'Medium Swing' };
+  }
+  if (forcedFilter === 'spin') {
+    return safeOver % 2 === 0
+      ? { name: offSpinP.name, archetype: 'off_spin', style: 'spin', label: 'Off-Spin (Slow)' }
+      : { name: legSpinP.name, archetype: 'leg_spin', style: 'spin', label: 'Leg-Spin (Slow)' };
+  }
+
+  const rotation: BowlerProfile[] = [
+    { name: expressP.name, archetype: 'express', style: 'fast', label: 'Express Fast' },
+    { name: offSpinP.name, archetype: 'off_spin', style: 'spin', label: 'Off-Spin (Slow)' },
+    { name: mediumP.name, archetype: 'medium', style: 'fast', label: 'Medium Swing' },
+    { name: legSpinP.name, archetype: 'leg_spin', style: 'spin', label: 'Leg-Spin (Slow)' },
+  ];
+  return rotation[safeOver % rotation.length];
 }
 
 export function getBatterHandedness(batterNum: number): Handedness {
@@ -39,6 +88,8 @@ export function getBatterHandedness(batterNum: number): Handedness {
 }
 
 export function createInningsState(teamShort: string): InningsState {
+  const p1 = getSquadBatter(teamShort, 1);
+  const p2 = getSquadBatter(teamShort, 2);
   return {
     runs: 0,
     wickets: 0,
@@ -46,8 +97,9 @@ export function createInningsState(teamShort: string): InningsState {
     extras: 0,
     wides: 0,
     noBalls: 0,
-    striker: { name: `${teamShort} #1`, handedness: getBatterHandedness(1), runs: 0, balls: 0, fours: 0, sixes: 0 },
-    nonStriker: { name: `${teamShort} #2`, handedness: getBatterHandedness(2), runs: 0, balls: 0, fours: 0, sixes: 0 },
+    freeHitNext: false,
+    striker: { name: p1.name, handedness: p1.handedness, runs: 0, balls: 0, fours: 0, sixes: 0 },
+    nonStriker: { name: p2.name, handedness: p2.handedness, runs: 0, balls: 0, fours: 0, sixes: 0 },
     nextBatterIdx: 3,
     inningsEnded: false,
     endReason: null,
@@ -92,7 +144,8 @@ export function applyBallOutcome(
   teamShort: string,
   maxOvers: number,
   wicketsLimit: number,
-  targetRuns: number | null
+  targetRuns: number | null,
+  bowlerName?: string
 ): BallResolutionResult {
   const maxWkts = getEffectiveMaxWickets(wicketsLimit);
   if (state.inningsEnded || state.wickets >= maxWkts) {
@@ -102,6 +155,7 @@ export function applyBallOutcome(
   const isWide = Boolean(outcome.isWide);
   const isNoBall = Boolean(outcome.isNoBall);
   const isLegal = !isWide && !isNoBall;
+  const wasFreeHit = Boolean(state.freeHitNext);
 
   const overIdx = Math.floor(state.legalBalls / 6);
   const ballInOver = (state.legalBalls % 6) + (isLegal ? 1 : 0);
@@ -112,8 +166,12 @@ export function applyBallOutcome(
   const nextRuns = state.runs + outcome.runs;
   const nextLegalBalls = state.legalBalls + (isLegal ? 1 : 0);
 
-  const validDismissal = isLegal ? outcome.dismissal : null;
+  // Free Hit & No-Ball / Wide protection: cannot be dismissed on Bowled/Caught/LBW
+  const validDismissal = isLegal && !wasFreeHit ? outcome.dismissal : null;
   const nextWickets = validDismissal ? Math.min(maxWkts, state.wickets + 1) : state.wickets;
+
+  // No-Ball grants Free Hit; a Wide on a Free Hit keeps it alive until a legal ball is bowled
+  const nextFreeHit = isNoBall ? true : isWide ? wasFreeHit : false;
 
   const targetChased = targetRuns !== null && nextRuns >= targetRuns;
   const allOut = nextWickets >= maxWkts;
@@ -139,9 +197,10 @@ export function applyBallOutcome(
 
   if (!inningsEnded) {
     if (validDismissal && nextBatterIdx <= 11) {
+      const nextPlayer = getSquadBatter(teamShort, nextBatterIdx);
       striker = {
-        name: `${teamShort} #${nextBatterIdx}`,
-        handedness: getBatterHandedness(nextBatterIdx),
+        name: nextPlayer.name,
+        handedness: nextPlayer.handedness,
         runs: 0,
         balls: 0,
         fours: 0,
@@ -168,6 +227,8 @@ export function applyBallOutcome(
     runs: outcome.runs,
     isWide,
     isNoBall,
+    isFreeHit: wasFreeHit,
+    bowlerName,
     isFour: outcome.isFour,
     isSix: outcome.isSix,
     dismissal: validDismissal,
@@ -192,6 +253,7 @@ export function applyBallOutcome(
       extras: state.extras + extraRuns,
       wides: state.wides + (isWide ? 1 : 0),
       noBalls: state.noBalls + (isNoBall ? 1 : 0),
+      freeHitNext: nextFreeHit,
       striker,
       nonStriker,
       nextBatterIdx,
@@ -234,7 +296,7 @@ export function mapSwipeToShot(
     else zone = 'front_middle';
   }
 
-  const lofted = manualLoft || (dist >= 105 && dy <= -48);
+  const lofted = manualLoft || (dist >= 135 && dy <= -85 && -dy > Math.abs(dx) * 0.6);
   return { zone, lofted };
 }
 

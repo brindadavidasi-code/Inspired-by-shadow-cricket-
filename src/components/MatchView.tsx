@@ -46,13 +46,18 @@ import {
 import {
   applyBallOutcome,
   createInningsState,
+  getBowlerForOver,
   getEffectiveMaxWickets,
+  getPowerplayOvers,
+  isPowerplayOver,
   mapSwipeToShot,
   resolveMatchOutcome,
   resolveUmpireSignal,
   type BatterStats,
   type InningsState,
 } from '../game/matchEngine';
+import { getSquadBatter, getSquadBowlerRotation, type SquadPlayer } from '../game/squads';
+import { getLastBatExtension } from '../game/tracking/poseRuntime';
 import {
   buildPlayerDelivery,
   classifyLength,
@@ -80,6 +85,7 @@ import {
 } from '../game/poseTracker';
 import type {
   BallRecord,
+  BowlerProfile,
   BowlingSide,
   BowlingStyle,
   ControlMode,
@@ -245,6 +251,8 @@ export function MatchView({
   const [camBowlKph, setCamBowlKph] = useState(112);
   const [camHealth, setCamHealth] = useState<'GOOD' | 'LOW' | 'LOST'>('LOST');
   const [camHint, setCamHint] = useState<string>('Ready — keep your stance');
+  const [batObjectDetected, setBatObjectDetected] = useState<boolean>(false);
+  const batDetectedRef = useRef<boolean>(false);
   const [outOfPositionBanner, setOutOfPositionBanner] = useState<{
     active: boolean;
     command: string;
@@ -257,7 +265,48 @@ export function MatchView({
   const [strikerUi, setStrikerUi] = useState<BatterStats>(() => inningsStateRef.current.striker);
   const [nonStrikerUi, setNonStrikerUi] = useState<BatterStats>(() => inningsStateRef.current.nonStriker);
   const [extrasUi, setExtrasUi] = useState(0);
+  const [freeHitUi, setFreeHitUi] = useState(false);
+  const [readyCountdownUi, setReadyCountdownUi] = useState<number>(0);
+  const lastReadySecRef = useRef<number>(-1);
   const [inningsEndReason, setInningsEndReason] = useState<InningsState['endReason']>(null);
+
+  const initialBowler = getBowlerForOver(
+    config.role === 'batting' ? opponentTeam.short : playerTeam.short,
+    0,
+    config.mode === 'nets'
+      ? config.netsFilter ?? 'mixed'
+      : config.scenarioId === 'yorker_test'
+        ? 'yorker'
+        : config.scenarioId === 'spin_web'
+          ? 'spin'
+          : config.scenarioId === 'last_over_18'
+            ? 'fast'
+            : 'mixed'
+  );
+  const [currentBowlerUi, setCurrentBowlerUi] = useState<BowlerProfile>(initialBowler);
+  const currentBowlerRef = useRef<BowlerProfile>(initialBowler);
+  const [overSummary, setOverSummary] = useState<{
+    overNumber: number;
+    bowlerName: string;
+    bowlerStyle: 'fast' | 'spin';
+    bowlerStyleLabel: string;
+    runsConceded: number;
+    wickets: number;
+    balls: BallRecord[];
+    nextBowlerName: string;
+    nextBowlerStyle: 'fast' | 'spin';
+    nextBowlerStyleLabel: string;
+    nextBowlerRole: string;
+    nextBowlerMatches: number;
+    nextBowlerWickets: number;
+    nextBowlerEconomy: number;
+    isNextPowerplay: boolean;
+    powerplayJustEnded: boolean;
+  } | null>(null);
+  const pendingOverSummaryRef = useRef<boolean>(false);
+  const [incomingBatterCard, setIncomingBatterCard] = useState<SquadPlayer | null>(null);
+  const pendingIncomingBatterRef = useRef<SquadPlayer | null>(null);
+  const [cardBarDraining, setCardBarDraining] = useState(false);
 
   // React UI state
   const [role, setRole] = useState<InningsRole>(config.role);
@@ -312,6 +361,7 @@ export function MatchView({
     phase: RenderState['phase'];
     phaseTimer: number;
     phaseDuration: number;
+    ballFinishSec: number;
     delivery: DeliverySpec | null;
     outcome: ShotOutcome | null;
     shotTriggered: boolean;
@@ -353,6 +403,7 @@ export function MatchView({
     paused: boolean;
     calibrating: boolean;
     inningsBreak: boolean;
+    overBreak: boolean;
     outOfPosition: boolean;
     handedness: SettingsState['handedness'];
     opponentHandedness: Handedness;
@@ -362,6 +413,7 @@ export function MatchView({
     phase: config.role === 'batting' ? 'ready' : 'bowling_target',
     phaseTimer: 0,
     phaseDuration: 0.9,
+    ballFinishSec: 0.9,
     delivery: null,
     outcome: null,
     shotTriggered: false,
@@ -403,6 +455,7 @@ export function MatchView({
     paused: false,
     calibrating: initialControlMode === 'camera',
     inningsBreak: false,
+    overBreak: false,
     outOfPosition: false,
     handedness: settings.handedness,
     opponentHandedness: inningsStateRef.current.striker.handedness,
@@ -481,6 +534,10 @@ export function MatchView({
   useEffect(() => {
     simRef.current.inningsBreak = Boolean(inningsBreak);
   }, [inningsBreak]);
+
+  useEffect(() => {
+    simRef.current.overBreak = Boolean(overSummary || incomingBatterCard);
+  }, [incomingBatterCard, overSummary]);
 
   useEffect(() => {
     showDebugOverlayRef.current = showDebugOverlay;
@@ -606,6 +663,8 @@ export function MatchView({
 
       const activeMaxOvers = config.mode === 'nets' ? 99 : config.overs;
       const activeTeamShort = s.role === 'batting' ? playerTeam.short : opponentTeam.short;
+      const wasPowerplay = isPowerplayOver(inningsStateRef.current.legalBalls, activeMaxOvers, config.mode);
+      const prevLegalBalls = inningsStateRef.current.legalBalls;
       const res = applyBallOutcome(
         inningsStateRef.current,
         outcome,
@@ -614,10 +673,27 @@ export function MatchView({
         activeTeamShort,
         activeMaxOvers,
         config.wicketsLimit,
-        s.targetRuns
+        s.targetRuns,
+        currentBowlerRef.current.name
       );
       if (!res.recorded || !res.record) return;
       inningsStateRef.current = res.next;
+
+      const isOverComplete =
+        !res.next.inningsEnded &&
+        config.mode !== 'nets' &&
+        res.next.legalBalls > prevLegalBalls &&
+        res.next.legalBalls > 0 &&
+        res.next.legalBalls % 6 === 0;
+      pendingOverSummaryRef.current = isOverComplete;
+
+      // Capture incoming batter career profile when a wicket falls mid-innings
+      if (!res.next.inningsEnded && res.record.dismissal !== null) {
+        const incomingOrder = Math.min(11, Math.max(1, res.next.nextBatterIdx - 1));
+        pendingIncomingBatterRef.current = getSquadBatter(activeTeamShort, incomingOrder);
+      } else {
+        pendingIncomingBatterRef.current = null;
+      }
 
       const normalizedOutcome: ShotOutcome =
         res.record.dismissal === null && outcome.dismissal !== null
@@ -633,14 +709,39 @@ export function MatchView({
       s.umpireSignal = nextUmpireSignal;
       s.umpireAnim = 0;
 
+      // Complete the ENTIRE ball flight/bounce/stumps/boundary action FIRST,
+      // THEN cut to the TV broadcast Umpire signal cutscene.
       if (res.next.inningsEnded) {
-        // Lock innings immediately so zero delayed callbacks, camera swings, or button taps can fire!
         s.inningsLocked = true;
-        s.phaseDuration = normalizedOutcome.isSix ? 2.1 : 1.85;
+        if (nextUmpireSignal !== 'idle') {
+          s.ballFinishSec =
+            nextUmpireSignal === 'six' ? 1.85 : nextUmpireSignal === 'four' ? 1.65 : nextUmpireSignal === 'out' ? 1.35 : 1.15;
+          s.phaseDuration = s.ballFinishSec + 1.5;
+        } else {
+          s.ballFinishSec = normalizedOutcome.isSix ? 1.85 : 1.4;
+          s.phaseDuration = normalizedOutcome.isSix ? 2.4 : 2.1;
+        }
+      } else if (nextUmpireSignal === 'six') {
+        s.ballFinishSec = 1.85;
+        s.phaseDuration = 3.45;
+      } else if (nextUmpireSignal === 'four') {
+        s.ballFinishSec = 1.65;
+        s.phaseDuration = 3.15;
+      } else if (nextUmpireSignal === 'out') {
+        s.ballFinishSec = normalizedOutcome.dismissal === 'BOWLED' ? 1.25 : 1.55;
+        s.phaseDuration = s.ballFinishSec + 1.55;
+      } else if (nextUmpireSignal === 'noball') {
+        s.ballFinishSec = normalizedOutcome.distanceM > 4 ? 1.55 : 1.05;
+        s.phaseDuration = s.ballFinishSec + 1.4;
+      } else if (nextUmpireSignal === 'wide') {
+        s.ballFinishSec = 1.05;
+        s.phaseDuration = s.ballFinishSec + 1.35;
       } else if (s.role === 'bowling') {
-        s.phaseDuration = normalizedOutcome.isSix ? 2.65 : normalizedOutcome.dismissal ? 2.5 : 2.45;
+        s.ballFinishSec = 1.55;
+        s.phaseDuration = 2.05;
       } else {
-        s.phaseDuration = normalizedOutcome.isSix ? 2.35 : normalizedOutcome.dismissal ? 2.15 : 2.05;
+        s.ballFinishSec = normalizedOutcome.distanceM > 15 ? 1.45 : 1.05;
+        s.phaseDuration = normalizedOutcome.distanceM > 15 ? 1.85 : 1.45;
       }
 
       const canvas = canvasRef.current;
@@ -707,14 +808,17 @@ export function MatchView({
       setStrikerUi(res.next.striker);
       setNonStrikerUi(res.next.nonStriker);
       setExtrasUi(res.next.extras);
+      setFreeHitUi(res.next.freeHitNext);
       setInningsEndReason(res.next.endReason);
       setLastOutcome(normalizedOutcome);
+      const nextIsPp = isPowerplayOver(res.next.legalBalls, activeMaxOvers, config.mode);
+      const ppEndedNote = wasPowerplay && !nextIsPp && isOverComplete ? ' Powerplay ends next over!' : '';
       setCommentary(
         res.next.endReason === 'all_out'
           ? `ALL OUT for ${res.next.runs}! ${normalizedOutcome.commentary}`
           : res.next.endReason === 'target_chased'
             ? `TARGET CHASED! ${normalizedOutcome.commentary}`
-            : normalizedOutcome.commentary
+            : `${normalizedOutcome.commentary}${ppEndedNote}`
       );
       setPhaseUi('result');
     },
@@ -737,6 +841,7 @@ export function MatchView({
         s.paused ||
         s.calibrating ||
         s.inningsBreak ||
+        s.overBreak ||
         s.inningsLocked ||
         s.ballResolved ||
         s.shotTriggered ||
@@ -745,10 +850,9 @@ export function MatchView({
         return;
       }
 
-      const runupProg = s.phase === 'runup' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
-      const inLateRunup = s.phase === 'runup' && runupProg >= 0.78;
-      // Accept swings during live flight AND late run-up anticipation window (never silently drop early swings)
-      if (s.phase !== 'flight' && !inLateRunup) return;
+      // CRITICAL: Never allow a swing before the ball is released from the bowler's hand!
+      // Executing during runup used to skip/teleport the delivery straight to result.
+      if (s.phase !== 'flight') return;
 
       const isLoft = overrideLofted ?? s.lofted;
       s.shotTriggered = true;
@@ -762,20 +866,11 @@ export function MatchView({
       const contactRefTs =
         typeof estimatedContactAtMs === 'number' ? estimatedContactAtMs : swingTs;
 
-      let expectedFlightSec = s.phaseDuration;
-      let predictedMs: number;
-      if (s.phase === 'flight' && predictedContactTimeMsRef.current > 0) {
-        expectedFlightSec = Math.max(0.25, s.phaseDuration);
-        predictedMs = predictedContactTimeMsRef.current;
-      } else if (s.phase === 'flight') {
-        expectedFlightSec = Math.max(0.25, s.phaseDuration);
-        predictedMs = predictBallContactTimeMs(nowMs - s.phaseTimer * 1000, expectedFlightSec);
-      } else {
-        // Late run-up anticipation swing before release
-        expectedFlightSec = computeFlightDuration(s.delivery, s.difficulty);
-        const remRunupMs = Math.max(0, (s.phaseDuration - s.phaseTimer) * 1000);
-        predictedMs = predictBallContactTimeMs(nowMs + remRunupMs, expectedFlightSec);
-      }
+      const expectedFlightSec = Math.max(0.25, s.phaseDuration);
+      const predictedMs =
+        predictedContactTimeMsRef.current > 0
+          ? predictedContactTimeMsRef.current
+          : predictBallContactTimeMs(nowMs - s.phaseTimer * 1000, expectedFlightSec);
 
       const timingOffsetMs = contactRefTs - predictedMs;
       const scaleMs = Math.max(260, Math.min(540, expectedFlightSec * 420));
@@ -797,6 +892,7 @@ export function MatchView({
         {
           timingOffsetMs,
           flightDurationSec: expectedFlightSec,
+          isFreeHit: inningsStateRef.current.freeHitNext,
         }
       );
 
@@ -842,102 +938,87 @@ export function MatchView({
     [triggerShot]
   );
 
-  const startNextBallOrTransition = useCallback(() => {
-    const s = simRef.current;
-    if (s.pendingFinish || s.inningsBreak || s.inningsTransitioned) return;
-
-    const cur = inningsStateRef.current;
-
-    if (cur.inningsEnded) {
-      if (config.mode !== 'nets' && config.twoInnings && s.inningsNum === 1) {
-        s.inningsTransitioned = true;
-        s.inningsLocked = true;
-        const finishedRole = s.role;
-        const nextRole: InningsRole = finishedRole === 'batting' ? 'bowling' : 'batting';
-        const firstRuns = cur.runs;
-        const firstWkts = cur.wickets;
-        const target = firstRuns + 1;
-
-        s.targetRuns = target;
-        s.inningsNum = 2;
-        s.role = nextRole;
-        s.delivery = null;
-        s.outcome = null;
-        s.shotTriggered = false;
-        s.ballResolved = false;
-        s.activeShotZone = null;
-        s.stumpsBroken = false;
-        s.stumpDebris = [];
-        s.umpireSignal = 'idle';
-        s.umpireAnim = 0;
-
-        inningsStateRef.current = createInningsState(
-          nextRole === 'batting' ? playerTeam.short : opponentTeam.short
-        );
-        s.opponentHandedness = inningsStateRef.current.striker.handedness;
-        setStrikerUi(inningsStateRef.current.striker);
-        setNonStrikerUi(inningsStateRef.current.nonStriker);
-        setExtrasUi(0);
-        setInningsEndReason(null);
-        setCurrentDelivery(null);
-        setLastOutcome(null);
-        setTargetRuns(target);
-        setInningsNum(2);
-        setRole(nextRole);
-        setInningsBreak({
-          title: cur.endReason === 'all_out' ? 'All Out — Innings Complete' : 'Innings Complete',
-          firstScore: `${finishedRole === 'batting' ? playerTeam.name : opponentTeam.name} ${firstRuns}/${firstWkts}`,
-          endLabel: cur.endReason === 'all_out' ? 'All out' : `${config.overs} overs completed`,
-          target,
-          nextRole,
-        });
+  const startNextBallOrTransition = useCallback(
+    (skipOverSummary = false, skipIncomingBatter = false) => {
+      const s = simRef.current;
+      if (
+        s.pendingFinish ||
+        s.inningsBreak ||
+        s.inningsTransitioned ||
+        (s.overBreak && !skipOverSummary && !skipIncomingBatter)
+      ) {
         return;
       }
 
-      s.inningsTransitioned = true;
-      s.umpireSignal = 'idle';
-      s.umpireAnim = 0;
-      finishMatch(
-        s.playerRuns,
-        s.playerWickets,
-        s.playerBalls,
-        s.opponentRuns,
-        s.opponentWickets,
-        s.opponentBalls,
-        s.ballLog
-      );
-      return;
-    }
+      const cur = inningsStateRef.current;
 
-    // Reset umpire & advance ball sequence cleanly BEFORE next delivery begins
-    ballSeqRef.current += 1;
-    flightStartMsRef.current = 0;
-    predictedContactTimeMsRef.current = 0;
-    shotDebugRef.current = createEmptyShotDebugInfo(ballSeqRef.current);
-    if (showDebugOverlayRef.current) {
-      setShotDebugSnap(shotDebugRef.current);
-    }
-    s.stumpsBroken = false;
-    s.stumpDebris = [];
-    s.umpireSignal = 'idle';
-    s.umpireAnim = 0;
-    s.shotTriggered = false;
-    s.ballResolved = false;
-    s.activeShotZone = null;
-    s.bouncePlayed = false;
-    s.footstepIdx = 0;
-    s.outcome = null;
-    s.opponentHandedness = cur.striker.handedness;
-    swipeRef.current = null;
-    aimDragPointerRef.current = null;
-    bowlingRunupRef.current = 0;
-    setBowlCueText(null);
-    setBowlReleaseSweetSpot(false);
-    setShowBowlTelemetry(false);
-    setLastOutcome(null);
+      if (cur.inningsEnded) {
+        if (config.mode !== 'nets' && config.twoInnings && s.inningsNum === 1) {
+          s.inningsTransitioned = true;
+          s.inningsLocked = true;
+          const finishedRole = s.role;
+          const nextRole: InningsRole = finishedRole === 'batting' ? 'bowling' : 'batting';
+          const firstRuns = cur.runs;
+          const firstWkts = cur.wickets;
+          const target = firstRuns + 1;
 
-    if (s.role === 'batting') {
-      const filter =
+          s.targetRuns = target;
+          s.inningsNum = 2;
+          s.role = nextRole;
+          s.delivery = null;
+          s.outcome = null;
+          s.shotTriggered = false;
+          s.ballResolved = false;
+          s.activeShotZone = null;
+          s.stumpsBroken = false;
+          s.stumpDebris = [];
+          s.umpireSignal = 'idle';
+          s.umpireAnim = 0;
+
+          inningsStateRef.current = createInningsState(
+            nextRole === 'batting' ? playerTeam.short : opponentTeam.short
+          );
+          s.opponentHandedness = inningsStateRef.current.striker.handedness;
+          setStrikerUi(inningsStateRef.current.striker);
+          setNonStrikerUi(inningsStateRef.current.nonStriker);
+          setExtrasUi(0);
+          setFreeHitUi(false);
+          setOverSummary(null);
+          pendingOverSummaryRef.current = false;
+          setIncomingBatterCard(null);
+          pendingIncomingBatterRef.current = null;
+          setInningsEndReason(null);
+          setCurrentDelivery(null);
+          setLastOutcome(null);
+          setTargetRuns(target);
+          setInningsNum(2);
+          setRole(nextRole);
+          setInningsBreak({
+            title: cur.endReason === 'all_out' ? 'All Out — Innings Complete' : 'Innings Complete',
+            firstScore: `${finishedRole === 'batting' ? playerTeam.name : opponentTeam.name} ${firstRuns}/${firstWkts}`,
+            endLabel: cur.endReason === 'all_out' ? 'All out' : `${config.overs} overs completed`,
+            target,
+            nextRole,
+          });
+          return;
+        }
+
+        s.inningsTransitioned = true;
+        s.umpireSignal = 'idle';
+        s.umpireAnim = 0;
+        finishMatch(
+          s.playerRuns,
+          s.playerWickets,
+          s.playerBalls,
+          s.opponentRuns,
+          s.opponentWickets,
+          s.opponentBalls,
+          s.ballLog
+        );
+        return;
+      }
+
+      const activeFilter =
         config.mode === 'nets'
           ? s.netsFilter
           : config.mode === 'scenario' && config.scenarioId === 'yorker_test'
@@ -947,21 +1028,164 @@ export function MatchView({
               : config.mode === 'scenario' && config.scenarioId === 'last_over_18'
                 ? 'fast'
                 : 'mixed';
-      s.delivery = generateDelivery(config.stadiumId, s.difficulty, filter, config.mode !== 'nets');
-      s.phase = 'ready';
-      s.phaseTimer = 0;
-      s.phaseDuration = config.mode === 'nets' ? 0.65 : 0.72;
-      setCurrentDelivery(s.delivery);
-      setPhaseUi('ready');
-    } else {
-      s.delivery = null;
-      s.phase = 'bowling_target';
-      s.phaseTimer = 0;
-      setCurrentDelivery(null);
-      setPhaseUi('bowling_target');
-      setCommentary(`Bowling to ${cur.striker.name} (${cur.striker.handedness}) — aim pitch & release.`);
+      const bowlingTeamShort = s.role === 'batting' ? opponentTeam.short : playerTeam.short;
+      const nextOverIdx = Math.floor(cur.legalBalls / 6);
+
+      // Broadcast New Batter arrival card after a wicket (before next ball or over summary)
+      if (pendingIncomingBatterRef.current && !skipIncomingBatter) {
+        const incoming = pendingIncomingBatterRef.current;
+        pendingIncomingBatterRef.current = null;
+        s.umpireSignal = 'idle';
+        s.umpireAnim = 0;
+        s.overBreak = true;
+        setOverSummary(null);
+        setIncomingBatterCard(incoming);
+        return;
+      }
+
+      // Pause cleanly at the end of each completed over to show bowler summary & next bowler
+      if (pendingOverSummaryRef.current && !skipOverSummary && nextOverIdx > 0) {
+        pendingOverSummaryRef.current = false;
+        setIncomingBatterCard(null);
+        const completedOverIdx = nextOverIdx - 1;
+        const completedBowler = getBowlerForOver(bowlingTeamShort, completedOverIdx, activeFilter);
+        const nextBowler = getBowlerForOver(bowlingTeamShort, nextOverIdx, activeFilter);
+        const overBallsDone = s.ballLog.filter(
+          (b) => b.role === s.role && b.over === completedOverIdx
+        );
+        const runsConceded = overBallsDone.reduce((sum, b) => sum + b.runs, 0);
+        const wickets = overBallsDone.filter((b) => Boolean(b.dismissal)).length;
+        const wasPP = completedOverIdx < getPowerplayOvers(config.overs);
+        const isNextPP = nextOverIdx < getPowerplayOvers(config.overs);
+
+        const nextBowlerSquad = getSquadBowlerRotation(bowlingTeamShort).find(
+          (pl) => pl.name === nextBowler.name
+        );
+
+        s.umpireSignal = 'idle';
+        s.umpireAnim = 0;
+        s.overBreak = true;
+        setOverSummary({
+          overNumber: completedOverIdx + 1,
+          bowlerName: completedBowler.name,
+          bowlerStyle: completedBowler.style,
+          bowlerStyleLabel: completedBowler.label,
+          runsConceded,
+          wickets,
+          balls: overBallsDone,
+          nextBowlerName: nextBowler.name,
+          nextBowlerStyle: nextBowler.style,
+          nextBowlerStyleLabel: nextBowler.label,
+          nextBowlerRole: nextBowlerSquad?.role ?? (nextBowler.style === 'spin' ? 'Spinner' : 'Fast Bowler'),
+          nextBowlerMatches: nextBowlerSquad?.career.matches ?? 0,
+          nextBowlerWickets: nextBowlerSquad?.career.wickets ?? 0,
+          nextBowlerEconomy: nextBowlerSquad?.career.economy ?? 0,
+          isNextPowerplay: isNextPP,
+          powerplayJustEnded: wasPP && !isNextPP,
+        });
+        return;
+      }
+
+      // Reset umpire & advance ball sequence cleanly BEFORE next delivery begins
+      s.overBreak = false;
+      setOverSummary(null);
+      setIncomingBatterCard(null);
+      ballSeqRef.current += 1;
+      flightStartMsRef.current = 0;
+      predictedContactTimeMsRef.current = 0;
+      shotDebugRef.current = createEmptyShotDebugInfo(ballSeqRef.current);
+      if (showDebugOverlayRef.current) {
+        setShotDebugSnap(shotDebugRef.current);
+      }
+      s.stumpsBroken = false;
+      s.stumpDebris = [];
+      s.umpireSignal = 'idle';
+      s.umpireAnim = 0;
+      s.shotTriggered = false;
+      s.ballResolved = false;
+      s.activeShotZone = null;
+      s.bouncePlayed = false;
+      s.footstepIdx = 0;
+      s.outcome = null;
+      s.opponentHandedness = cur.striker.handedness;
+      swipeRef.current = null;
+      aimDragPointerRef.current = null;
+      bowlingRunupRef.current = 0;
+      setBowlCueText(null);
+      setBowlReleaseSweetSpot(false);
+      setShowBowlTelemetry(false);
+      setLastOutcome(null);
+
+      // Update current over's bowler profile (Express Fast -> Off-Spin -> Medium -> Leg-Spin)
+      const bowlerProfile = getBowlerForOver(bowlingTeamShort, nextOverIdx, activeFilter);
+      currentBowlerRef.current = bowlerProfile;
+      setCurrentBowlerUi(bowlerProfile);
+
+      // Enforce authentic Powerplay fielding restriction (max 2 outside 30-yd ring -> aggressive preset)
+      if (config.mode !== 'nets') {
+        const inPP = isPowerplayOver(cur.legalBalls, config.overs, config.mode);
+        if (inPP && s.fieldPreset !== 'aggressive') {
+          s.fieldPreset = 'aggressive';
+          setFieldPreset('aggressive');
+        } else if (!inPP && nextOverIdx === getPowerplayOvers(config.overs) && s.fieldPreset === 'aggressive') {
+          s.fieldPreset = 'balanced';
+          setFieldPreset('balanced');
+        }
+      }
+
+      if (s.role === 'batting') {
+        s.delivery = generateDelivery(
+          config.stadiumId,
+          s.difficulty,
+          activeFilter,
+          config.mode !== 'nets',
+          config.mode === 'nets' && s.netsFilter !== 'mixed' ? undefined : bowlerProfile.archetype
+        );
+        s.phase = 'ready';
+        s.phaseTimer = 0;
+        // Snappy 1.5-1.9s breathing room between deliveries to reset batting stance
+        s.phaseDuration =
+          controlMode === 'camera' ? 1.9 : config.mode === 'nets' ? 1.5 : 1.7;
+        lastReadySecRef.current = Math.ceil(s.phaseDuration);
+        setReadyCountdownUi(Math.ceil(s.phaseDuration));
+        setCurrentDelivery(s.delivery);
+        setPhaseUi('ready');
+      } else {
+        s.delivery = null;
+        s.phase = 'bowling_target';
+        s.phaseTimer = 0;
+        setCurrentDelivery(null);
+        setPhaseUi('bowling_target');
+        setCommentary(`Bowling to ${cur.striker.name} (${cur.striker.handedness}) — aim pitch & release.`);
+      }
+    },
+    [config, controlMode, finishMatch, opponentTeam.name, opponentTeam.short, playerTeam.name, playerTeam.short]
+  );
+
+  // Auto-advance New Batter card (2.4s) & Over Complete / New Bowler card (2.6s) — no Continue button needed
+  useEffect(() => {
+    if ((!incomingBatterCard && !overSummary) || inningsBreak || paused) {
+      setCardBarDraining(false);
+      return;
     }
-  }, [config, finishMatch, opponentTeam.name, opponentTeam.short, playerTeam.name, playerTeam.short]);
+    setCardBarDraining(false);
+    const raf = window.requestAnimationFrame(() => setCardBarDraining(true));
+    const isBatter = Boolean(incomingBatterCard);
+    const timer = window.setTimeout(
+      () => {
+        if (isBatter) {
+          startNextBallOrTransition(false, true);
+        } else {
+          startNextBallOrTransition(true, true);
+        }
+      },
+      isBatter ? 2400 : 2600
+    );
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.clearTimeout(timer);
+    };
+  }, [incomingBatterCard, inningsBreak, overSummary, paused, startNextBallOrTransition]);
 
   // First delivery setup on mount
   useEffect(() => {
@@ -976,16 +1200,31 @@ export function MatchView({
               : config.scenarioId === 'last_over_18'
                 ? 'fast'
                 : 'mixed';
-      const first = generateDelivery(config.stadiumId, settings.difficulty, filter, config.mode !== 'nets');
+      const bowlerProfile = getBowlerForOver(opponentTeam.short, 0, filter);
+      currentBowlerRef.current = bowlerProfile;
+      setCurrentBowlerUi(bowlerProfile);
+      if (config.mode !== 'nets' && isPowerplayOver(0, config.overs, config.mode)) {
+        simRef.current.fieldPreset = 'aggressive';
+        setFieldPreset('aggressive');
+      }
+      const first = generateDelivery(
+        config.stadiumId,
+        settings.difficulty,
+        filter,
+        config.mode !== 'nets',
+        config.mode === 'nets' && filter !== 'mixed' ? undefined : bowlerProfile.archetype
+      );
       simRef.current.delivery = first;
       simRef.current.phase = 'ready';
       simRef.current.phaseTimer = 0;
-      simRef.current.phaseDuration = 0.85;
+      simRef.current.phaseDuration = 1.8;
       simRef.current.ballResolved = false;
+      lastReadySecRef.current = 2;
+      setReadyCountdownUi(2);
       setCurrentDelivery(first);
       setPhaseUi('ready');
     }
-  }, [config, settings.difficulty]);
+  }, [config, opponentTeam.short, settings.difficulty]);
 
   // Start live in-match Pose Tracking loop once calibration locks
   const startLivePoseLoop = useCallback(
@@ -1221,20 +1460,29 @@ export function MatchView({
           let accent = outPausedUiRef.current ? '#F59E0B' : '#38BDF8';
 
           if (s.role === 'batting') {
-            const runupProg =
-              s.phase === 'runup' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
+            const batExt = getLastBatExtension();
+            const hasBatExt = Boolean(batExt?.detected);
+            if (hasBatExt !== batDetectedRef.current) {
+              batDetectedRef.current = hasBatExt;
+              setBatObjectDetected(hasBatExt);
+            }
+
             const flightProg =
               s.phase === 'flight' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
-            const inLateRunup = s.phase === 'runup' && runupProg >= 0.78;
+            // CRITICAL FIX: Arm camera swing ONLY after ball is released (phase === 'flight')
+            // so swinging before release never teleports or skips a delivery.
             const armed =
               !s.paused &&
               !s.calibrating &&
               !s.inningsBreak &&
+              !s.overBreak &&
               !s.outOfPosition &&
               !s.inningsLocked &&
               !s.ballResolved &&
               !s.shotTriggered &&
-              (inLateRunup || (s.phase === 'flight' && flightProg >= 0.0 && flightProg <= 1.18));
+              s.phase === 'flight' &&
+              flightProg >= 0.0 &&
+              flightProg <= 1.18;
 
             const deliveryCtx = s.delivery
               ? {
@@ -1273,10 +1521,15 @@ export function MatchView({
               const latencyLeadMs = Math.min(85, Math.max(0, stats.inferenceMs * 0.65));
               const compensatedSwingTs = swing.timestamp - latencyLeadMs;
               const compensatedContactTs = swing.estimatedContactAt - latencyLeadMs;
+              // Keep camera swing power honest so normal drives stay along the ground
+              const powerAdjusted =
+                swing.shotClass === 'defensive'
+                  ? Math.min(0.72, swing.powerScale)
+                  : swing.powerScale;
               executeBattingCommand({
                 zone: swing.zone,
-                lofted: swing.lofted,
-                powerScale: swing.powerScale,
+                lofted: swing.shotClass === 'defensive' ? false : swing.lofted,
+                powerScale: powerAdjusted,
                 timingDeltaOverride: undefined,
                 source: 'camera',
                 deliveryId: swing.deliveryId,
@@ -1285,7 +1538,7 @@ export function MatchView({
               });
             }
             trail = detectorRef.current.getTrail();
-            accent = armed ? '#78FF06' : '#38BDF8';
+            accent = armed ? (hasBatExt ? '#FFC20F' : '#78FF06') : '#38BDF8';
           } else {
             const bowlArmed =
               !s.paused &&
@@ -1660,7 +1913,7 @@ export function MatchView({
 
       const s = simRef.current;
 
-      if (!s.paused && !s.calibrating && !s.inningsBreak && !s.outOfPosition) {
+      if (!s.paused && !s.calibrating && !s.inningsBreak && !s.overBreak && !s.outOfPosition) {
         if (hitstopRef.current > 0) {
           hitstopRef.current = Math.max(0, hitstopRef.current - dt);
         } else {
@@ -1670,7 +1923,11 @@ export function MatchView({
             s.swingAnim = Math.min(1, s.swingAnim + dt * 3.8);
           }
           if (s.umpireSignal !== 'idle') {
-            s.umpireAnim = Math.min(1, s.umpireAnim + dt * 1.4);
+            if (s.phase === 'result' && s.phaseTimer < s.ballFinishSec) {
+              s.umpireAnim = 0;
+            } else {
+              s.umpireAnim = Math.min(1, s.umpireAnim + dt * 2.1);
+            }
           }
 
           if (s.particles.length > 0) {
@@ -1718,10 +1975,18 @@ export function MatchView({
 
           if (s.phase === 'ready' && !s.inningsLocked) {
             s.phaseTimer += dt;
+            const remSec = Math.max(0, Math.ceil(s.phaseDuration - s.phaseTimer));
+            if (remSec !== lastReadySecRef.current) {
+              lastReadySecRef.current = remSec;
+              setReadyCountdownUi(remSec);
+            }
             if (s.phaseTimer >= s.phaseDuration) {
+              lastReadySecRef.current = 0;
+              setReadyCountdownUi(0);
               s.phase = 'runup';
               s.phaseTimer = 0;
-              s.phaseDuration = 0.96;
+              // Shorter, smoother run-up for slow spin bowlers vs full pace run-up for fast bowlers
+              s.phaseDuration = s.delivery?.style === 'spin' ? 0.68 : 0.98;
               s.footstepIdx = 0;
               // Clear pre-ball idle fidgets cleanly before bowler begins run-up
               detectorRef.current.clearSamples(ballSeqRef.current);
@@ -1752,17 +2017,8 @@ export function MatchView({
                 if (showDebugOverlayRef.current) {
                   setShotDebugSnap(shotDebugRef.current);
                 }
-                const curSwingPhase = detectorRef.current.getPhase();
-                // Preserve live anticipation swings & buffered motion initiated in late run-up
-                const activeTrail = detectorRef.current.getTrail();
-                if (
-                  activeTrail.length === 0 &&
-                  curSwingPhase !== 'PREPARE' &&
-                  curSwingPhase !== 'SWINGING' &&
-                  curSwingPhase !== 'CONTACT_WINDOW'
-                ) {
-                  detectorRef.current.clearSamples(ballSeqRef.current);
-                }
+                // Always clear stale pre-release wrist motion so early swings before release never fire at t=0
+                detectorRef.current.clearSamples(ballSeqRef.current);
               }
               triggerHaptic(18);
               soundEngine.playReleaseChime();
@@ -1859,6 +2115,18 @@ export function MatchView({
         }
       }
 
+      const umpireCutsceneActive =
+        s.phase === 'result' &&
+        s.umpireSignal !== 'idle' &&
+        s.phaseTimer >= s.ballFinishSec;
+
+      const ballPhaseProgress =
+        s.phase === 'result'
+          ? Math.min(1, s.phaseTimer / Math.max(0.35, s.ballFinishSec))
+          : s.phaseDuration > 0
+            ? Math.min(1, s.phaseTimer / s.phaseDuration)
+            : 0;
+
       const frameRenderState: RenderState = {
         stadiumId: config.stadiumId,
         playerTeam,
@@ -1869,7 +2137,7 @@ export function MatchView({
         fieldPreset: s.fieldPreset,
         showBounceRing: s.showBounceRing,
         phase: s.phase,
-        phaseProgress: s.phaseDuration > 0 ? Math.min(1, s.phaseTimer / s.phaseDuration) : 0,
+        phaseProgress: ballPhaseProgress,
         delivery: s.delivery,
         outcome: s.outcome,
         activeShotZone: s.activeShotZone,
@@ -1877,6 +2145,7 @@ export function MatchView({
         swingAnimProgress: s.swingAnim,
         umpireSignal: s.umpireSignal,
         umpireAnim: s.umpireAnim,
+        umpireCutsceneActive,
         shake: s.shake,
         flashAlpha: s.flashAlpha,
         particles: s.particles,
@@ -2181,80 +2450,191 @@ export function MatchView({
         />
       </div>
 
-      {/* TOP BROADCAST SCOREBOARD BAR */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 pt-safe pl-safe pr-safe pb-1 sm:p-4 flex items-start justify-between gap-1 sm:gap-2">
-        <div className="pointer-events-none flex flex-col items-start gap-1.5 min-w-0 flex-1 overflow-hidden">
-          <div className="pointer-events-auto flex items-center gap-2 sm:gap-5 max-w-full overflow-hidden rounded-xl bg-[#090F1B]/92 border border-white/12 px-2 sm:px-5 py-1.5 sm:py-2">
-            <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-              <span
-                className="w-1.5 sm:w-2.5 h-6 sm:h-8 rounded-sm shrink-0"
-                style={{ backgroundColor: activeTeamObj.primary }}
-              />
-              <div className="min-w-0">
-                <div className="flex items-baseline gap-1 sm:gap-2 whitespace-nowrap">
-                  <span className="text-[10px] sm:text-xs font-semibold text-slate-300">{activeTeamObj.short}</span>
-                  <span className="font-display text-lg sm:text-3xl leading-none text-white tabular-nums">
-                    {activeTeamScore}/{activeTeamWkts}
-                  </span>
-                  <span className="font-mono-num text-[10px] sm:text-xs text-slate-400">
-                    {formatOvers(activeTeamBalls)}
-                    {config.mode !== 'nets' ? `/${config.overs}` : ''}
-                  </span>
+      {/* TOP BROADCAST SCOREBOARD BAR (Stacked 2-row on mobile so zero clipping; spacious single row on sm+) */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 pt-safe pl-safe pr-safe pb-1 sm:p-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-2">
+        {/* ROW 1 ON MOBILE / LEFT SCOREBOARD ON DESKTOP */}
+        <div className="pointer-events-none flex flex-col items-start gap-1.5 w-full sm:w-auto sm:min-w-0 sm:flex-1">
+          <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto max-w-full">
+            <div className="pointer-events-auto flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-5 min-w-0 flex-1 sm:flex-initial rounded-xl bg-[#090F1B]/92 border border-white/12 px-2.5 sm:px-5 py-1.5 sm:py-2 shadow-lg">
+              <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+                <span
+                  className="w-1.5 sm:w-2.5 h-5 sm:h-8 rounded-sm shrink-0"
+                  style={{ backgroundColor: activeTeamObj.primary }}
+                />
+                <div className="min-w-0">
+                  <div className="flex items-baseline gap-1.5 sm:gap-2 whitespace-nowrap">
+                    <span className="text-[11px] sm:text-xs font-bold text-slate-200 tracking-wide">
+                      {activeTeamObj.short}
+                    </span>
+                    <span className="font-display text-xl sm:text-3xl leading-none text-white tabular-nums">
+                      {activeTeamScore}/{activeTeamWkts}
+                    </span>
+                    <span className="font-mono-num text-[11px] sm:text-xs text-slate-300">
+                      {formatOvers(activeTeamBalls)}
+                      {config.mode !== 'nets' ? `/${config.overs}` : ''}
+                    </span>
+                  </div>
+                  <div className="hidden sm:block text-[11px] text-slate-300 leading-tight mt-0.5 font-mono-num truncate">
+                    {runsNeeded !== null && ballsRemaining !== null
+                      ? `Need ${runsNeeded} off ${ballsRemaining} · ${role === 'batting' ? 'Chase' : 'Defend'}`
+                      : config.mode === 'nets'
+                        ? `Nets · ${strikerUi.name}* ${strikerUi.runs}(${strikerUi.balls})`
+                        : `${strikerUi.name}* ${strikerUi.runs}(${strikerUi.balls}) · ${nonStrikerUi.name} ${nonStrikerUi.runs}(${nonStrikerUi.balls})`}
+                    {extrasUi > 0 ? ` · Ext ${extrasUi}` : ''}
+                  </div>
                 </div>
-                <div className="hidden sm:block text-[11px] text-slate-300 leading-tight mt-0.5 font-mono-num truncate">
-                  {runsNeeded !== null && ballsRemaining !== null
-                    ? `Need ${runsNeeded} off ${ballsRemaining} · ${role === 'batting' ? 'Chase' : 'Defend'}`
-                    : config.mode === 'nets'
-                      ? `Nets · ${strikerUi.name}* ${strikerUi.runs}(${strikerUi.balls})`
-                      : `${strikerUi.name}* ${strikerUi.runs}(${strikerUi.balls}) · ${nonStrikerUi.name} ${nonStrikerUi.runs}(${nonStrikerUi.balls})`}
-                  {extrasUi > 0 ? ` · Ext ${extrasUi}` : ''}
-                </div>
+              </div>
+
+              {/* Dedicated mobile sub-row so ball chips NEVER overlap the score; side-by-side on sm+ */}
+              <div className="flex items-center gap-1 sm:gap-1.5 pt-1 sm:pt-0 sm:pl-4 border-t border-white/10 sm:border-t-0 sm:border-l sm:border-white/12 shrink-0">
+                <span className="sm:hidden text-[9px] text-slate-400 font-mono-num font-bold mr-0.5 whitespace-nowrap">
+                  OV {currentOverNum + 1}
+                </span>
+                {overBalls.length === 0 ? (
+                  <span className="hidden sm:inline text-xs text-slate-400 font-mono-num whitespace-nowrap">
+                    Over {currentOverNum + 1}
+                  </span>
+                ) : (
+                  overBalls.slice(-6).map((b, i) => (
+                    <span
+                      key={i}
+                      className={`w-[18px] h-[18px] sm:w-6 sm:h-6 rounded-full text-[9px] sm:text-[11px] font-bold font-mono-num flex items-center justify-center shrink-0 ${
+                        b.dismissal
+                          ? 'bg-red-500/90 text-white'
+                          : b.isSix
+                            ? 'bg-[#FFC20F] text-[#090F1B]'
+                            : b.isFour
+                              ? 'bg-[#78FF06] text-[#090F1B]'
+                              : b.isWide || b.isNoBall
+                                ? 'bg-rose-500/85 text-white'
+                                : 'bg-white/12 text-slate-200'
+                      }`}
+                    >
+                      {b.dismissal ? 'W' : b.isWide ? 'Wd' : b.isNoBall ? 'Nb' : b.runs}
+                    </span>
+                  ))
+                )}
               </div>
             </div>
 
-            <div className="hidden sm:flex items-center gap-1.5 pl-4 border-l border-white/12">
-              {overBalls.length === 0 ? (
-                <span className="text-xs text-slate-500 font-mono-num">Over {currentOverNum + 1}</span>
-              ) : (
-                overBalls.map((b, i) => (
-                  <span
-                    key={i}
-                    className={`w-6 h-6 rounded-full text-[11px] font-bold font-mono-num flex items-center justify-center ${
-                      b.dismissal
-                        ? 'bg-red-500/90 text-white'
-                        : b.isSix
-                          ? 'bg-[#FFC20F] text-[#090F1B]'
-                          : b.isFour
-                            ? 'bg-[#78FF06] text-[#090F1B]'
-                            : b.isWide || b.isNoBall
-                              ? 'bg-rose-500/85 text-white'
-                              : 'bg-white/12 text-slate-200'
-                    }`}
-                  >
-                    {b.dismissal ? 'W' : b.isWide ? 'Wd' : b.isNoBall ? 'Nb' : b.runs}
-                  </span>
-                ))
+            {/* Mobile-only compact icon cluster right beside the scoreboard */}
+            <div className="pointer-events-auto flex sm:hidden items-center gap-1 shrink-0">
+              {role === 'batting' && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateSettings({ handedness: settings.handedness === 'RHB' ? 'LHB' : 'RHB' })
+                  }
+                  title="Switch batting handedness"
+                  className="px-2 py-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-[10px] font-mono-num font-bold text-slate-200 cursor-pointer"
+                >
+                  {settings.handedness}
+                </button>
               )}
+              <button
+                type="button"
+                onClick={() => setShowFieldRadar((v) => !v)}
+                aria-label="Toggle field radar"
+                className={`p-2 rounded-lg border cursor-pointer ${
+                  showFieldRadar
+                    ? 'bg-[#78FF06]/20 border-[#78FF06]/70 text-[#78FF06]'
+                    : 'bg-[#090F1B]/92 border-white/12 text-slate-200'
+                }`}
+              >
+                <Radar className="w-3.5 h-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
+                aria-label="Toggle sound"
+                className="p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 cursor-pointer"
+              >
+                {settings.soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPaused((p) => !p)}
+                aria-label="Pause match"
+                className="p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 cursor-pointer"
+              >
+                <Pause className="w-3.5 h-3.5" />
+              </button>
             </div>
           </div>
 
-          {role === 'bowling' && !outOfPositionBanner.active && !inningsBreak && (
-            <div className="sm:hidden inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-[#090F1B]/92 border border-white/12 px-2.5 py-1 text-[11px] font-mono-num">
-              <span className="font-bold text-[#38BDF8]">
-                {(BOWL_DELIVERIES.find((d) => d.kind === selectedBowlKind)?.style ?? 'fast').toUpperCase()}
-              </span>
-              {ballsRemaining !== null && (
-                <>
-                  <span className="text-slate-500">·</span>
-                  <span className="font-semibold text-white">{ballsRemaining} BALLS LEFT</span>
-                </>
-              )}
+          {/* ROW 2 ON MOBILE: Powerplay / Free Hit / Bowler badges (left) + Cam/Swipe/Btns (right) */}
+          <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto">
+            {!outOfPositionBanner.active && !inningsBreak ? (
+              <div className="pointer-events-none flex items-center gap-1 sm:gap-1.5 flex-wrap text-[10px] font-mono-num min-w-0">
+                {config.mode !== 'nets' &&
+                  isPowerplayOver(activeTeamBalls, config.overs, config.mode) && (
+                    <span className="px-1.5 sm:px-2 py-0.5 rounded bg-sky-500/25 border border-sky-400/60 text-sky-200 font-bold tracking-wider whitespace-nowrap">
+                      PP {currentOverNum + 1}/{getPowerplayOvers(config.overs)}
+                    </span>
+                  )}
+                {freeHitUi && role === 'batting' && (
+                  <span className="px-1.5 sm:px-2 py-0.5 rounded bg-[#FFC20F] text-[#090F1B] font-black tracking-wider shadow-[0_0_14px_rgba(255,194,15,0.5)] whitespace-nowrap">
+                    FREE HIT
+                  </span>
+                )}
+                {role === 'batting' && (
+                  <span className="px-1.5 sm:px-2 py-0.5 rounded bg-[#090F1B]/86 border border-white/12 text-slate-200 truncate max-w-[165px] sm:max-w-[200px]">
+                    {currentBowlerUi.name} ·{' '}
+                    <span
+                      className={
+                        currentBowlerUi.style === 'spin'
+                          ? 'text-sky-300 font-semibold'
+                          : 'text-[#78FF06] font-semibold'
+                      }
+                    >
+                      {currentBowlerUi.label}
+                    </span>
+                  </span>
+                )}
+                {role === 'bowling' && (
+                  <span className="sm:hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#090F1B]/90 border border-white/12">
+                    <span className="font-bold text-[#38BDF8]">
+                      {(BOWL_DELIVERIES.find((d) => d.kind === selectedBowlKind)?.style ?? 'fast').toUpperCase()}
+                    </span>
+                    {ballsRemaining !== null && (
+                      <>
+                        <span className="text-slate-500">·</span>
+                        <span className="font-semibold text-white">{ballsRemaining} LEFT</span>
+                      </>
+                    )}
+                  </span>
+                )}
+              </div>
+            ) : (
+              <div />
+            )}
+
+            {/* Mobile-only Control Mode Switcher right-aligned on row 2 */}
+            <div className="pointer-events-auto flex sm:hidden items-center rounded-lg bg-[#090F1B]/92 border border-white/12 p-0.5 text-[10px] shrink-0">
+              {([
+                { id: 'camera' as ControlMode, label: 'Cam' },
+                { id: 'swipe' as ControlMode, label: 'Swipe' },
+                { id: 'buttons' as ControlMode, label: 'Btns' },
+              ]).map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => switchControlMode(m.id)}
+                  className={`px-2 py-1 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                    controlMode === m.id
+                      ? 'bg-[#78FF06] text-[#090F1B]'
+                      : 'text-slate-300 hover:text-white'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
             </div>
-          )}
+          </div>
         </div>
 
-        {/* Right Controls + Live Control Mode Switcher */}
-        <div className="pointer-events-auto flex items-center gap-1 sm:gap-2 shrink-0">
+        {/* Desktop-only Right Controls + Live Control Mode Switcher */}
+        <div className="pointer-events-auto hidden sm:flex items-center gap-2 shrink-0">
           {config.mode === 'nets' && (
             <div className="hidden md:flex items-center rounded-lg bg-[#090F1B]/92 border border-white/12 p-1 text-xs">
               {(['mixed', 'fast', 'spin'] as const).map((f) => (
@@ -2274,7 +2654,7 @@ export function MatchView({
           )}
 
           {/* Seamless Control Mode Switcher (Cam / Swipe / Buttons) */}
-          <div className="flex items-center rounded-lg bg-[#090F1B]/92 border border-white/12 p-0.5 text-[10px] sm:text-[11px]">
+          <div className="flex items-center rounded-lg bg-[#090F1B]/92 border border-white/12 p-0.5 text-[11px]">
             {([
               { id: 'camera' as ControlMode, label: 'Cam' },
               { id: 'swipe' as ControlMode, label: 'Swipe' },
@@ -2284,7 +2664,7 @@ export function MatchView({
                 key={m.id}
                 type="button"
                 onClick={() => switchControlMode(m.id)}
-                className={`px-1.5 sm:px-2 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                className={`px-2 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   controlMode === m.id
                     ? 'bg-[#78FF06] text-[#090F1B]'
                     : 'text-slate-300 hover:text-white'
@@ -2300,7 +2680,7 @@ export function MatchView({
               type="button"
               onClick={handleRecalibrate}
               title="Recalibrate camera stance"
-              className="hidden sm:inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0F261A]/94 border border-[#78FF06]/60 text-[#78FF06] text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0F261A]/94 border border-[#78FF06]/60 text-[#78FF06] text-xs font-semibold cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5" />
             </button>
@@ -2313,7 +2693,7 @@ export function MatchView({
                 onUpdateSettings({ handedness: settings.handedness === 'RHB' ? 'LHB' : 'RHB' })
               }
               title="Switch batting handedness"
-              className="px-1.5 sm:px-2.5 py-1.5 sm:py-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-[10px] sm:text-xs font-mono-num font-bold text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="px-2.5 py-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-xs font-mono-num font-bold text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
             >
               {settings.handedness}
             </button>
@@ -2324,7 +2704,7 @@ export function MatchView({
             onClick={() => setShowFieldRadar((v) => !v)}
             aria-label="Toggle field radar"
             title="Toggle Field Radar"
-            className={`p-1.5 sm:p-2 rounded-lg border transition-colors cursor-pointer ${
+            className={`p-2 rounded-lg border transition-colors cursor-pointer ${
               showFieldRadar
                 ? 'bg-[#78FF06]/20 border-[#78FF06]/70 text-[#78FF06]'
                 : 'bg-[#090F1B]/92 border-white/12 text-slate-200 hover:text-white hover:bg-white/10'
@@ -2337,7 +2717,7 @@ export function MatchView({
             type="button"
             onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
             aria-label="Toggle sound"
-            className="p-1.5 sm:p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
           >
             {settings.soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
           </button>
@@ -2346,7 +2726,7 @@ export function MatchView({
             type="button"
             onClick={() => setPaused((p) => !p)}
             aria-label="Pause match"
-            className="p-1.5 sm:p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+            className="p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
           >
             <Pause className="w-4 h-4" />
           </button>
@@ -2397,20 +2777,24 @@ export function MatchView({
           </div>
         )}
 
-      {/* LIVE DELIVERY SPEED GUN (Batting POV & active non-result flight) */}
-      {!outOfPositionBanner.active && currentDelivery && (phaseUi === 'runup' || phaseUi === 'flight' || (role === 'batting' && phaseUi === 'result')) && (
-        <div className="pointer-events-none absolute top-20 sm:top-5 left-1/2 -translate-x-1/2 z-20 hidden sm:flex items-center gap-2 rounded-lg bg-[#090F1B]/92 border border-white/12 px-3.5 py-1.5 text-xs">
-          <span className="w-2 h-2 rounded-full" style={{ backgroundColor: currentDelivery.color }} />
+      {/* LIVE DELIVERY SPEED GUN (Mobile + Desktop so SPIN vs FAST is unmistakable) */}
+      {!outOfPositionBanner.active && !overSummary && !incomingBatterCard && currentDelivery && (phaseUi === 'runup' || phaseUi === 'flight' || (role === 'batting' && phaseUi === 'result')) && (
+        <div className="pointer-events-none absolute top-[104px] sm:top-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 rounded-lg bg-[#090F1B]/92 border border-white/12 px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[10px] sm:text-xs whitespace-nowrap shadow-md">
+          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: currentDelivery.color }} />
+          <span
+            className={`font-mono-num font-black tracking-wider ${
+              currentDelivery.style === 'spin' ? 'text-sky-300' : 'text-[#78FF06]'
+            }`}
+          >
+            {currentDelivery.style === 'spin' ? 'SPIN' : 'FAST'}
+          </span>
           <span className="font-semibold text-white">{currentDelivery.label}</span>
           <span className="text-slate-500">·</span>
           <span className="font-mono-num text-[#78FF06] font-bold">{currentDelivery.speedKph} kph</span>
           {phaseUi === 'result' && lastOutcome && lastOutcome.exitSpeedKph > 0 && (
-            <>
-              <span className="text-slate-500">→</span>
-              <span className="font-mono-num text-[#FFC20F] font-bold">
-                {lastOutcome.exitSpeedKph} kph off bat
-              </span>
-            </>
+            <span className="hidden sm:inline font-mono-num text-[#FFC20F] font-bold">
+              → {lastOutcome.exitSpeedKph} kph off bat
+            </span>
           )}
         </div>
       )}
@@ -2431,12 +2815,39 @@ export function MatchView({
         </div>
       )}
 
+      {/* BETWEEN-BALL BREATHER COUNTDOWN (gives player time to reset stance; tap to skip) */}
+      {role === 'batting' &&
+        phaseUi === 'ready' &&
+        readyCountdownUi > 0 &&
+        !paused &&
+        !showCalibration &&
+        !inningsBreak &&
+        !overSummary &&
+        !incomingBatterCard &&
+        !outOfPositionBanner.active && (
+          <div className="absolute inset-x-0 top-[22%] z-20 flex justify-center pointer-events-none">
+            <button
+              type="button"
+              onClick={() => {
+                simRef.current.phaseTimer = simRef.current.phaseDuration;
+                setReadyCountdownUi(0);
+              }}
+              className="pointer-events-auto inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#090F1B]/88 border border-[#78FF06]/45 text-xs font-mono-num text-white shadow-xl cursor-pointer hover:bg-[#0D1A30]"
+            >
+              <span className="text-[#78FF06] font-bold">GET READY</span>
+              <span className="text-slate-400">·</span>
+              <span>Next ball in {readyCountdownUi}s</span>
+              <span className="text-[10px] text-slate-400">(Tap to skip)</span>
+            </button>
+          </div>
+        )}
+
       {/* CORNER WAGON WHEEL / LIVE FIELD RADAR (ALWAYS ON DESKTOP LG, TOGGLEABLE ON MOBILE PORTRAIT) */}
       {!(role === 'bowling' && phaseUi === 'result' && showBowlTelemetry) && (
         <div
           className={`pointer-events-none ${
             showFieldRadar ? 'flex' : 'hidden lg:flex'
-          } flex-col items-center absolute right-2 sm:right-4 top-16 sm:top-20 z-20 rounded-xl bg-[#090F1B]/90 border border-white/10 p-2 sm:p-2.5`}
+          } flex-col items-center absolute right-2 sm:right-4 top-24 sm:top-20 z-20 rounded-xl bg-[#090F1B]/90 border border-white/10 p-2 sm:p-2.5`}
         >
           <WagonWheel
             balls={activeRoleBalls}
@@ -2819,12 +3230,17 @@ export function MatchView({
                     </div>
                   </div>
                 )}
-                <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/88 to-transparent flex items-center justify-between text-[9px] sm:text-[10px] font-mono-num text-slate-200">
+                <div className="absolute inset-x-0 bottom-0 px-1.5 py-0.5 bg-gradient-to-t from-black/88 to-transparent flex items-center justify-between gap-1 text-[9px] sm:text-[10px] font-mono-num text-slate-200">
                   <span className="truncate">
                     {role === 'batting'
                       ? lastCamSwing ?? 'Swing to hit'
                       : lastCamBowl ?? 'Jog: pace · Whip: bowl'}
                   </span>
+                  {role === 'batting' && batObjectDetected && (
+                    <span className="px-1 py-0.5 rounded bg-[#FFC20F]/90 text-[#090F1B] text-[8px] font-black shrink-0">
+                      BAT
+                    </span>
+                  )}
                 </div>
               </>
             )}
@@ -2906,8 +3322,29 @@ export function MatchView({
                     ? 'Umpire: Both Arms Out · WIDE'
                     : null;
 
+        const shotKindTag = lastOutcome.shotLabel?.includes('Defense')
+          ? 'DEFENSE'
+          : lastOutcome.lofted
+            ? 'LOFTED SHOT'
+            : lastOutcome.shotZone
+              ? 'GROUND SHOT'
+              : null;
+
         if (isDot && inningsEndReason !== 'target_chased') {
-          return null;
+          if (!shotKindTag && lastOutcome.contactResult === 'MISS') {
+            return null;
+          }
+          return (
+            <div className="pointer-events-none absolute inset-x-0 top-[21%] sm:top-[20%] z-20 flex flex-col items-center text-center px-3">
+              <div className="px-3.5 py-1 rounded-full bg-[#090F1B]/90 border border-white/20 text-xs sm:text-sm font-display tracking-wider text-slate-100 shadow-lg">
+                {shotKindTag === 'DEFENSE' ? 'DEFENSE · DOT' : 'DOT BALL'}
+              </div>
+              <div className="mt-1 px-2.5 py-0.5 rounded bg-[#090F1B]/78 text-[10px] sm:text-xs font-mono-num text-slate-300 max-w-full truncate">
+                {lastOutcome.timing}
+                {lastOutcome.shotLabel ? ` · ${lastOutcome.shotLabel}` : ''}
+              </div>
+            </div>
+          );
         }
 
         const headline =
@@ -2928,10 +3365,23 @@ export function MatchView({
                       : `${lastOutcome.runs} RUN${lastOutcome.runs > 1 ? 'S' : ''}`;
 
         return (
-          <div className="pointer-events-none absolute inset-x-0 top-[16%] sm:top-[18%] z-20 flex flex-col items-center text-center px-3">
+          <div className="pointer-events-none absolute inset-x-0 top-[21%] sm:top-[18%] z-20 flex flex-col items-center text-center px-3">
             {inningsEndReason === 'target_chased' && sig !== 'idle' && (
               <div className="mb-1 px-3 py-0.5 rounded-full bg-[#78FF06] text-[#090F1B] text-xs font-black tracking-wider">
                 MATCH WON!
+              </div>
+            )}
+            {shotKindTag && sig !== 'wide' && (
+              <div
+                className={`mb-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono-num font-bold tracking-wider border ${
+                  shotKindTag === 'DEFENSE'
+                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-300'
+                    : shotKindTag === 'LOFTED SHOT'
+                      ? 'bg-amber-950/85 border-[#FFC20F]/70 text-[#FFC20F]'
+                      : 'bg-sky-950/85 border-sky-400/60 text-sky-200'
+                }`}
+              >
+                {shotKindTag}
               </div>
             )}
             <div
@@ -3288,7 +3738,9 @@ export function MatchView({
                   s.delivery = first;
                   s.phase = 'ready';
                   s.phaseTimer = 0;
-                  s.phaseDuration = 0.85;
+                  s.phaseDuration = 1.6;
+                  lastReadySecRef.current = 2;
+                  setReadyCountdownUi(2);
                   setCurrentDelivery(first);
                   setPhaseUi('ready');
                   setCommentary(`2nd Innings underway — Need ${inningsBreak.target} to win!`);
@@ -3317,6 +3769,176 @@ export function MatchView({
             >
               Start 2nd Innings
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* NEW BATTER ARRIVAL & CAREER CARD (auto-continues after 2.4s, no button required) */}
+      {incomingBatterCard && !inningsBreak && (
+        <div className="pointer-events-none absolute inset-0 z-40 bg-[#090F1B]/72 flex items-center justify-center p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0F192E]/96 overflow-hidden shadow-2xl">
+            <div
+              className="h-2 w-full"
+              style={{ backgroundColor: activeTeamObj.primary }}
+            />
+            <div className="p-5 text-center">
+              <div className="text-[10px] font-mono-num font-bold tracking-widest text-amber-300 uppercase">
+                Wicket · No. {incomingBatterCard.battingOrder} Incoming Batter
+              </div>
+              <h2 className="font-display text-4xl text-white mt-1 leading-none">
+                {incomingBatterCard.name}
+              </h2>
+              <div className="mt-1.5 inline-flex items-center gap-2 text-xs font-mono-num text-slate-300">
+                <span className="px-2 py-0.5 rounded bg-white/8 border border-white/12">
+                  {incomingBatterCard.handedness}
+                </span>
+                <span>{incomingBatterCard.role}</span>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 mt-4 mb-1 text-center">
+                {[
+                  { label: 'MATCHES', val: incomingBatterCard.career.matches },
+                  { label: 'RUNS', val: incomingBatterCard.career.runs.toLocaleString() },
+                  { label: 'AVG', val: incomingBatterCard.career.average.toFixed(1) },
+                  { label: 'SR', val: incomingBatterCard.career.strikeRate.toFixed(1) },
+                  { label: 'HIGH', val: incomingBatterCard.career.highScore },
+                  {
+                    label: '50s / 100s',
+                    val: `${incomingBatterCard.career.fifties} / ${incomingBatterCard.career.hundreds}`,
+                  },
+                ].map((stat) => (
+                  <div
+                    key={stat.label}
+                    className="rounded-lg bg-white/5 border border-white/10 py-2 px-1"
+                  >
+                    <div className="text-[9px] font-mono-num text-slate-400 tracking-wider">
+                      {stat.label}
+                    </div>
+                    <div className="font-display text-xl text-white leading-tight mt-0.5 tabular-nums">
+                      {stat.val}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+            {/* Auto-dismiss progress bar (2.4s) */}
+            <div className="h-1 w-full bg-white/10 overflow-hidden">
+              <div
+                className={`h-full bg-[#78FF06] transition-all duration-[2400ms] ease-linear ${
+                  cardBarDraining ? 'w-0' : 'w-full'
+                }`}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* OVER COMPLETE & NEW BOWLER BROADCAST CARD (auto-continues after 2.6s, no button required) */}
+      {overSummary && !incomingBatterCard && !inningsBreak && (
+        <div className="pointer-events-none absolute inset-0 z-40 bg-[#090F1B]/72 flex items-center justify-center p-4">
+          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0F192E]/96 overflow-hidden shadow-2xl">
+            <div
+              className="h-2 w-full"
+              style={{
+                backgroundColor: overSummary.nextBowlerStyle === 'spin' ? '#38BDF8' : '#78FF06',
+              }}
+            />
+            <div className="p-5 text-center">
+              <div className="text-[11px] font-mono-num font-bold tracking-widest text-[#78FF06] uppercase">
+                Over {overSummary.overNumber} Complete · {overSummary.runsConceded} RUN{overSummary.runsConceded === 1 ? '' : 'S'}
+                {overSummary.wickets > 0 ? ` · ${overSummary.wickets} WKT${overSummary.wickets > 1 ? 'S' : ''}` : ''}
+              </div>
+              <p className="text-[11px] text-slate-300 mt-0.5 font-mono-num">
+                {overSummary.bowlerName} · {overSummary.bowlerStyleLabel}
+              </p>
+
+              {/* Ball-by-ball summary strip */}
+              <div className="flex items-center justify-center gap-1.5 flex-wrap my-3">
+                {overSummary.balls.map((b, i) => (
+                  <span
+                    key={i}
+                    className={`w-7 h-7 rounded-full text-[11px] font-bold font-mono-num flex items-center justify-center ${
+                      b.dismissal
+                        ? 'bg-red-500 text-white'
+                        : b.isSix
+                          ? 'bg-[#FFC20F] text-[#090F1B]'
+                          : b.isFour
+                            ? 'bg-[#78FF06] text-[#090F1B]'
+                            : b.isWide || b.isNoBall
+                              ? 'bg-rose-500/90 text-white'
+                              : 'bg-white/12 text-slate-200'
+                    }`}
+                  >
+                    {b.dismissal ? 'W' : b.isWide ? 'Wd' : b.isNoBall ? 'Nb' : b.runs}
+                  </span>
+                ))}
+              </div>
+
+              {overSummary.powerplayJustEnded && (
+                <div className="mb-3 px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-xs font-semibold text-amber-200">
+                  Powerplay Complete — Field restrictions lifted
+                </div>
+              )}
+
+              {/* Incoming Bowler Broadcast Card */}
+              <div className="rounded-xl bg-white/5 border border-white/12 p-3.5 text-center">
+                <div className="flex items-center justify-center gap-2 text-[10px] font-mono-num text-slate-300 uppercase">
+                  <span>
+                    New Bowler · Over {overSummary.overNumber + 1}
+                    {overSummary.isNextPowerplay ? ` · PP (${overSummary.overNumber + 1}/${getPowerplayOvers(config.overs)})` : ''}
+                  </span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded font-black tracking-wider ${
+                      overSummary.nextBowlerStyle === 'spin'
+                        ? 'bg-sky-500/25 text-sky-300 border border-sky-400/50'
+                        : 'bg-[#78FF06]/20 text-[#78FF06] border border-[#78FF06]/50'
+                    }`}
+                  >
+                    {overSummary.nextBowlerStyle === 'spin' ? 'SLOW SPIN' : 'FAST PACE'}
+                  </span>
+                </div>
+                <div className="font-display text-3xl text-white mt-1 leading-none">
+                  {overSummary.nextBowlerName}
+                </div>
+                <div
+                  className={`text-xs font-mono-num font-semibold mt-1 ${
+                    overSummary.nextBowlerStyle === 'spin' ? 'text-sky-300' : 'text-[#78FF06]'
+                  }`}
+                >
+                  {overSummary.nextBowlerRole} · {overSummary.nextBowlerStyleLabel}
+                </div>
+                {overSummary.nextBowlerMatches > 0 && (
+                  <div className="grid grid-cols-3 gap-2 mt-3">
+                    <div className="rounded-lg bg-white/5 border border-white/10 py-1.5">
+                      <div className="text-[9px] font-mono-num text-slate-400">MATCHES</div>
+                      <div className="font-display text-lg text-white leading-tight tabular-nums">
+                        {overSummary.nextBowlerMatches}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-white/5 border border-white/10 py-1.5">
+                      <div className="text-[9px] font-mono-num text-slate-400">WKTS</div>
+                      <div className="font-display text-lg text-white leading-tight tabular-nums">
+                        {overSummary.nextBowlerWickets}
+                      </div>
+                    </div>
+                    <div className="rounded-lg bg-white/5 border border-white/10 py-1.5">
+                      <div className="text-[9px] font-mono-num text-slate-400">ECON</div>
+                      <div className="font-display text-lg text-white leading-tight tabular-nums">
+                        {overSummary.nextBowlerEconomy.toFixed(1)}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+            {/* Auto-dismiss progress bar (2.6s) */}
+            <div className="h-1 w-full bg-white/10 overflow-hidden">
+              <div
+                className={`h-full transition-all duration-[2600ms] ease-linear ${
+                  overSummary.nextBowlerStyle === 'spin' ? 'bg-sky-400' : 'bg-[#78FF06]'
+                } ${cardBarDraining ? 'w-0' : 'w-full'}`}
+              />
+            </div>
           </div>
         </div>
       )}
@@ -3353,25 +3975,40 @@ export function MatchView({
               </div>
 
               <div>
-                <div className="text-xs text-slate-400 mb-2">Field Preset</div>
+                <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                  <span>Field Preset</span>
+                  {config.mode !== 'nets' && isPowerplayOver(activeTeamBalls, config.overs, config.mode) && (
+                    <span className="text-[10px] font-mono-num text-sky-300">Powerplay lock</span>
+                  )}
+                </div>
                 <div className="grid grid-cols-3 gap-1.5">
-                  {(Object.keys(FIELD_PRESETS) as FieldPresetId[]).map((fp) => (
-                    <button
-                      key={fp}
-                      type="button"
-                      onClick={() => {
-                        simRef.current.fieldPreset = fp;
-                        setFieldPreset(fp);
-                      }}
-                      className={`py-2 rounded-lg text-xs font-medium border cursor-pointer ${
-                        fieldPreset === fp
-                          ? 'bg-[#78FF06]/15 border-[#78FF06] text-[#78FF06]'
-                          : 'bg-white/5 border-white/10 text-slate-300'
-                      }`}
-                    >
-                      {FIELD_PRESETS[fp].label}
-                    </button>
-                  ))}
+                  {(Object.keys(FIELD_PRESETS) as FieldPresetId[]).map((fp) => {
+                    const ppLocked =
+                      config.mode !== 'nets' &&
+                      isPowerplayOver(activeTeamBalls, config.overs, config.mode) &&
+                      fp === 'defensive';
+                    return (
+                      <button
+                        key={fp}
+                        type="button"
+                        disabled={ppLocked}
+                        onClick={() => {
+                          if (ppLocked) return;
+                          simRef.current.fieldPreset = fp;
+                          setFieldPreset(fp);
+                        }}
+                        className={`py-2 rounded-lg text-xs font-medium border ${
+                          ppLocked
+                            ? 'bg-white/5 border-white/5 text-slate-500 opacity-50 cursor-not-allowed'
+                            : fieldPreset === fp
+                              ? 'bg-[#78FF06]/15 border-[#78FF06] text-[#78FF06] cursor-pointer'
+                              : 'bg-white/5 border-white/10 text-slate-300 cursor-pointer'
+                        }`}
+                      >
+                        {FIELD_PRESETS[fp].label}
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 

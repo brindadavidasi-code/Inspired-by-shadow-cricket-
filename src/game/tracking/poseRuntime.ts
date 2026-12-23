@@ -9,6 +9,7 @@ import type {
   PoseWorkerResponse,
   WorkerModelAttempt,
 } from './poseWorker';
+import type { BatExtensionSignal } from './batExtensionDetector';
 
 /**
  * Version-pinned MediaPipe Tasks Vision runtime & model loader.
@@ -57,6 +58,7 @@ let activeDelegate: 'GPU' | 'CPU' | 'UNKNOWN' = 'UNKNOWN';
 let landmarkerInitStatus: 'uninitialized' | 'loading' | 'ready' | 'error' = 'uninitialized';
 let lastInitError: string | null = null;
 let lastInferenceError: string | null = null;
+let lastBatExtension: BatExtensionSignal | null = null;
 
 // Global monotonic clock shared across ALL PoseLandmarker.detectForVideo calls
 // so switching from Calibration <video> to gameplay PiP <video> never sends a backward timestamp.
@@ -124,6 +126,10 @@ export function getActivePoseRuntimeLabel(): string {
 
 export function isPoseWorkerActive(): boolean {
   return sharedRunner?.kind === 'worker';
+}
+
+export function getLastBatExtension(): BatExtensionSignal | null {
+  return lastBatExtension;
 }
 
 export function getPoseRuntimeStatus() {
@@ -325,6 +331,9 @@ function createWorkerRunner(cpuOnly: boolean): Promise<PoseRunner> {
         if (!entry) return;
         pending.delete(data.seq);
         clearTimeout(entry.timer);
+        if (data.batExtension !== undefined) {
+          lastBatExtension = data.batExtension;
+        }
         entry.resolve({
           result: buildResultWrapper(data.landmarks),
           inferenceMs: data.inferenceMs,

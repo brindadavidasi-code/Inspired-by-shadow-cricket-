@@ -3,6 +3,10 @@ import {
   PoseLandmarker,
   type NormalizedLandmark,
 } from '@mediapipe/tasks-vision';
+import {
+  BatExtensionDetector,
+  type BatExtensionSignal,
+} from './batExtensionDetector';
 
 export interface WorkerModelAttempt {
   url: string;
@@ -42,6 +46,7 @@ export type PoseWorkerResponse =
       timestampMs: number;
       inferenceMs: number;
       landmarks: NormalizedLandmark[] | null;
+      batExtension?: BatExtensionSignal | null;
     }
   | {
       type: 'frameError';
@@ -58,6 +63,7 @@ const workerScope = globalThis as unknown as WorkerScopeLike;
 
 let landmarker: PoseLandmarker | null = null;
 let disposed = false;
+const batDetector = new BatExtensionDetector();
 
 async function handleInit(
   wasmRoots: string[],
@@ -125,6 +131,7 @@ workerScope.onmessage = (ev: MessageEvent<PoseWorkerRequest>) => {
 
   if (msg.type === 'dispose') {
     disposed = true;
+    batDetector.reset();
     if (landmarker) {
       try {
         landmarker.close();
@@ -151,12 +158,19 @@ workerScope.onmessage = (ev: MessageEvent<PoseWorkerRequest>) => {
       const res = landmarker.detectForVideo(bitmap, timestampMs);
       const inferenceMs = Math.max(0.1, performance.now() - t0);
       const primaryPose = res.landmarks && res.landmarks.length > 0 ? res.landmarks[0] : null;
+      let batExtension: BatExtensionSignal | null = null;
+      try {
+        batExtension = batDetector.analyze(bitmap, primaryPose, timestampMs);
+      } catch {
+        batExtension = null;
+      }
       workerScope.postMessage({
         type: 'result',
         seq,
         timestampMs,
         inferenceMs,
         landmarks: primaryPose,
+        batExtension,
       });
     } catch (err) {
       const error = err instanceof Error ? err.message : String(err);

@@ -6,6 +6,7 @@ import {
 } from './battingPipeline';
 import { FIELD_PRESETS, getShotDef, getStadium } from './data';
 import type {
+  BowlerArchetype,
   BowlingSide,
   BowlingStyle,
   DeliveryKind,
@@ -53,13 +54,20 @@ export function generateDelivery(
   stadiumId: StadiumId,
   difficulty: Difficulty,
   filter: 'mixed' | 'fast' | 'spin' | 'yorker' = 'mixed',
-  allowWide = true
+  allowWide = true,
+  bowlerArchetype?: BowlerArchetype
 ): DeliverySpec {
   const stadium = getStadium(stadiumId);
-  const diffMult = difficulty === 'legend' ? 1.09 : difficulty === 'pro' ? 1.0 : 0.91;
-
   let pool: DeliveryKind[];
-  if (filter === 'fast') {
+  if (bowlerArchetype === 'express') {
+    pool = ['fast', 'fast', 'inswing', 'outswing', 'bouncer', 'yorker'];
+  } else if (bowlerArchetype === 'medium') {
+    pool = ['inswing', 'outswing', 'fast', 'full_toss', 'yorker'];
+  } else if (bowlerArchetype === 'off_spin') {
+    pool = ['off_spin', 'off_spin', 'off_spin', 'googly', 'full_toss'];
+  } else if (bowlerArchetype === 'leg_spin') {
+    pool = ['leg_spin', 'leg_spin', 'googly', 'googly'];
+  } else if (filter === 'fast') {
     pool = ['fast', 'inswing', 'outswing', 'bouncer', 'yorker', 'full_toss'];
   } else if (filter === 'spin') {
     pool = ['off_spin', 'leg_spin', 'googly'];
@@ -75,11 +83,29 @@ export function generateDelivery(
   const isSpin = kind === 'off_spin' || kind === 'leg_spin' || kind === 'googly';
   const style: BowlingStyle = isSpin ? 'spin' : 'fast';
 
-  let speedKph = isSpin ? rand(68, 92) : rand(98, 122);
-  if (difficulty === 'legend') {
-    speedKph = isSpin ? rand(80, 96) : rand(118, 134);
-  } else if (difficulty === 'club') {
-    speedKph = isSpin ? rand(65, 82) : rand(88, 108);
+  const isMedium = bowlerArchetype === 'medium';
+  let speedKph: number;
+  if (isSpin) {
+    speedKph =
+      difficulty === 'legend'
+        ? Math.round(rand(78, 94))
+        : difficulty === 'club'
+          ? Math.round(rand(64, 80))
+          : Math.round(rand(70, 88));
+  } else if (isMedium) {
+    speedKph =
+      difficulty === 'legend'
+        ? Math.round(rand(108, 122))
+        : difficulty === 'club'
+          ? Math.round(rand(84, 100))
+          : Math.round(rand(96, 114));
+  } else {
+    speedKph =
+      difficulty === 'legend'
+        ? Math.round(rand(122, 138))
+        : difficulty === 'club'
+          ? Math.round(rand(94, 112))
+          : Math.round(rand(108, 128));
   }
 
   let bounceX = rand(-0.36, 0.52);
@@ -87,7 +113,7 @@ export function generateDelivery(
   let swingAmount = 0;
   let spinTurn = 0;
   let bounceMult = stadium.bounceFactor;
-  let label = 'Good Length';
+  let label = isMedium ? 'Medium Pace' : 'Good Length';
   let color = '#78FF06';
   let isWide = false;
 
@@ -163,15 +189,23 @@ export function generateDelivery(
       break;
   }
 
-  // Occasional stray wide or overstep no-ball delivery for realism
+  // Occasional realistic slower cutter on medium pacers
+  if (isMedium && kind === 'fast' && Math.random() < 0.45) {
+    label = 'Slower Cutter';
+    speedKph = Math.round(speedKph * 0.86);
+    spinTurn = rand(-0.22, 0.22) * stadium.spinFactor;
+    color = '#38BDF8';
+  }
+
+  // Realistic stray wide or overstep no-ball deliveries in matches
   let isNoBall = false;
-  if (allowWide && filter !== 'yorker' && Math.random() < 0.055) {
+  if (allowWide && filter !== 'yorker' && Math.random() < 0.068) {
     isWide = true;
-    const goOff = Math.random() < 0.72;
+    const goOff = Math.random() < 0.7;
     bounceX = goOff ? rand(0.79, 0.92) : -rand(0.74, 0.88);
     label = goOff ? 'Wide Outside Off' : 'Down Leg Wide';
     color = '#94A3B8';
-  } else if (allowWide && style === 'fast' && Math.random() < 0.024) {
+  } else if (allowWide && Math.random() < (style === 'fast' ? 0.042 : 0.018)) {
     isNoBall = true;
     label = `${label} (No-Ball)`;
     color = '#F43F5E';
@@ -324,6 +358,7 @@ export interface ShotEvaluationTimingOptions {
   /** Signed ms offset relative to predicted contact (negative = early, positive = late). */
   timingOffsetMs?: number;
   flightDurationSec?: number;
+  isFreeHit?: boolean;
 }
 
 export function evaluateShot(
@@ -338,11 +373,13 @@ export function evaluateShot(
   powerScale = 1.0,
   timingOptions?: ShotEvaluationTimingOptions
 ): ShotOutcome {
+  // Safety lock: a defensive block/push can never be lofted
+  const effectiveLoft = powerScale <= 0.78 ? false : lofted;
   const outcome = evaluateShotCore(
     delivery,
     shotZone,
     timingDelta,
-    lofted,
+    effectiveLoft,
     stadiumId,
     handedness,
     difficulty,
@@ -351,7 +388,7 @@ export function evaluateShot(
     timingOptions
   );
 
-  // Enforce authentic No-Ball cricket laws: cannot be Bowled/LBW/Caught off a No-Ball, +1 extra run added
+  // Enforce authentic No-Ball cricket laws: cannot be Bowled/LBW/Caught off a No-Ball, +1 extra run added, Free Hit next
   if (delivery.isNoBall) {
     return {
       ...outcome,
@@ -361,9 +398,22 @@ export function evaluateShot(
       dismissal: null,
       commentary:
         outcome.dismissal !== null
-          ? `No-Ball! Batter survives ${outcome.dismissal.toLowerCase()} — +1 extra!`
-          : `No-Ball! ${outcome.runs > 0 ? `+${outcome.runs} off bat + 1 extra!` : '+1 extra run!'}`,
+          ? `No-Ball! Batter survives ${outcome.dismissal.toLowerCase()} — +1 extra & FREE HIT next!`
+          : `No-Ball! ${outcome.runs > 0 ? `+${outcome.runs} off bat + 1 extra` : '+1 extra'} · FREE HIT next!`,
     };
+  }
+
+  // Enforce authentic Free Hit cricket laws: batter cannot be bowled/caught/LBW on a Free Hit
+  if (timingOptions?.isFreeHit) {
+    if (outcome.dismissal !== null) {
+      return {
+        ...outcome,
+        isFreeHit: true,
+        dismissal: null,
+        commentary: `Free Hit! Saved from ${outcome.dismissal.toLowerCase()}!`,
+      };
+    }
+    return { ...outcome, isFreeHit: true };
   }
 
   return outcome;
@@ -607,9 +657,9 @@ function evaluateShotCore(
     timingOffsetMs: roundedOffsetMs,
   });
 
-  // Slow controlled defensive push -> soft block / safe single inside ring
-  if (!lofted && clampedPower <= 0.72) {
-    const pushRuns = minAngularDiff > 26 && timing === 'PERFECT' ? 1 : 0;
+  // Slow controlled defensive push -> soft block / safe single inside ring (never a 4 or 6)
+  if (!lofted && clampedPower <= 0.78) {
+    const pushRuns = minAngularDiff > 28 && timing === 'PERFECT' ? 1 : 0;
     const blockAngle = shot.baseAngle * 0.45 * mirrorSign;
     return withContactMeta({
       runs: pushRuns,
@@ -618,15 +668,15 @@ function evaluateShotCore(
       isWide: false,
       dismissal: null,
       shotZone,
-      shotLabel: `${shot.label} · Defend`,
+      shotLabel: `${shot.label} · Defense`,
       lofted: false,
       timing,
       timingDelta: effectiveDelta,
-      exitSpeedKph: Math.round(52 + quality * 28),
-      distanceM: pushRuns > 0 ? 22 : 9,
+      exitSpeedKph: Math.round(48 + quality * 26),
+      distanceM: pushRuns > 0 ? 18 : 7,
       radarAngle: blockAngle,
-      radarDistFrac: pushRuns > 0 ? 0.34 : 0.16,
-      loftHeight: 0.05,
+      radarDistFrac: pushRuns > 0 ? 0.30 : 0.14,
+      loftHeight: 0.04,
       commentary: isEdge
         ? timingClass === 'EARLY'
           ? 'Leading edge off the defensive push — drops harmlessly.'
@@ -639,15 +689,15 @@ function evaluateShotCore(
   }
 
   if (lofted) {
-    // Reward clean timing with genuine sixes while keeping mistimed lofts realistically risky
+    // Authentic T20 loft risk/reward: clean sweet-spot clears the rope, mistimes can bounce or be caught
     const catchChance =
       timing === 'PERFECT'
-        ? zoneScore > 0.55 ? 0.01 : 0.08
+        ? zoneScore >= 0.55 ? 0.03 : 0.11
         : timing === 'EARLY' || timing === 'LATE'
-          ? minAngularDiff < 20 ? 0.24 : 0.08
+          ? minAngularDiff < 20 ? 0.28 : 0.14
           : isEdge
-            ? 0.34
-            : 0.42;
+            ? 0.38
+            : 0.45;
 
     if (Math.random() < catchChance) {
       return withContactMeta({
@@ -674,8 +724,14 @@ function evaluateShotCore(
       });
     }
 
-    if (quality >= 0.70 && !isEdge) {
-      const dist = Math.round(74 + quality * 29 * stadium.outfieldSpeed * shot.powerMult * 0.96);
+    const canClearRope =
+      !isEdge &&
+      clampedPower >= 0.94 &&
+      ((timing === 'PERFECT' && zoneScore >= 0.44 && quality >= 0.80) ||
+        (quality >= 0.90 && delivery.lengthBand !== 'yorker'));
+
+    if (canClearRope) {
+      const dist = Math.round(72 + quality * 30 * stadium.outfieldSpeed * shot.powerMult * 0.95);
       return withContactMeta({
         runs: 6,
         isFour: false,
@@ -697,8 +753,8 @@ function evaluateShotCore(
       });
     }
 
-    if (quality >= 0.48 && !isEdge) {
-      const isFour = minAngularDiff > 14 || Math.random() < 0.68;
+    if (quality >= 0.56 && !isEdge) {
+      const isFour = minAngularDiff > 16 || (quality >= 0.78 && Math.random() < 0.58);
       return withContactMeta({
         runs: isFour ? 4 : 2,
         isFour,
@@ -710,14 +766,14 @@ function evaluateShotCore(
         lofted: true,
         timing,
         timingDelta: effectiveDelta,
-        exitSpeedKph: Math.round(108 + quality * 26),
-        distanceM: isFour ? Math.round(64 + rand(2, 6)) : Math.round(42 + rand(4, 14)),
+        exitSpeedKph: Math.round(106 + quality * 24),
+        distanceM: isFour ? Math.round(62 + rand(2, 6)) : Math.round(42 + rand(4, 14)),
         radarAngle,
         radarDistFrac: isFour ? 1.0 : 0.74,
-        loftHeight: 0.68,
+        loftHeight: 0.62,
         commentary: isFour
           ? 'Clears the inner ring and bounces over the rope for four!'
-          : 'Drops safely in the outfield gap — they hustle back for two.',
+          : 'Lands short of the rope — they hustle back for two.',
         ballLabel: delivery.label,
       });
     }
@@ -737,7 +793,7 @@ function evaluateShotCore(
       distanceM: Math.round(28 + quality * 18),
       radarAngle,
       radarDistFrac: 0.48,
-      loftHeight: 0.45,
+      loftHeight: 0.42,
       commentary: isEdge
         ? timingClass === 'EARLY'
           ? 'Mistimed early loft off the toe — lands short for a single.'
@@ -747,20 +803,20 @@ function evaluateShotCore(
     });
   }
 
-  // Grounded shots (safe, precision gap placement!)
+  // Grounded shots (realistic carpet drives, gaps for 4, 1-2-3 when fielders cut off!)
   const exitSpeed = Math.round(
-    (86 + quality * 60 * stadium.outfieldSpeed) *
+    (82 + quality * 56 * stadium.outfieldSpeed) *
       shot.powerMult *
-      0.96 *
-      clamp(0.65 + clampedPower * 0.35, 0.7, 1.06)
+      0.95 *
+      clamp(0.65 + clampedPower * 0.35, 0.7, 1.04)
   );
 
   if (
     !isEdge &&
-    ((timing === 'PERFECT' && zoneScore >= 0.42) ||
-      ((timing === 'EARLY' || timing === 'LATE') && quality >= 0.72 && minAngularDiff > 18))
+    ((timing === 'PERFECT' && zoneScore >= 0.46) ||
+      ((timing === 'EARLY' || timing === 'LATE') && quality >= 0.80 && minAngularDiff > 24))
   ) {
-    const gapBeat = minAngularDiff > 12 || quality >= 0.84;
+    const gapBeat = minAngularDiff > 15 || (timing === 'PERFECT' && zoneScore >= 0.72 && minAngularDiff > 11);
     if (gapBeat) {
       let fourAngle = radarAngle;
       if (minAngularDiff < 18) {
@@ -775,36 +831,36 @@ function evaluateShotCore(
         isWide: false,
         dismissal: null,
         shotZone,
-        shotLabel: shot.label,
+        shotLabel: `${shot.label} · Ground`,
         lofted: false,
         timing,
         timingDelta: effectiveDelta,
         exitSpeedKph: exitSpeed,
-        distanceM: Math.round(65 + rand(2, 7)),
+        distanceM: Math.round(64 + rand(2, 6)),
         radarAngle: fourAngle,
         radarDistFrac: 1.02,
-        loftHeight: 0.14,
+        loftHeight: 0.12,
         commentary: pick(FOUR_LINES),
         ballLabel: delivery.label,
       });
     }
     return withContactMeta({
-      runs: Math.random() < 0.5 ? 2 : 3,
+      runs: Math.random() < 0.45 ? 2 : minAngularDiff > 10 ? 3 : 1,
       isFour: false,
       isSix: false,
       isWide: false,
       dismissal: null,
       shotZone,
-      shotLabel: shot.label,
+      shotLabel: `${shot.label} · Ground`,
       lofted: false,
       timing,
       timingDelta: effectiveDelta,
       exitSpeedKph: exitSpeed,
-      distanceM: Math.round(48 + rand(4, 12)),
+      distanceM: Math.round(44 + rand(4, 14)),
       radarAngle,
-      radarDistFrac: 0.82,
-      loftHeight: 0.12,
-      commentary: `Crisp ${shot.label.toLowerCase()} stopped right near the boundary rope!`,
+      radarDistFrac: 0.78,
+      loftHeight: 0.10,
+      commentary: `Crisp ground ${shot.label.toLowerCase()} cut off inside the rope!`,
       ballLabel: delivery.label,
     });
   }
@@ -818,7 +874,7 @@ function evaluateShotCore(
       isWide: false,
       dismissal: null,
       shotZone,
-      shotLabel: shot.label,
+      shotLabel: `${shot.label} · Ground`,
       lofted: false,
       timing,
       timingDelta: effectiveDelta,
