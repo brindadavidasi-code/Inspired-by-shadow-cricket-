@@ -87,10 +87,10 @@ export function classifySwingTiming(
   flightDurationSec = 1.0
 ): TimingClassification {
   const absMs = Math.abs(timingOffsetMs);
-  // Crisp, honest PERFECT window (not widened to hide early/late shots)
-  const perfectWinMs = difficulty === 'club' ? 90 : difficulty === 'pro' ? 68 : 48;
-  const slightWinMs = difficulty === 'club' ? 230 : difficulty === 'pro' ? 185 : 145;
-  const moderateWinMs = difficulty === 'club' ? 430 : difficulty === 'pro' ? 360 : 300;
+  // Balanced, responsive timing windows tuned for real mobile & camera framerates
+  const perfectWinMs = difficulty === 'club' ? 140 : difficulty === 'pro' ? 110 : 80;
+  const slightWinMs = difficulty === 'club' ? 285 : difficulty === 'pro' ? 240 : 195;
+  const moderateWinMs = difficulty === 'club' ? 480 : difficulty === 'pro' ? 410 : 345;
 
   let severity: TimingSeverity;
   if (absMs <= perfectWinMs) severity = 'sweet';
@@ -162,13 +162,13 @@ export function evaluateBallContact(
   const zoneScore = computeShotZoneScore(delivery, shotZone, handedness);
   const isSpin = delivery.style === 'spin';
 
-  const perfectWinMs = difficulty === 'club' ? 90 : difficulty === 'pro' ? 68 : 48;
-  const cleanEarlyMs = (difficulty === 'club' ? 250 : difficulty === 'pro' ? 200 : 160) + (isSpin ? 35 : 0);
-  const maxEarlyEdgeMs = (difficulty === 'club' ? 560 : difficulty === 'pro' ? 490 : 420) + (isSpin ? 70 : 0);
+  const perfectWinMs = difficulty === 'club' ? 140 : difficulty === 'pro' ? 110 : 80;
+  const cleanEarlyMs = (difficulty === 'club' ? 310 : difficulty === 'pro' ? 260 : 210) + (isSpin ? 40 : 0);
+  const maxEarlyEdgeMs = (difficulty === 'club' ? 640 : difficulty === 'pro' ? 560 : 480) + (isSpin ? 80 : 0);
 
-  const cleanLateMs = (difficulty === 'club' ? 190 : difficulty === 'pro' ? 150 : 115) + (isSpin ? 30 : 0);
-  // Once the ball travels past this window beyond the stumps/contact point, it has genuinely passed
-  const maxLateEdgeMs = (difficulty === 'club' ? 290 : difficulty === 'pro' ? 245 : 200) + (isSpin ? 55 : 0);
+  const cleanLateMs = (difficulty === 'club' ? 240 : difficulty === 'pro' ? 195 : 150) + (isSpin ? 35 : 0);
+  // Once the ball travels well past the stumps/contact point, it has genuinely passed
+  const maxLateEdgeMs = (difficulty === 'club' ? 360 : difficulty === 'pro' ? 310 : 255) + (isSpin ? 65 : 0);
 
   if (timingOffsetMs > maxLateEdgeMs) {
     return { contactResult: 'MISS', zoneScore, reason: 'past_contact' };
@@ -178,28 +178,33 @@ export function evaluateBallContact(
     return { contactResult: 'MISS', zoneScore, reason: 'too_early' };
   }
 
-  if (zoneScore <= 0.06 && Math.abs(timingOffsetMs) > perfectWinMs) {
+  // Only count as wrong-line miss on extreme opposite misses outside the sweet spot
+  if (zoneScore <= 0.04 && Math.abs(timingOffsetMs) > slightEdgeGuard(difficulty)) {
     return { contactResult: 'MISS', zoneScore, reason: 'wrong_line' };
   }
 
   // Clean sweet-spot contact
-  if (Math.abs(timingOffsetMs) <= perfectWinMs && zoneScore >= 0.22) {
+  if (Math.abs(timingOffsetMs) <= perfectWinMs && zoneScore >= 0.16) {
     return { contactResult: 'HIT', zoneScore, reason: 'clean' };
   }
 
   // Early contact window
   if (timingOffsetMs < 0) {
-    if (timingOffsetMs >= -cleanEarlyMs && zoneScore >= 0.28) {
+    if (timingOffsetMs >= -cleanEarlyMs && zoneScore >= 0.20) {
       return { contactResult: 'HIT', zoneScore, reason: 'early_contact' };
     }
     return { contactResult: 'EDGE', zoneScore, reason: 'early_edge' };
   }
 
   // Late contact window
-  if (timingOffsetMs <= cleanLateMs && zoneScore >= 0.28) {
+  if (timingOffsetMs <= cleanLateMs && zoneScore >= 0.20) {
     return { contactResult: 'HIT', zoneScore, reason: 'late_contact' };
   }
   return { contactResult: 'EDGE', zoneScore, reason: 'late_edge' };
+}
+
+function slightEdgeGuard(difficulty: Difficulty): number {
+  return difficulty === 'club' ? 260 : difficulty === 'pro' ? 210 : 165;
 }
 
 export function createEmptyShotDebugInfo(deliveryId: number): ShotExecutionDebugInfo {

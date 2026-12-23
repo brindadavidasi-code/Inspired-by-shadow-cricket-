@@ -98,6 +98,9 @@ export function CalibrationOverlay({
   const manualRetryRef = useRef(false);
   const handednessRef = useRef<Handedness>(handedness);
   const onCalibratedRef = useRef(onCalibrated);
+  const lastUiPushTsRef = useRef(0);
+  const lastUiProgressRef = useRef(-1);
+  const lastUiCheckRef = useRef<FramingCheck | null>(null);
   handednessRef.current = handedness;
   onCalibratedRef.current = onCalibrated;
 
@@ -253,8 +256,28 @@ export function CalibrationOverlay({
               handednessRef.current,
               true
             );
-            setCheck(evalRes.check);
-            setHoldProgress(evalRes.progress);
+            const nextCheck = evalRes.check;
+            const prevCheck = lastUiCheckRef.current;
+            const flagsChanged =
+              !prevCheck ||
+              prevCheck.step !== nextCheck.step ||
+              prevCheck.hint !== nextCheck.hint ||
+              prevCheck.allReady !== nextCheck.allReady ||
+              prevCheck.hasPose !== nextCheck.hasPose ||
+              prevCheck.fpsReady !== nextCheck.fpsReady ||
+              prevCheck.centered !== nextCheck.centered ||
+              prevCheck.upperBodyVisible !== nextCheck.upperBodyVisible ||
+              prevCheck.handsVisible !== nextCheck.handsVisible ||
+              prevCheck.holdingStill !== nextCheck.holdingStill;
+            const progressMoved = Math.abs(evalRes.progress - lastUiProgressRef.current) >= 0.02;
+            const timerElapsed = stats.timestampMs - lastUiPushTsRef.current >= 80;
+            if (flagsChanged || progressMoved || timerElapsed) {
+              lastUiPushTsRef.current = stats.timestampMs;
+              lastUiProgressRef.current = evalRes.progress;
+              lastUiCheckRef.current = nextCheck;
+              setCheck(nextCheck);
+              setHoldProgress(evalRes.progress);
+            }
 
             const ctx = canvas.getContext('2d');
             if (ctx) {

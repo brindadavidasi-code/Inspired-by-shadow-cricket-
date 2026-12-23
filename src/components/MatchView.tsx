@@ -70,6 +70,7 @@ import {
   getActivePoseRuntimeLabel,
   getPoseRuntimeStatus,
   initPoseLandmarker,
+  isPoseWorkerActive,
   reinitPoseLandmarkerCpu,
   shouldTriggerRecalibration,
   startPoseVideoLoop,
@@ -132,14 +133,14 @@ function triggerHaptic(pattern: number | number[]) {
  * Translates real bowling speed (kph) into thrilling yet playable POV flight duration.
  */
 function computeFlightDuration(d: DeliverySpec | null, difficulty: SettingsState['difficulty']): number {
-  if (!d) return 0.62;
-  const diffScale = difficulty === 'legend' ? 0.86 : difficulty === 'pro' ? 1.0 : 1.16;
+  if (!d) return 0.78;
+  const diffScale = difficulty === 'legend' ? 0.90 : difficulty === 'pro' ? 1.0 : 1.14;
   if (d.style === 'spin') {
-    const spinBase = 0.96 - ((d.speedKph - 80) / 24) * 0.14;
-    return Math.max(0.68, spinBase * diffScale);
+    const spinBase = 1.14 - ((d.speedKph - 75) / 28) * 0.14;
+    return Math.max(0.84, Math.min(1.24, spinBase * diffScale));
   }
-  const fastBase = 0.68 - ((d.speedKph - 125) / 30) * 0.16;
-  return Math.max(0.46, Math.min(0.76, fastBase * diffScale));
+  const fastBase = 0.88 - ((d.speedKph - 105) / 48) * 0.16;
+  return Math.max(0.64, Math.min(0.96, fastBase * diffScale));
 }
 
 function getShotDirectionLabel(radarAngle: number, handedness: SettingsState['handedness']): string {
@@ -226,6 +227,10 @@ export function MatchView({
   const [showCalibration, setShowCalibration] = useState(initialControlMode === 'camera');
   const [cameraActive, setCameraActive] = useState(false);
   const [showPip, setShowPip] = useState(true);
+  const showPipRef = useRef<boolean>(showPip);
+  useEffect(() => {
+    showPipRef.current = showPip;
+  }, [showPip]);
   const [showFieldRadar, setShowFieldRadar] = useState(false);
   const [showDebugOverlay, setShowDebugOverlay] = useState(false);
   const [sceneDebugSnap, setSceneDebugSnap] = useState<SceneDebugSnapshot | null>(null);
@@ -741,7 +746,7 @@ export function MatchView({
       }
 
       const runupProg = s.phase === 'runup' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
-      const inLateRunup = s.phase === 'runup' && runupProg >= 0.82;
+      const inLateRunup = s.phase === 'runup' && runupProg >= 0.78;
       // Accept swings during live flight AND late run-up anticipation window (never silently drop early swings)
       if (s.phase !== 'flight' && !inLateRunup) return;
 
@@ -1101,8 +1106,9 @@ export function MatchView({
       const isMobile =
         typeof navigator !== 'undefined' &&
         (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1);
-      // Throttle mobile pose inference to ~18fps (55ms) to guarantee zero stutter on all Android devices
-      const minIntervalMs = isMobile ? 55 : 20;
+      // With off-main-thread worker inference, run responsive mobile cadence (~30fps cap, gated by inFlight).
+      // On main-thread fallback, keep a lighter cap so Three.js rendering stays fluid.
+      const minIntervalMs = isMobile ? (isPoseWorkerActive() ? 24 : 42) : 20;
       let consecutiveInferErrs = 0;
       let cpuFallbackTriggered = false;
 
@@ -1219,7 +1225,7 @@ export function MatchView({
               s.phase === 'runup' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
             const flightProg =
               s.phase === 'flight' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
-            const inLateRunup = s.phase === 'runup' && runupProg >= 0.82;
+            const inLateRunup = s.phase === 'runup' && runupProg >= 0.78;
             const armed =
               !s.paused &&
               !s.calibrating &&
@@ -1228,7 +1234,7 @@ export function MatchView({
               !s.inningsLocked &&
               !s.ballResolved &&
               !s.shotTriggered &&
-              (s.phase === 'flight' && flightProg >= 0.02 && flightProg <= 0.92);
+              (inLateRunup || (s.phase === 'flight' && flightProg >= 0.0 && flightProg <= 1.18));
 
             const deliveryCtx = s.delivery
               ? {
@@ -1263,15 +1269,19 @@ export function MatchView({
                 swing.trackingQuality,
                 swing.deliveryId
               );
+              // Compensate modestly for camera inference delay so genuine human swings align with sweet spot
+              const latencyLeadMs = Math.min(85, Math.max(0, stats.inferenceMs * 0.65));
+              const compensatedSwingTs = swing.timestamp - latencyLeadMs;
+              const compensatedContactTs = swing.estimatedContactAt - latencyLeadMs;
               executeBattingCommand({
                 zone: swing.zone,
                 lofted: swing.lofted,
                 powerScale: swing.powerScale,
-                timingDeltaOverride: swing.timingDeltaOverride,
+                timingDeltaOverride: undefined,
                 source: 'camera',
                 deliveryId: swing.deliveryId,
-                swingTimestampMs: swing.timestamp,
-                estimatedContactAtMs: swing.estimatedContactAt,
+                swingTimestampMs: compensatedSwingTs,
+                estimatedContactAtMs: compensatedContactTs,
               });
             }
             trail = detectorRef.current.getTrail();
@@ -1402,10 +1412,14 @@ export function MatchView({
             }
           }
 
-          if (canvas) {
-            if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-              canvas.width = video.videoWidth || 320;
-              canvas.height = video.videoHeight || 240;
+          if (canvas && showPipRef.current) {
+            const vw = video.videoWidth || 320;
+            const vh = video.videoHeight || 240;
+            const targetW = Math.min(vw, 240);
+            const targetH = Math.max(1, Math.round((vh * targetW) / vw));
+            if (canvas.width !== targetW || canvas.height !== targetH) {
+              canvas.width = targetW;
+              canvas.height = targetH;
             }
             const ctx = canvas.getContext('2d');
             if (ctx) {
@@ -1739,8 +1753,10 @@ export function MatchView({
                   setShotDebugSnap(shotDebugRef.current);
                 }
                 const curSwingPhase = detectorRef.current.getPhase();
-                // Preserve live anticipation swings initiated in late run-up; only clear idle fidgets
+                // Preserve live anticipation swings & buffered motion initiated in late run-up
+                const activeTrail = detectorRef.current.getTrail();
                 if (
+                  activeTrail.length === 0 &&
                   curSwingPhase !== 'PREPARE' &&
                   curSwingPhase !== 'SWINGING' &&
                   curSwingPhase !== 'CONTACT_WINDOW'
@@ -2402,7 +2418,7 @@ export function MatchView({
       {/* BOWLING RELEASE & FLIGHT CUES (Ref 1 & Ref 3: SWING NOW! / BOWL!) */}
       {role === 'bowling' && phaseUi === 'bowling_release' && bowlReleaseSweetSpot && !paused && !showCalibration && (
         <div className="pointer-events-none absolute inset-x-0 top-[24%] z-20 flex justify-center">
-          <div className="px-4 py-1.5 rounded-lg bg-[#78FF06] text-[#090F1B] font-display text-2xl sm:text-3xl tracking-wider shadow-[0_0_24px_rgba(120,255,6,0.65)] animate-pulse">
+          <div className="px-4 py-1.5 rounded-lg bg-[#78FF06] text-[#090F1B] font-display text-2xl sm:text-3xl tracking-wider shadow-[0_0_24px_rgba(120,255,6,0.65)]">
             RELEASE NOW!
           </div>
         </div>
@@ -3171,7 +3187,7 @@ export function MatchView({
                   <div className="flex items-center gap-1 text-[11px] sm:text-xs text-slate-300 min-w-0">
                     <Crosshair className="w-3.5 h-3.5 text-[#78FF06] shrink-0" />
                     <span className="truncate">
-                      {cameraActive ? `Whip: bowl (${camBowlKph} kph)` : bowlAimTag}
+                      {cameraActive ? `Raise arm & whip down · ${camBowlKph} kph` : bowlAimTag}
                     </span>
                   </div>
                   <button

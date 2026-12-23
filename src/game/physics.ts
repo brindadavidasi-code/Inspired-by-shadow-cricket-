@@ -178,7 +178,8 @@ export function generateDelivery(
   }
 
   const endX = bounceX + swingAmount * 0.45 + spinTurn * 0.42;
-  const targetHitStumps = !isWide && Math.abs(endX) <= 0.24 && bounceZ >= 0.52;
+  const targetHitStumps =
+    !isWide && Math.abs(endX) <= 0.16 && bounceZ >= 0.58 && bounceZ <= 0.96;
 
   return {
     kind,
@@ -259,7 +260,8 @@ export function buildPlayerDelivery(
   const isWide = Math.abs(bounceX) > 0.72 || (releaseQuality < 0.25 && Math.abs(bounceX) > 0.56);
   const isNoBall = !isWide && releaseQuality < 0.17;
   const endX = bounceX + swingAmount * 0.45 + spinTurn * 0.42;
-  const targetHitStumps = !isWide && Math.abs(endX) <= 0.26 && bounceZ >= 0.52;
+  const targetHitStumps =
+    !isWide && Math.abs(endX) <= 0.18 && bounceZ >= 0.56 && bounceZ <= 0.96;
 
   return {
     kind,
@@ -412,7 +414,8 @@ function evaluateShotCore(
       };
     }
 
-    if (delivery.targetHitStumps) {
+    const bowledChance = difficulty === 'legend' ? 0.52 : difficulty === 'pro' ? 0.42 : 0.30;
+    if (delivery.targetHitStumps && Math.random() < bowledChance) {
       return {
         runs: 0,
         isFour: false,
@@ -511,15 +514,16 @@ function evaluateShotCore(
       };
     }
 
-    const hitStumps =
-      delivery.targetHitStumps && Math.random() < (difficulty === 'legend' ? 0.85 : 0.68);
+    // Missing a shot is normally a dot ball (beaten) — only get bowled/LBW when dead on stumps by fair odds
+    const stumpOutChance = difficulty === 'legend' ? 0.30 : difficulty === 'pro' ? 0.20 : 0.12;
+    const hitStumps = delivery.targetHitStumps && Math.random() < stumpOutChance;
     const missCommentary = hitStumps
       ? pick(WICKET_BOWLED_LINES)
       : contactEval.reason === 'wrong_line'
-        ? `Wrong line against the ${delivery.label.toLowerCase()} — beaten!`
+        ? `Beaten past the edge by the ${delivery.label.toLowerCase()} — dot ball!`
         : contactEval.reason === 'too_early'
-          ? 'Swung way too early — the ball had not arrived yet!'
-          : 'Swung too late — the ball had already zipped past the bat!';
+          ? 'Swung slightly early — collected cleanly by the keeper.'
+          : 'Just beaten for pace — keeper gathers safely.';
     return {
       runs: 0,
       isFour: false,
@@ -562,17 +566,17 @@ function evaluateShotCore(
     timingClass === 'PERFECT'
       ? 1.0
       : timingEval.severity === 'slight'
-        ? 0.68
+        ? 0.78
         : timingEval.severity === 'moderate'
-          ? 0.36
-          : 0.24;
+          ? 0.48
+          : 0.30;
   const clampedPower = clamp(powerScale, 0.6, 1.15);
-  const contactPenalty = isEdge ? 0.62 : 1.0;
+  const contactPenalty = isEdge ? 0.65 : 1.0;
   const quality = clamp(
-    (timingScore * 0.76 + clamp(zoneScore, 0.3, 1) * 0.24) *
+    (timingScore * 0.78 + clamp(zoneScore, 0.35, 1) * 0.22) *
       contactPenalty *
-      Math.min(1.18, 0.55 + clampedPower * 0.65),
-    0.28,
+      Math.min(1.2, 0.58 + clampedPower * 0.62),
+    0.3,
     1.0
   );
 
@@ -635,15 +639,15 @@ function evaluateShotCore(
   }
 
   if (lofted) {
-    // High reward for sweet-spot lofted power shots
+    // Reward clean timing with genuine sixes while keeping mistimed lofts realistically risky
     const catchChance =
       timing === 'PERFECT'
-        ? zoneScore > 0.7 ? 0.02 : 0.14
+        ? zoneScore > 0.55 ? 0.01 : 0.08
         : timing === 'EARLY' || timing === 'LATE'
-          ? minAngularDiff < 24 ? 0.44 : 0.18
+          ? minAngularDiff < 20 ? 0.24 : 0.08
           : isEdge
-            ? 0.56
-            : 0.68;
+            ? 0.34
+            : 0.42;
 
     if (Math.random() < catchChance) {
       return withContactMeta({
@@ -670,8 +674,8 @@ function evaluateShotCore(
       });
     }
 
-    if (quality >= 0.78 && !isEdge) {
-      const dist = Math.round(74 + quality * 29 * stadium.outfieldSpeed * shot.powerMult * 0.94);
+    if (quality >= 0.70 && !isEdge) {
+      const dist = Math.round(74 + quality * 29 * stadium.outfieldSpeed * shot.powerMult * 0.96);
       return withContactMeta({
         runs: 6,
         isFour: false,
@@ -693,8 +697,8 @@ function evaluateShotCore(
       });
     }
 
-    if (quality >= 0.52 && !isEdge) {
-      const isFour = minAngularDiff > 16 || Math.random() < 0.62;
+    if (quality >= 0.48 && !isEdge) {
+      const isFour = minAngularDiff > 14 || Math.random() < 0.68;
       return withContactMeta({
         runs: isFour ? 4 : 2,
         isFour,
@@ -751,8 +755,12 @@ function evaluateShotCore(
       clamp(0.65 + clampedPower * 0.35, 0.7, 1.06)
   );
 
-  if (timing === 'PERFECT' && !isEdge && zoneScore >= 0.6) {
-    const gapBeat = minAngularDiff > 14 || quality >= 0.88;
+  if (
+    !isEdge &&
+    ((timing === 'PERFECT' && zoneScore >= 0.42) ||
+      ((timing === 'EARLY' || timing === 'LATE') && quality >= 0.72 && minAngularDiff > 18))
+  ) {
+    const gapBeat = minAngularDiff > 12 || quality >= 0.84;
     if (gapBeat) {
       let fourAngle = radarAngle;
       if (minAngularDiff < 18) {
@@ -836,7 +844,7 @@ function evaluateShotCore(
         ? 128 * mirrorSign
         : clamp(radarAngle + (rawAngle >= 0 ? 34 : -34) * mirrorSign, -142, 142);
 
-  const caughtSlip = isEdge && timingClass === 'LATE' && Math.random() < 0.24;
+  const caughtSlip = isEdge && timingClass === 'LATE' && Math.random() < 0.11;
   if (caughtSlip) {
     const catchAngle =
       shot.side === 'LEG'

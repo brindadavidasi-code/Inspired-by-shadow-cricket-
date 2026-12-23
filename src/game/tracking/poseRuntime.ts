@@ -1,9 +1,26 @@
-import { FilesetResolver, PoseLandmarker, type PoseLandmarkerResult } from '@mediapipe/tasks-vision';
+import {
+  FilesetResolver,
+  PoseLandmarker,
+  type NormalizedLandmark,
+  type PoseLandmarkerResult,
+} from '@mediapipe/tasks-vision';
+import type {
+  PoseWorkerRequest,
+  PoseWorkerResponse,
+  WorkerModelAttempt,
+} from './poseWorker';
 
 /**
  * Version-pinned MediaPipe Tasks Vision runtime & model loader.
  * Loads local bundled assets in public/mediapipe/ first so Android WebView / APK builds
  * never depend on runtime @latest CDN lookups, with version-pinned CDN fallbacks.
+ *
+ * Off-main-thread execution:
+ * - Prefers running PoseLandmarker inside a dedicated ES module Web Worker using
+ *   transferable downscaled ImageBitmap frames so Three.js rendering and touch input
+ *   never block on MediaPipe inference.
+ * - Automatically falls back to the main-thread PoseLandmarker if module Workers,
+ *   createImageBitmap, or worker WASM init fail on older Android WebViews.
  */
 const PINNED_VISION_VERSION = '1.5.0';
 const LOCAL_WASM_ROOT = '/mediapipe/wasm';
@@ -16,8 +33,25 @@ const PINNED_CDN_LITE_MODEL =
 const PINNED_CDN_FULL_MODEL =
   'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task';
 
-let sharedLandmarker: PoseLandmarker | null = null;
-let initPromise: Promise<PoseLandmarker> | null = null;
+const WORKER_FRAME_TIMEOUT_MS = 2200;
+const WORKER_INIT_TIMEOUT_MS = 10000;
+const WORKER_MAX_BITMAP_WIDTH = 384;
+
+export interface PoseRunner {
+  kind: 'worker' | 'main';
+  detectBitmap?: (bitmap: ImageBitmap, timestampMs: number) => Promise<{
+    result: PoseLandmarkerResult;
+    inferenceMs: number;
+  }>;
+  detectVideo?: (video: HTMLVideoElement, timestampMs: number) => {
+    result: PoseLandmarkerResult;
+    inferenceMs: number;
+  };
+  close: () => void;
+}
+
+let sharedRunner: PoseRunner | null = null;
+let initPromise: Promise<PoseRunner> | null = null;
 let activeRuntimeLabel = 'uninitialized';
 let activeDelegate: 'GPU' | 'CPU' | 'UNKNOWN' = 'UNKNOWN';
 let landmarkerInitStatus: 'uninitialized' | 'loading' | 'ready' | 'error' = 'uninitialized';
@@ -30,8 +64,66 @@ let globalLastTimestampMs = 0;
 let globalLoopSeq = 0;
 let activeLoopSeq = 0;
 
+function toAbsoluteUrl(path: string): string {
+  if (/^https?:\/\//i.test(path)) return path;
+  if (typeof window !== 'undefined' && window.location?.origin) {
+    try {
+      return new URL(path, window.location.origin).href;
+    } catch {
+      return path;
+    }
+  }
+  return path;
+}
+
+function isMobileEnvironment(): boolean {
+  return (
+    typeof navigator !== 'undefined' &&
+    (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1)
+  );
+}
+
+function getModelAttempts(cpuOnly = false): WorkerModelAttempt[] {
+  const mobile = isMobileEnvironment();
+  if (cpuOnly) {
+    return [
+      { url: toAbsoluteUrl(LOCAL_LITE_MODEL), delegate: 'CPU', tag: 'local-lite-cpu' },
+      { url: toAbsoluteUrl(LOCAL_FULL_MODEL), delegate: 'CPU', tag: 'local-full-cpu' },
+      { url: PINNED_CDN_LITE_MODEL, delegate: 'CPU', tag: 'pinned-lite-cpu' },
+    ];
+  }
+  if (mobile) {
+    return [
+      { url: toAbsoluteUrl(LOCAL_LITE_MODEL), delegate: 'GPU', tag: 'local-lite-gpu' },
+      { url: toAbsoluteUrl(LOCAL_LITE_MODEL), delegate: 'CPU', tag: 'local-lite-cpu' },
+      { url: toAbsoluteUrl(LOCAL_FULL_MODEL), delegate: 'CPU', tag: 'local-full-cpu' },
+      { url: PINNED_CDN_LITE_MODEL, delegate: 'CPU', tag: 'pinned-lite-cpu' },
+      { url: PINNED_CDN_LITE_MODEL, delegate: 'GPU', tag: 'pinned-lite-gpu' },
+    ];
+  }
+  return [
+    { url: toAbsoluteUrl(LOCAL_FULL_MODEL), delegate: 'GPU', tag: 'local-full-gpu' },
+    { url: toAbsoluteUrl(LOCAL_LITE_MODEL), delegate: 'GPU', tag: 'local-lite-gpu' },
+    { url: toAbsoluteUrl(LOCAL_LITE_MODEL), delegate: 'CPU', tag: 'local-lite-cpu' },
+    { url: PINNED_CDN_FULL_MODEL, delegate: 'GPU', tag: 'pinned-full-gpu' },
+    { url: PINNED_CDN_LITE_MODEL, delegate: 'CPU', tag: 'pinned-lite-cpu' },
+  ];
+}
+
+function buildResultWrapper(landmarks: NormalizedLandmark[] | null): PoseLandmarkerResult {
+  return {
+    landmarks: landmarks && landmarks.length > 0 ? [landmarks] : [],
+    worldLandmarks: [],
+    close: () => {},
+  };
+}
+
 export function getActivePoseRuntimeLabel(): string {
   return activeRuntimeLabel;
+}
+
+export function isPoseWorkerActive(): boolean {
+  return sharedRunner?.kind === 'worker';
 }
 
 export function getPoseRuntimeStatus() {
@@ -55,48 +147,228 @@ export function nextMonotonicPoseTimestamp(candidateMs?: number): number {
   return safeTs;
 }
 
-export async function initPoseLandmarker(): Promise<PoseLandmarker> {
-  if (sharedLandmarker) return sharedLandmarker;
-  if (initPromise) return initPromise;
+function canUsePoseWorker(): boolean {
+  return (
+    typeof Worker !== 'undefined' &&
+    typeof createImageBitmap === 'function'
+  );
+}
 
-  landmarkerInitStatus = 'loading';
-  lastInitError = null;
-
-  initPromise = (async () => {
-    let vision;
-    let usingLocalWasm = false;
+function createWorkerRunner(cpuOnly: boolean): Promise<PoseRunner> {
+  return new Promise<PoseRunner>((resolve, reject) => {
+    let worker: Worker;
     try {
-      vision = await FilesetResolver.forVisionTasks(LOCAL_WASM_ROOT);
-      usingLocalWasm = true;
-    } catch (localWasmErr) {
-      console.warn('[poseRuntime] Local WASM load failed, falling back to pinned CDN:', localWasmErr);
-      vision = await FilesetResolver.forVisionTasks(PINNED_CDN_WASM_ROOT);
+      worker = new Worker(new URL('./poseWorker.ts', import.meta.url), {
+        type: 'module',
+      });
+    } catch (err) {
+      reject(err);
+      return;
     }
 
-    const isMobileDevice =
-      typeof navigator !== 'undefined' &&
-      (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1);
+    let settled = false;
+    let disposed = false;
+    let frameSeq = 0;
 
-    const attempts: { url: string; delegate: 'GPU' | 'CPU'; tag: string }[] = isMobileDevice
-      ? [
-          { url: LOCAL_LITE_MODEL, delegate: 'GPU', tag: 'local-lite-gpu' },
-          { url: LOCAL_LITE_MODEL, delegate: 'CPU', tag: 'local-lite-cpu' },
-          { url: LOCAL_FULL_MODEL, delegate: 'CPU', tag: 'local-full-cpu' },
-          { url: PINNED_CDN_LITE_MODEL, delegate: 'CPU', tag: 'pinned-lite-cpu' },
-          { url: PINNED_CDN_LITE_MODEL, delegate: 'GPU', tag: 'pinned-lite-gpu' },
-        ]
-      : [
-          { url: LOCAL_FULL_MODEL, delegate: 'GPU', tag: 'local-full-gpu' },
-          { url: LOCAL_LITE_MODEL, delegate: 'GPU', tag: 'local-lite-gpu' },
-          { url: LOCAL_LITE_MODEL, delegate: 'CPU', tag: 'local-lite-cpu' },
-          { url: PINNED_CDN_FULL_MODEL, delegate: 'GPU', tag: 'pinned-full-gpu' },
-          { url: PINNED_CDN_LITE_MODEL, delegate: 'CPU', tag: 'pinned-lite-cpu' },
-        ];
+    type PendingFrame = {
+      resolve: (val: { result: PoseLandmarkerResult; inferenceMs: number }) => void;
+      reject: (err: Error) => void;
+      timer: ReturnType<typeof setTimeout>;
+    };
+    const pending = new Map<number, PendingFrame>();
 
-    let lastErr: unknown = null;
+    const rejectAllPending = (reason: string) => {
+      for (const [id, entry] of pending.entries()) {
+        clearTimeout(entry.timer);
+        entry.reject(new Error(reason));
+        pending.delete(id);
+      }
+    };
+
+    const initTimer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        disposed = true;
+        try {
+          worker.terminate();
+        } catch {
+          // Ignore terminate errors
+        }
+        reject(new Error('Pose worker initialization timed out.'));
+      }
+    }, WORKER_INIT_TIMEOUT_MS);
+
+    worker.onerror = (ev) => {
+      const msg = ev.message || 'Pose worker script error.';
+      if (!settled) {
+        settled = true;
+        clearTimeout(initTimer);
+        disposed = true;
+        try {
+          worker.terminate();
+        } catch {
+          // Ignore
+        }
+        reject(new Error(msg));
+        return;
+      }
+      rejectAllPending(msg);
+    };
+
+    worker.onmessageerror = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(initTimer);
+        disposed = true;
+        try {
+          worker.terminate();
+        } catch {
+          // Ignore
+        }
+        reject(new Error('Pose worker message serialization error.'));
+        return;
+      }
+      rejectAllPending('Pose worker message serialization error.');
+    };
+
+    worker.onmessage = (ev: MessageEvent<PoseWorkerResponse>) => {
+      const data = ev.data;
+      if (!data) return;
+
+      if (data.type === 'ready') {
+        if (settled) return;
+        settled = true;
+        clearTimeout(initTimer);
+        activeRuntimeLabel = data.runtimeLabel;
+        activeDelegate = data.delegate;
+        landmarkerInitStatus = 'ready';
+        lastInitError = null;
+
+        const runner: PoseRunner = {
+          kind: 'worker',
+          detectBitmap: (bitmap: ImageBitmap, timestampMs: number) =>
+            new Promise((resFrame, rejFrame) => {
+              if (disposed) {
+                try {
+                  bitmap.close();
+                } catch {
+                  // Ignore
+                }
+                rejFrame(new Error('Pose worker disposed.'));
+                return;
+              }
+              const seq = ++frameSeq;
+              const timer = setTimeout(() => {
+                const entry = pending.get(seq);
+                if (entry) {
+                  pending.delete(seq);
+                  entry.reject(new Error('Pose worker frame timed out.'));
+                }
+              }, WORKER_FRAME_TIMEOUT_MS);
+
+              pending.set(seq, { resolve: resFrame, reject: rejFrame, timer });
+
+              try {
+                const req: PoseWorkerRequest = {
+                  type: 'frame',
+                  seq,
+                  bitmap,
+                  timestampMs,
+                };
+                worker.postMessage(req, [bitmap]);
+              } catch (err) {
+                clearTimeout(timer);
+                pending.delete(seq);
+                try {
+                  bitmap.close();
+                } catch {
+                  // Ignore
+                }
+                rejFrame(err instanceof Error ? err : new Error(String(err)));
+              }
+            }),
+          close: () => {
+            disposed = true;
+            rejectAllPending('Pose worker closed.');
+            try {
+              worker.postMessage({ type: 'dispose' } satisfies PoseWorkerRequest);
+            } catch {
+              // Ignore
+            }
+            try {
+              worker.terminate();
+            } catch {
+              // Ignore
+            }
+          },
+        };
+        resolve(runner);
+        return;
+      }
+
+      if (data.type === 'initError') {
+        if (settled) return;
+        settled = true;
+        clearTimeout(initTimer);
+        disposed = true;
+        try {
+          worker.terminate();
+        } catch {
+          // Ignore
+        }
+        reject(new Error(data.error));
+        return;
+      }
+
+      if (data.type === 'result') {
+        const entry = pending.get(data.seq);
+        if (!entry) return;
+        pending.delete(data.seq);
+        clearTimeout(entry.timer);
+        entry.resolve({
+          result: buildResultWrapper(data.landmarks),
+          inferenceMs: data.inferenceMs,
+        });
+        return;
+      }
+
+      if (data.type === 'frameError') {
+        const entry = pending.get(data.seq);
+        if (!entry) return;
+        pending.delete(data.seq);
+        clearTimeout(entry.timer);
+        entry.reject(new Error(data.error));
+      }
+    };
+
+    const initMsg: PoseWorkerRequest = {
+      type: 'init',
+      wasmRoots: [toAbsoluteUrl(LOCAL_WASM_ROOT), PINNED_CDN_WASM_ROOT],
+      attempts: getModelAttempts(cpuOnly),
+    };
+    worker.postMessage(initMsg);
+  });
+}
+
+async function createMainThreadRunner(cpuOnly: boolean): Promise<PoseRunner> {
+  const wasmRoots = [LOCAL_WASM_ROOT, PINNED_CDN_WASM_ROOT];
+  const attempts = getModelAttempts(cpuOnly);
+
+  let lastErr: unknown = null;
+  for (let i = 0; i < wasmRoots.length; i += 1) {
+    const wasmRoot = wasmRoots[i];
+    const usingLocalWasm = i === 0;
+    let vision;
+    try {
+      vision = await FilesetResolver.forVisionTasks(wasmRoot);
+    } catch (err) {
+      lastErr = err;
+      continue;
+    }
+
     for (const cfg of attempts) {
       try {
-        sharedLandmarker = await PoseLandmarker.createFromOptions(vision, {
+        const landmarker = await PoseLandmarker.createFromOptions(vision, {
           baseOptions: { modelAssetPath: cfg.url, delegate: cfg.delegate },
           runningMode: 'VIDEO',
           numPoses: 1,
@@ -109,16 +381,58 @@ export async function initPoseLandmarker(): Promise<PoseLandmarker> {
         activeDelegate = cfg.delegate;
         landmarkerInitStatus = 'ready';
         lastInitError = null;
-        return sharedLandmarker;
+        return {
+          kind: 'main',
+          detectVideo: (video: HTMLVideoElement, timestampMs: number) => {
+            const t0 = performance.now();
+            const result = landmarker.detectForVideo(video, timestampMs);
+            const inferenceMs = Math.max(0.1, performance.now() - t0);
+            return { result, inferenceMs };
+          },
+          close: () => {
+            try {
+              landmarker.close();
+            } catch {
+              // Ignore cleanup errors
+            }
+          },
+        };
       } catch (err) {
         lastErr = err;
         console.warn(`[poseRuntime] Init attempt failed (${cfg.tag}):`, err);
       }
     }
-    const finalErr = lastErr instanceof Error ? lastErr : new Error('Unable to initialize pose landmarker.');
-    lastInitError = finalErr.message;
-    landmarkerInitStatus = 'error';
-    throw finalErr;
+  }
+
+  const finalErr =
+    lastErr instanceof Error ? lastErr : new Error('Unable to initialize pose landmarker.');
+  lastInitError = finalErr.message;
+  landmarkerInitStatus = 'error';
+  throw finalErr;
+}
+
+export async function initPoseLandmarker(): Promise<PoseRunner> {
+  if (sharedRunner) return sharedRunner;
+  if (initPromise) return initPromise;
+
+  landmarkerInitStatus = 'loading';
+  lastInitError = null;
+
+  initPromise = (async () => {
+    if (canUsePoseWorker()) {
+      try {
+        sharedRunner = await createWorkerRunner(false);
+        return sharedRunner;
+      } catch (workerErr) {
+        console.warn(
+          '[poseRuntime] Dedicated worker unavailable, falling back to main-thread tracker:',
+          workerErr
+        );
+      }
+    }
+
+    sharedRunner = await createMainThreadRunner(false);
+    return sharedRunner;
   })().catch((err) => {
     initPromise = null;
     if (landmarkerInitStatus !== 'error') {
@@ -133,61 +447,30 @@ export async function initPoseLandmarker(): Promise<PoseLandmarker> {
 
 /**
  * Forces a clean switch to the CPU delegate if an Android WebView GPU delegate
- * initializes successfully but repeatedly fails during live detectForVideo() calls.
+ * initializes successfully but repeatedly fails during live inference calls.
  */
-export async function reinitPoseLandmarkerCpu(): Promise<PoseLandmarker> {
-  if (sharedLandmarker && activeDelegate === 'CPU') return sharedLandmarker;
-  if (sharedLandmarker) {
-    try {
-      sharedLandmarker.close();
-    } catch {
-      // Ignore cleanup errors on broken GPU context
-    }
-    sharedLandmarker = null;
+export async function reinitPoseLandmarkerCpu(): Promise<PoseRunner> {
+  if (sharedRunner && activeDelegate === 'CPU') return sharedRunner;
+  const preferWorker = sharedRunner ? sharedRunner.kind === 'worker' : canUsePoseWorker();
+  if (sharedRunner) {
+    sharedRunner.close();
+    sharedRunner = null;
   }
   initPromise = null;
   landmarkerInitStatus = 'loading';
   lastInitError = null;
 
-  let vision;
-  let usingLocalWasm = false;
-  try {
-    vision = await FilesetResolver.forVisionTasks(LOCAL_WASM_ROOT);
-    usingLocalWasm = true;
-  } catch {
-    vision = await FilesetResolver.forVisionTasks(PINNED_CDN_WASM_ROOT);
-  }
-
-  const cpuAttempts = [
-    { url: LOCAL_LITE_MODEL, tag: 'local-lite-cpu' },
-    { url: LOCAL_FULL_MODEL, tag: 'local-full-cpu' },
-    { url: PINNED_CDN_LITE_MODEL, tag: 'pinned-lite-cpu' },
-  ];
-
-  let lastErr: unknown = null;
-  for (const cfg of cpuAttempts) {
+  if (preferWorker && canUsePoseWorker()) {
     try {
-      sharedLandmarker = await PoseLandmarker.createFromOptions(vision, {
-        baseOptions: { modelAssetPath: cfg.url, delegate: 'CPU' },
-        runningMode: 'VIDEO',
-        numPoses: 1,
-        minPoseDetectionConfidence: 0.35,
-        minPosePresenceConfidence: 0.35,
-        minTrackingConfidence: 0.3,
-      });
-      activeRuntimeLabel = `${usingLocalWasm ? 'local-wasm' : 'pinned-wasm'}·${cfg.tag}`;
-      activeDelegate = 'CPU';
-      landmarkerInitStatus = 'ready';
-      lastInitError = null;
-      return sharedLandmarker;
-    } catch (err) {
-      lastErr = err;
+      sharedRunner = await createWorkerRunner(true);
+      return sharedRunner;
+    } catch (workerErr) {
+      console.warn('[poseRuntime] Worker CPU fallback failed, trying main-thread CPU:', workerErr);
     }
   }
-  const finalErr = lastErr instanceof Error ? lastErr : new Error('CPU pose fallback failed.');
-  lastInitError = finalErr.message;
-  landmarkerInitStatus = 'error';
-  throw finalErr;
+
+  sharedRunner = await createMainThreadRunner(true);
+  return sharedRunner;
 }
 
 export interface VideoPoseLoopStats {
@@ -214,19 +497,40 @@ type VfcVideo = HTMLVideoElement & {
   cancelVideoFrameCallback?: (id: number) => void;
 };
 
+async function createScaledFrameBitmap(video: HTMLVideoElement): Promise<ImageBitmap> {
+  const vw = video.videoWidth;
+  const vh = video.videoHeight;
+  if (vw > WORKER_MAX_BITMAP_WIDTH && vh > 0) {
+    const targetW = WORKER_MAX_BITMAP_WIDTH;
+    const targetH = Math.max(1, Math.round((vh * targetW) / vw));
+    try {
+      return await createImageBitmap(video, {
+        resizeWidth: targetW,
+        resizeHeight: targetH,
+        resizeQuality: 'low',
+      });
+    } catch {
+      // Fallback for WebViews that ignore resize options in createImageBitmap
+      return await createImageBitmap(video);
+    }
+  }
+  return await createImageBitmap(video);
+}
+
 /**
  * Controlled single-frame camera inference loop decoupled from React renders.
  * Guarantees:
+ * - Off-main-thread Web Worker inference via transferable ImageBitmap when available
  * - Strictly monotonic timestamps across video elements & Android WebView resets
- * - Never kills the loop on a single failed detectForVideo() frame
+ * - Never kills the loop on a single failed frame
  * - Cancels prior sessions automatically when a new loop starts
  * - Deduplicates repeated video frames safely without stalling when Android reports currentTime === 0
  */
 export function startPoseVideoLoop(
   video: HTMLVideoElement,
-  landmarker: PoseLandmarker,
+  runner: PoseRunner,
   onFrameResult: (result: PoseLandmarkerResult, stats: VideoPoseLoopStats) => void,
-  minIntervalMs = 30,
+  minIntervalMs = 28,
   onError?: (errMessage: string) => void
 ): PoseLoopHandle {
   const mySessionId = ++globalLoopSeq;
@@ -245,6 +549,22 @@ export function startPoseVideoLoop(
   let inFlight = false;
 
   const isStillCurrent = () => active && activeLoopSeq === mySessionId;
+
+  const handleFrameError = (ts: number, err: unknown) => {
+    const msg = err instanceof Error ? err.message : String(err);
+    lastInferenceError = msg;
+    consecutiveErrors += 1;
+    if (consecutiveErrors <= 3 || consecutiveErrors % 30 === 0) {
+      console.warn(
+        `[poseRuntime] inference error (${runner.kind}, session #${mySessionId}, count=${consecutiveErrors}):`,
+        msg
+      );
+    }
+    if (/timestamp|monotonic/i.test(msg)) {
+      globalLastTimestampMs = Math.max(globalLastTimestampMs, ts) + 34;
+    }
+    onError?.(msg);
+  };
 
   const processFrame = (meta?: VfcMeta) => {
     if (!isStillCurrent() || inFlight) return;
@@ -284,37 +604,65 @@ export function startPoseVideoLoop(
     lastProcessedWallMs = wallNow;
 
     inFlight = true;
-    const t0 = performance.now();
-    try {
-      const result = landmarker.detectForVideo(video, ts);
-      const inferenceMs = Math.max(0.1, performance.now() - t0);
-      consecutiveErrors = 0;
-      lastInferenceError = null;
 
-      onFrameResult(result, {
-        timestampMs: ts,
-        inferenceMs,
-        frameAgeMs,
-        droppedFrames,
-        lastError: null,
-        loopSessionId: mySessionId,
-      });
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
-      lastInferenceError = msg;
-      consecutiveErrors += 1;
-      // Log clearly instead of silently swallowing errors (throttled after first few frames)
-      if (consecutiveErrors <= 3 || consecutiveErrors % 30 === 0) {
-        console.warn(`[poseRuntime] detectForVideo error (session #${mySessionId}, count=${consecutiveErrors}):`, msg);
-      }
-      // If timestamp mismatch somehow occurred externally, push global clock forward safely
-      if (/timestamp|monotonic/i.test(msg)) {
-        globalLastTimestampMs = Math.max(globalLastTimestampMs, ts) + 34;
-      }
-      onError?.(msg);
-    } finally {
-      inFlight = false;
+    if (runner.kind === 'worker' && runner.detectBitmap) {
+      const detectBitmap = runner.detectBitmap;
+      void (async () => {
+        try {
+          const bitmap = await createScaledFrameBitmap(video);
+          if (!isStillCurrent()) {
+            try {
+              bitmap.close();
+            } catch {
+              // Ignore
+            }
+            return;
+          }
+          const { result, inferenceMs } = await detectBitmap(bitmap, ts);
+          if (!isStillCurrent()) return;
+          consecutiveErrors = 0;
+          lastInferenceError = null;
+          onFrameResult(result, {
+            timestampMs: ts,
+            inferenceMs,
+            frameAgeMs,
+            droppedFrames,
+            lastError: null,
+            loopSessionId: mySessionId,
+          });
+        } catch (err) {
+          if (isStillCurrent()) {
+            handleFrameError(ts, err);
+          }
+        } finally {
+          inFlight = false;
+        }
+      })();
+      return;
     }
+
+    if (runner.detectVideo) {
+      try {
+        const { result, inferenceMs } = runner.detectVideo(video, ts);
+        consecutiveErrors = 0;
+        lastInferenceError = null;
+        onFrameResult(result, {
+          timestampMs: ts,
+          inferenceMs,
+          frameAgeMs,
+          droppedFrames,
+          lastError: null,
+          loopSessionId: mySessionId,
+        });
+      } catch (err) {
+        handleFrameError(ts, err);
+      } finally {
+        inFlight = false;
+      }
+      return;
+    }
+
+    inFlight = false;
   };
 
   const clearScheduled = () => {

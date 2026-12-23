@@ -23,6 +23,7 @@ import {
   getActivePoseRuntimeLabel,
   getPoseRuntimeStatus,
   initPoseLandmarker,
+  isPoseWorkerActive,
   nextMonotonicPoseTimestamp,
   reinitPoseLandmarkerCpu,
   startPoseVideoLoop,
@@ -69,6 +70,7 @@ export {
   getPoseRuntimeStatus,
   initPoseLandmarker,
   inspectLiveLandmarks,
+  isPoseWorkerActive,
   nextMonotonicPoseTimestamp,
   reinitPoseLandmarkerCpu,
   shouldTriggerRecalibration,
@@ -183,36 +185,92 @@ export class SwingMotionDetector {
  *     wrist ht  -> length (yorker / full / good / short)
  */
 export class BowlingMotionDetector {
-  private wristFilter = new Point2DFilter(2.0, 3.0);
+  private leftWristFilter = new Point2DFilter(2.0, 3.2);
+  private rightWristFilter = new Point2DFilter(2.0, 3.2);
   private shoulderYFilter = new OneEuroFilter(1.4, 0.5);
-  private wristHistory: WristSample[] = [];
+  private leftHistory: WristSample[] = [];
+  private rightHistory: WristSample[] = [];
+  private activeTrail: WristSample[] = [];
   private prevShoulderY: number | null = null;
   private energy = 0; // 0..1 run-up energy
   private lastReleaseAt = 0;
-  private activeArm: 'left' | 'right' = 'right';
   private sideHoldSide: BowlingSide | null = null;
   private sideHoldMs = 0;
   private lastTs = 0;
 
   public reset() {
-    this.wristFilter.reset();
+    this.leftWristFilter.reset();
+    this.rightWristFilter.reset();
     this.shoulderYFilter.reset();
-    this.wristHistory = [];
+    this.leftHistory = [];
+    this.rightHistory = [];
+    this.activeTrail = [];
     this.prevShoulderY = null;
     this.energy = 0;
     this.lastReleaseAt = 0;
-    this.activeArm = 'right';
     this.sideHoldSide = null;
     this.sideHoldMs = 0;
     this.lastTs = 0;
   }
 
   public getTrail(): WristSample[] {
-    return this.wristHistory;
+    return this.activeTrail;
   }
 
   public getEnergy(): number {
     return this.energy;
+  }
+
+  private evaluateArmRelease(
+    hist: WristSample[],
+    shoulderY: number,
+    shoulderX: number,
+    torso: number,
+    nowMs: number,
+    currentSide: BowlingSide
+  ): DetectedBowlRelease | null {
+    if (hist.length < 2) return null;
+    const normTorso = Math.max(0.14, torso);
+
+    let peakIdx = 0;
+    for (let i = 1; i < hist.length; i++) {
+      if (hist[i].y < hist[peakIdx].y) {
+        peakIdx = i;
+      }
+    }
+    const peak = hist[peakIdx];
+    const end = hist[hist.length - 1];
+    if (peakIdx >= hist.length - 1) return null;
+
+    const dtDown = Math.max(0.032, (end.t - peak.t) / 1000);
+    const dropNorm = (end.y - peak.y) / normTorso;
+    const downVel = dropNorm / dtDown;
+    // Allow comfortable indoor ceiling-height bowling actions (peak above chest/shoulder line)
+    const wasHigh = peak.y < shoulderY + normTorso * 0.08;
+
+    if (wasHigh && dropNorm >= 0.24 && downVel > 1.05) {
+      const tilt = (end.x - shoulderX) / normTorso;
+      const targetX = Math.max(-0.74, Math.min(0.74, tilt * 0.92));
+
+      const relH = (shoulderY - peak.y) / normTorso;
+      const targetZ = Math.max(0.38, Math.min(0.95, 0.56 + relH * 0.42));
+
+      const quality = Math.max(
+        0.4,
+        Math.min(1, 0.54 + this.energy * 0.30 + Math.min(0.16, downVel * 0.04))
+      );
+      const speedKph = Math.round(122 + this.energy * 24 + Math.min(10, downVel * 2.5));
+
+      this.lastReleaseAt = nowMs;
+      return {
+        targetX,
+        targetZ,
+        releaseQuality: quality,
+        speedKph,
+        side: currentSide,
+      };
+    }
+    return null;
   }
 
   public update(
@@ -228,7 +286,7 @@ export class BowlingMotionDetector {
     release: DetectedBowlRelease | null;
   } {
     if (!this.lastTs) this.lastTs = nowMs;
-    const dtMs = Math.min(80, Math.max(10, nowMs - this.lastTs));
+    const dtMs = Math.min(100, Math.max(10, nowMs - this.lastTs));
     this.lastTs = nowMs;
 
     if (!landmarks || landmarks.length < 25) {
@@ -247,8 +305,10 @@ export class BowlingMotionDetector {
     const rw = landmarks[LM.R_WRIST];
     const lVis = lw.visibility ?? 0;
     const rVis = rw.visibility ?? 0;
-    const sVis = Math.max(ls.visibility ?? 0, rs.visibility ?? 0);
-    if (sVis < 0.2 || Math.max(lVis, rVis) < 0.2) {
+    const lsVis = ls.visibility ?? 0;
+    const rsVis = rs.visibility ?? 0;
+    const sVis = Math.max(lsVis, rsVis);
+    if (sVis < 0.16 || Math.max(lVis, rVis) < 0.16) {
       this.energy = Math.max(0, this.energy - dtMs * 0.0004);
       return {
         paceEnergy: this.energy,
@@ -258,47 +318,50 @@ export class BowlingMotionDetector {
       };
     }
 
-    const shoulderY = this.shoulderYFilter.filter((ls.y + rs.y) * 0.5, nowMs);
-    const shoulderX = toDisplayX((ls.x + rs.x) * 0.5, true);
+    const shW = Math.max(0.001, lsVis + rsVis);
+    const rawShoulderY = (ls.y * lsVis + rs.y * rsVis) / shW;
+    const shoulderY = this.shoulderYFilter.filter(rawShoulderY, nowMs);
+    const shoulderX =
+      (toDisplayX(ls.x, true) * lsVis + toDisplayX(rs.x, true) * rsVis) / shW;
+    const lhVis = landmarks[LM.L_HIP]?.visibility ?? 0;
+    const rhVis = landmarks[LM.R_HIP]?.visibility ?? 0;
+    const hipY = lhVis >= rhVis ? landmarks[LM.L_HIP].y : landmarks[LM.R_HIP].y;
     const torso =
-      baseline?.torsoHeight ?? Math.max(0.16, Math.abs(landmarks[LM.L_HIP].y - shoulderY));
+      baseline?.torsoHeight ??
+      (Math.max(lhVis, rhVis) >= 0.18 ? Math.max(0.14, Math.abs(hipY - shoulderY)) : 0.26);
 
-    const lScreenX = toDisplayX(lw.x, true);
-    const rScreenX = toDisplayX(rw.x, true);
-    // Hysteresis prevents mid-swing arm swaps that create false velocity spikes
-    if (lVis >= 0.22 && rVis < 0.18) {
-      if (this.activeArm !== 'left') {
-        this.activeArm = 'left';
-        this.wristFilter.reset();
-        this.wristHistory = [];
-      }
-    } else if (rVis >= 0.22 && lVis < 0.18) {
-      if (this.activeArm !== 'right') {
-        this.activeArm = 'right';
-        this.wristFilter.reset();
-        this.wristHistory = [];
-      }
-    } else {
-      const switchThreshold = torso * 0.14;
-      if (this.activeArm === 'right' && lw.y + switchThreshold < rw.y && lVis >= 0.22) {
-        this.activeArm = 'left';
-        this.wristFilter.reset();
-        this.wristHistory = [];
-      } else if (this.activeArm === 'left' && rw.y + switchThreshold < lw.y && rVis >= 0.22) {
-        this.activeArm = 'right';
-        this.wristFilter.reset();
-        this.wristHistory = [];
+    const historyWindowMs = 520;
+    let lMove = 0;
+    let rMove = 0;
+
+    if (lVis >= 0.16) {
+      const lp = this.leftWristFilter.filter(toDisplayX(lw.x, true), lw.y, nowMs);
+      this.leftHistory.push({ x: lp.x, y: lp.y, t: nowMs });
+      if (this.leftHistory.length >= 2) {
+        const a = this.leftHistory[this.leftHistory.length - 2];
+        lMove = Math.hypot(lp.x - a.x, lp.y - a.y);
       }
     }
-
-    const useRight = this.activeArm === 'right';
-    const rawW = useRight ? { x: rScreenX, y: rw.y } : { x: lScreenX, y: lw.y };
-    const activeW = this.wristFilter.filter(rawW.x, rawW.y, nowMs);
-
-    this.wristHistory.push({ x: activeW.x, y: activeW.y, t: nowMs });
-    while (this.wristHistory.length > 0 && nowMs - this.wristHistory[0].t > 280) {
-      this.wristHistory.shift();
+    while (this.leftHistory.length > 0 && nowMs - this.leftHistory[0].t > historyWindowMs) {
+      this.leftHistory.shift();
     }
+
+    if (rVis >= 0.16) {
+      const rp = this.rightWristFilter.filter(toDisplayX(rw.x, true), rw.y, nowMs);
+      this.rightHistory.push({ x: rp.x, y: rp.y, t: nowMs });
+      if (this.rightHistory.length >= 2) {
+        const a = this.rightHistory[this.rightHistory.length - 2];
+        rMove = Math.hypot(rp.x - a.x, rp.y - a.y);
+      }
+    }
+    while (this.rightHistory.length > 0 && nowMs - this.rightHistory[0].t > historyWindowMs) {
+      this.rightHistory.shift();
+    }
+
+    // Display trail of whichever arm is currently higher/moving faster without ever wiping the other arm
+    this.activeTrail = rMove >= lMove && this.rightHistory.length > 0
+      ? this.rightHistory
+      : this.leftHistory;
 
     let bob = 0;
     if (this.prevShoulderY !== null) {
@@ -306,32 +369,23 @@ export class BowlingMotionDetector {
     }
     this.prevShoulderY = shoulderY;
 
-    const wristMove =
-      this.wristHistory.length >= 2
-        ? Math.hypot(
-            this.wristHistory[this.wristHistory.length - 1].x -
-              this.wristHistory[this.wristHistory.length - 2].x,
-            this.wristHistory[this.wristHistory.length - 1].y -
-              this.wristHistory[this.wristHistory.length - 2].y
-          )
-        : 0;
-
+    const wristMove = Math.max(lMove, rMove);
     const gain = (bob * 4.8 + wristMove * 1.55) / Math.max(0.15, torso);
-    if (gain > 0.11) {
-      this.energy = Math.min(1, this.energy + gain * 0.085);
+    if (gain > 0.1) {
+      this.energy = Math.min(1, this.energy + gain * 0.09);
     } else {
       this.energy = Math.max(0, this.energy - dtMs * 0.00025);
     }
 
     let suggestedSide: BowlingSide | null = null;
-    const lRaised = lVis >= 0.22 && lw.y < shoulderY - torso * 0.25 && rw.y > shoulderY;
-    const rRaised = rVis >= 0.22 && rw.y < shoulderY - torso * 0.25 && lw.y > shoulderY;
+    const lRaised = lVis >= 0.22 && lw.y < shoulderY - torso * 0.32 && rw.y > shoulderY + torso * 0.08;
+    const rRaised = rVis >= 0.22 && rw.y < shoulderY - torso * 0.32 && lw.y > shoulderY + torso * 0.08;
     if (lRaised || rRaised) {
       const targetSide: BowlingSide = lRaised ? 'around' : 'over';
       if (targetSide !== currentSide) {
         if (this.sideHoldSide === targetSide) {
           this.sideHoldMs += dtMs;
-          if (this.sideHoldMs > 380) {
+          if (this.sideHoldMs > 460) {
             suggestedSide = targetSide;
             this.sideHoldMs = 0;
           }
@@ -346,41 +400,15 @@ export class BowlingMotionDetector {
     }
 
     let release: DetectedBowlRelease | null = null;
-    if (armed && nowMs - this.lastReleaseAt > 950 && this.wristHistory.length >= 3) {
-      let peakIdx = 0;
-      for (let i = 1; i < this.wristHistory.length; i++) {
-        if (this.wristHistory[i].y < this.wristHistory[peakIdx].y) {
-          peakIdx = i;
-        }
-      }
-      const peak = this.wristHistory[peakIdx];
-      const end = this.wristHistory[this.wristHistory.length - 1];
-      const dtDown = Math.max(0.035, (end.t - peak.t) / 1000);
-      const downVel = peakIdx < this.wristHistory.length - 1 ? (end.y - peak.y) / dtDown / torso : 0;
-      const wasHigh = peak.y < shoulderY - torso * 0.08;
+    if (armed && nowMs - this.lastReleaseAt > 900) {
+      release =
+        this.evaluateArmRelease(this.rightHistory, shoulderY, shoulderX, torso, nowMs, currentSide) ??
+        this.evaluateArmRelease(this.leftHistory, shoulderY, shoulderX, torso, nowMs, currentSide);
 
-      if (wasHigh && downVel > 1.35) {
-        this.lastReleaseAt = nowMs;
-        const tilt = (end.x - shoulderX) / Math.max(0.14, torso);
-        const targetX = Math.max(-0.74, Math.min(0.74, tilt * 0.92));
-
-        const relH = (shoulderY - peak.y) / Math.max(0.14, torso);
-        const targetZ = Math.max(0.38, Math.min(0.95, 0.56 + relH * 0.42));
-
-        const quality = Math.max(
-          0.35,
-          Math.min(1, 0.5 + this.energy * 0.32 + Math.min(0.18, downVel * 0.04))
-        );
-        const speedKph = Math.round(122 + this.energy * 24 + Math.min(10, downVel * 2.5));
-
-        release = {
-          targetX,
-          targetZ,
-          releaseQuality: quality,
-          speedKph,
-          side: currentSide,
-        };
+      if (release) {
         this.energy = Math.max(0.22, this.energy * 0.45);
+        this.leftHistory = [];
+        this.rightHistory = [];
       }
     }
 

@@ -15,10 +15,14 @@ import type {
   Handedness,
   InningsRole,
   ShotOutcome,
-  ShotZone,
   StadiumDef,
   UmpireSignal,
 } from './types';
+import {
+  buildStadiumStyleExtras,
+  createHaloSpriteTexture,
+  type StadiumStyleBundle,
+} from './stadiumStyles';
 
 export interface Cricket3DController {
   dispose: () => void;
@@ -104,22 +108,22 @@ function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
   switch (tone) {
     case 'warm':
       return {
-        skyTop: '#163B70',
-        skyMid: '#3E72A8',
-        skyHorizon: '#F0BE82',
-        fog: '#C69F78',
-        fogDensity: 0.0046,
-        sunColor: '#FFE1B2',
-        sunIntensity: 2.8,
+        skyTop: '#14386E',
+        skyMid: '#3B72AB',
+        skyHorizon: '#F2C185',
+        fog: '#C6A07B',
+        fogDensity: 0.0044,
+        sunColor: '#FFE4B8',
+        sunIntensity: 2.95,
         sunPos: [28, 34, -24],
-        hemiSky: '#8AB4E8',
-        hemiGround: '#5A4A35',
-        hemiIntensity: 1.05,
-        floodlightIntensity: 0.5,
+        hemiSky: '#8CB8EC',
+        hemiGround: '#4F5A38',
+        hemiIntensity: 1.12,
+        floodlightIntensity: 0.85,
         floodlightColor: '#FFF5DD',
-        exposure: 1.02,
-        ambientBoost: 0.15,
-        envIntensity: 0.85,
+        exposure: 1.06,
+        ambientBoost: 0.16,
+        envIntensity: 0.88,
       };
     case 'sunset':
       return {
@@ -127,56 +131,56 @@ function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
         skyMid: '#8A3E5D',
         skyHorizon: '#F59E56',
         fog: '#A86258',
-        fogDensity: 0.0052,
+        fogDensity: 0.005,
         sunColor: '#FFC07A',
-        sunIntensity: 2.4,
+        sunIntensity: 2.55,
         sunPos: [-32, 18, -36],
         hemiSky: '#9B7596',
         hemiGround: '#3E2D2B',
-        hemiIntensity: 0.9,
-        floodlightIntensity: 1.3,
+        hemiIntensity: 0.96,
+        floodlightIntensity: 1.45,
         floodlightColor: '#FFF2DC',
-        exposure: 1.05,
-        ambientBoost: 0.18,
-        envIntensity: 0.8,
+        exposure: 1.08,
+        ambientBoost: 0.19,
+        envIntensity: 0.82,
       };
     case 'dusk':
       return {
-        skyTop: '#081226',
-        skyMid: '#152B4D',
-        skyHorizon: '#2D4D6E',
-        fog: '#1A304C',
-        fogDensity: 0.0056,
+        skyTop: '#071429',
+        skyMid: '#163154',
+        skyHorizon: '#31587A',
+        fog: '#1B344F',
+        fogDensity: 0.005,
         sunColor: '#DCEBFF',
-        sunIntensity: 1.6,
+        sunIntensity: 1.85,
         sunPos: [26, 36, -22],
-        hemiSky: '#5C82B0',
-        hemiGround: '#1F3025',
-        hemiIntensity: 0.95,
-        floodlightIntensity: 2.4,
+        hemiSky: '#6893C4',
+        hemiGround: '#243C29',
+        hemiIntensity: 1.08,
+        floodlightIntensity: 2.55,
         floodlightColor: '#FFF6E8',
-        exposure: 1.12,
-        ambientBoost: 0.25,
-        envIntensity: 0.95,
+        exposure: 1.14,
+        ambientBoost: 0.26,
+        envIntensity: 0.96,
       };
     case 'cool':
       return {
-        skyTop: '#244A75',
-        skyMid: '#6C97BD',
-        skyHorizon: '#D4E4F0',
-        fog: '#A6C0D6',
-        fogDensity: 0.0048,
-        sunColor: '#F4F8FF',
-        sunIntensity: 2.5,
+        skyTop: '#040914',
+        skyMid: '#0D1E38',
+        skyHorizon: '#1D3557',
+        fog: '#0E1C30',
+        fogDensity: 0.0044,
+        sunColor: '#DCEBFF',
+        sunIntensity: 1.4,
         sunPos: [-26, 38, -28],
-        hemiSky: '#B2D0EA',
-        hemiGround: '#3E5742',
-        hemiIntensity: 1.15,
-        floodlightIntensity: 0.35,
-        floodlightColor: '#FFFFFF',
-        exposure: 1.0,
-        ambientBoost: 0.12,
-        envIntensity: 0.9,
+        hemiSky: '#5C8ED0',
+        hemiGround: '#1B3322',
+        hemiIntensity: 1.05,
+        floodlightIntensity: 2.8,
+        floodlightColor: '#E0F2FE',
+        exposure: 1.16,
+        ambientBoost: 0.28,
+        envIntensity: 0.92,
       };
     case 'day':
     default:
@@ -217,7 +221,10 @@ function detectSoftwareGL(gl: WebGLRenderingContext | WebGL2RenderingContext): b
   }
 }
 
-function createSkyTexture(palette: TonePalette): THREE.CanvasTexture {
+function createSkyTexture(
+  palette: TonePalette,
+  tone: StadiumDef['ambientTone']
+): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 512;
   c.height = 256;
@@ -230,15 +237,48 @@ function createSkyTexture(palette: TonePalette): THREE.CanvasTexture {
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, 512, 256);
 
+  const isNight = tone === 'cool' || tone === 'dusk';
+  const isWarm = tone === 'sunset' || tone === 'warm';
+
+  // Subtle stars for dusk / night venues
+  if (isNight) {
+    let seed = tone === 'cool' ? 3141 : 2718;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return (seed - 1) / 2147483646;
+    };
+    for (let i = 0; i < 85; i++) {
+      const sx = rand() * 512;
+      const sy = rand() * 110;
+      const sr = 0.6 + rand() * 1.1;
+      ctx.fillStyle = `rgba(235, 244, 255, ${(tone === 'cool' ? 0.32 : 0.18) + rand() * 0.45})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, sr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Soft sun or moon disk & atmospheric horizon glow behind bowler's vista
+  const orbX = isWarm ? 340 : 196;
+  const orbY = tone === 'sunset' ? 148 : isNight ? 74 : 112;
+  const orbOuter = isNight ? 36 : 82;
+  const orbColor = isNight ? '220,238,255' : tone === 'sunset' ? '255,180,108' : '255,244,214';
+  const orbGrad = ctx.createRadialGradient(orbX, orbY, 2, orbX, orbY, orbOuter);
+  orbGrad.addColorStop(0, `rgba(255,255,255,${isNight ? 0.85 : 0.72})`);
+  orbGrad.addColorStop(0.2, `rgba(${orbColor},${isNight ? 0.32 : 0.44})`);
+  orbGrad.addColorStop(1, `rgba(${orbColor},0)`);
+  ctx.fillStyle = orbGrad;
+  ctx.fillRect(0, 0, 512, 256);
+
   // Subtle distant soft cloud bands
   ctx.save();
-  ctx.globalAlpha = 0.16;
-  ctx.fillStyle = '#FFFFFF';
+  ctx.globalAlpha = isNight ? 0.08 : tone === 'sunset' ? 0.2 : 0.15;
+  ctx.fillStyle = tone === 'sunset' ? '#FFD6B0' : '#FFFFFF';
   for (let i = 0; i < 18; i++) {
     const x = ((i * 73) % 512) - 40;
     const y = 78 + ((i * 19) % 54);
     const rw = 42 + ((i * 23) % 72);
-    const rh = 6 + ((i * 7) % 10);
+    const rh = 5 + ((i * 7) % 10);
     ctx.beginPath();
     ctx.ellipse(x, y, rw, rh, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -600,7 +640,7 @@ function createWillowTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#FFFFFF';
   ctx.font = 'bold 34px sans-serif';
   ctx.textAlign = 'center';
-  ctx.fillText('SHADOW', 128, 178);
+  ctx.fillText('NEXTGEN', 128, 178);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -608,21 +648,24 @@ function createWillowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createBoardTexture(): THREE.CanvasTexture {
+function createBoardTexture(
+  accentA = '#38BDF8',
+  accentB = '#FFC20F'
+): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 1024;
   c.height = 96;
   const ctx = c.getContext('2d')!;
-  const labels = ['SHADOW CRICKET', 'PLAY BOLD', 'PRO LEAGUE', 'CRICKET 3D', 'APEX TURF', 'CHAMPIONS'];
+  const labels = ['NEXTGEN CRICKET', 'PLAY BOLD', 'PRO LEAGUE', 'CRICKET 3D', 'APEX TURF', 'CHAMPIONS'];
   const segW = 1024 / labels.length;
   labels.forEach((lbl, i) => {
     ctx.fillStyle = i % 2 === 0 ? '#0B1628' : '#132642';
     ctx.fillRect(i * segW, 0, segW, 96);
-    ctx.fillStyle = i % 2 === 0 ? '#78FF06' : '#38BDF8';
+    ctx.fillStyle = i % 2 === 0 ? accentA : accentB;
     ctx.fillRect(i * segW, 0, segW, 6);
     ctx.fillRect(i * segW, 90, segW, 6);
     ctx.fillStyle = '#F8FAFC';
-    ctx.font = 'bold 20px sans-serif';
+    ctx.font = 'bold 19px sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(lbl, i * segW + segW / 2, 48);
@@ -997,67 +1040,6 @@ function createFielderActor(id: string, name: string): FielderActor {
   };
 }
 
-function createFirstPersonBatRig(willowTex: THREE.CanvasTexture): {
-  pivot: THREE.Group;
-  gloveMat: THREE.MeshStandardMaterial;
-} {
-  const pivot = new THREE.Group();
-
-  const gripMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.85 });
-  const bandMat = new THREE.MeshStandardMaterial({ color: '#78FF06', roughness: 0.4 });
-  const bladeMat = new THREE.MeshStandardMaterial({
-    map: willowTex,
-    roughness: 0.36,
-    metalness: 0.04,
-  });
-  const backMat = new THREE.MeshStandardMaterial({ color: '#DFC18B', roughness: 0.46 });
-  const gloveMat = new THREE.MeshStandardMaterial({ color: '#F8FAFC', roughness: 0.45 });
-  const padMat = new THREE.MeshStandardMaterial({ color: '#38BDF8', roughness: 0.4 });
-
-  // Handle (origin = top hand pivot)
-  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.017, 0.019, 0.30, 10), gripMat);
-  handle.position.y = -0.09;
-  pivot.add(handle);
-
-  const gripRing = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.022, 10), bandMat);
-  gripRing.position.y = -0.02;
-  pivot.add(gripRing);
-
-  // Blade (multi-material: willow front face + warm wood edges)
-  const blade = new THREE.Mesh(
-    new THREE.BoxGeometry(0.108, 0.56, 0.042),
-    [backMat, backMat, backMat, backMat, bladeMat, backMat]
-  );
-  blade.position.set(0, -0.51, 0);
-  blade.castShadow = true;
-  pivot.add(blade);
-
-  // Subtle curved spine ridge along back of blade
-  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.52, 0.022), backMat);
-  spine.position.set(0, -0.50, -0.025);
-  pivot.add(spine);
-
-  // Rounded athletic batting gloves (no blocky cubes!)
-  const topGlove = new THREE.Mesh(new THREE.SphereGeometry(0.036, 12, 10), gloveMat);
-  topGlove.scale.set(1.05, 0.95, 1.15);
-  topGlove.position.set(0, -0.02, 0.01);
-  const topCuff = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.029, 0.042, 10), padMat);
-  topCuff.position.set(0, 0.028, 0.01);
-  pivot.add(topGlove, topCuff);
-
-  const botGlove = new THREE.Mesh(new THREE.SphereGeometry(0.034, 12, 10), gloveMat);
-  botGlove.scale.set(1.05, 0.95, 1.15);
-  botGlove.position.set(0, -0.145, 0.01);
-  pivot.add(botGlove);
-
-  // Subtle tapered shoulder bevel connecting handle to willow blade
-  const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.056, 0.06, 8), backMat);
-  shoulder.position.set(0, -0.23, 0);
-  pivot.add(shoulder);
-
-  return { pivot, gloveMat };
-}
-
 interface StrikerBatterRig {
   root: THREE.Group;
   jerseyMat: THREE.MeshStandardMaterial;
@@ -1223,7 +1205,12 @@ function drawBowlingOverlayTexture(
   tex.needsUpdate = true;
 }
 
-function createFloodlightTower(x: number, z: number, glowMat: THREE.MeshBasicMaterial): THREE.Group {
+function createFloodlightTower(
+  x: number,
+  z: number,
+  glowMat: THREE.MeshBasicMaterial,
+  haloTex: THREE.CanvasTexture
+): THREE.Group {
   const tower = new THREE.Group();
   tower.position.set(x, 0, z);
   tower.lookAt(0, 0, 0);
@@ -1250,6 +1237,21 @@ function createFloodlightTower(x: number, z: number, glowMat: THREE.MeshBasicMat
   panel.position.set(0, 35.2, 1.15);
   panel.rotation.x = 0.25;
   tower.add(panel);
+
+  // Soft additive halo bloom sprite (zero post-processing cost on Android)
+  const halo = new THREE.Sprite(
+    new THREE.SpriteMaterial({
+      map: haloTex,
+      transparent: true,
+      opacity: 0.46,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    })
+  );
+  halo.position.set(0, 35.2, 2.2);
+  halo.scale.set(22, 18, 1);
+  tower.add(halo);
 
   return tower;
 }
@@ -1514,10 +1516,15 @@ export function createCricket3DScene(
   scene.add(pitchMesh);
 
   // Stadium perimeter advertising boards
-  const boardTex = createBoardTexture();
+  let activeBoardTex: THREE.CanvasTexture | null = createBoardTexture();
+  const boardMat = new THREE.MeshStandardMaterial({
+    map: activeBoardTex,
+    side: THREE.BackSide,
+    roughness: 0.62,
+  });
   const boardMesh = new THREE.Mesh(
     new THREE.CylinderGeometry(64.5, 64.5, 1.35, 64, 1, true),
-    new THREE.MeshStandardMaterial({ map: boardTex, side: THREE.BackSide, roughness: 0.65 })
+    boardMat
   );
   boardMesh.position.y = 0.68;
   scene.add(boardMesh);
@@ -1531,9 +1538,14 @@ export function createCricket3DScene(
   lowerBowl.position.y = 4.1;
   scene.add(lowerBowl);
 
+  const midDeckMat = new THREE.MeshStandardMaterial({
+    color: '#0F172A',
+    side: THREE.BackSide,
+    roughness: 0.55,
+  });
   const midDeck = new THREE.Mesh(
     new THREE.CylinderGeometry(77, 74, 1.1, 64, 1, true),
-    new THREE.MeshStandardMaterial({ color: '#0F172A', side: THREE.BackSide, roughness: 0.55 })
+    midDeckMat
   );
   midDeck.position.y = 8.6;
   scene.add(midDeck);
@@ -1546,10 +1558,13 @@ export function createCricket3DScene(
   scene.add(upperBowl);
 
   // Slim cantilevered roof canopy ring
-  const canopy = new THREE.Mesh(
-    new THREE.RingGeometry(72, 90, 64),
-    new THREE.MeshStandardMaterial({ color: '#1E293B', side: THREE.DoubleSide, roughness: 0.6, metalness: 0.25 })
-  );
+  const canopyMat = new THREE.MeshStandardMaterial({
+    color: '#1E293B',
+    side: THREE.DoubleSide,
+    roughness: 0.58,
+    metalness: 0.28,
+  });
+  const canopy = new THREE.Mesh(new THREE.RingGeometry(72, 90, 64), canopyMat);
   canopy.rotation.x = Math.PI / 2;
   canopy.position.y = 17.0;
   scene.add(canopy);
@@ -1570,7 +1585,9 @@ export function createCricket3DScene(
   sightGroup.add(sightFrame, sightFace);
   scene.add(sightGroup);
 
-  // 4 Floodlight towers grounded cleanly OUTSIDE the stadium canopy ring (r > 90m)
+  // 4 Floodlight towers grounded cleanly OUTSIDE the stadium canopy ring (hidden on Dubai Ring Arena)
+  const towerHaloTex = createHaloSpriteTexture('#FFF6E0');
+  const towerGroup = new THREE.Group();
   const towerPositions: Array<[number, number]> = [
     [-70, -70],
     [70, -70],
@@ -1578,8 +1595,9 @@ export function createCricket3DScene(
     [82, 42],
   ];
   for (const [tx, tz] of towerPositions) {
-    scene.add(createFloodlightTower(tx, tz, floodGlowMat));
+    towerGroup.add(createFloodlightTower(tx, tz, floodGlowMat, towerHaloTex));
   }
+  scene.add(towerGroup);
 
   // Grounded Stumps at both ends
   const bowlerStumps = createStumpsRig(-PITCH_HALF_LEN);
@@ -1688,9 +1706,8 @@ export function createCricket3DScene(
   const trailLine = new THREE.Line(trailGeo, trailMat);
   scene.add(trailLine);
 
-  // First-person 3D English willow bat + batting gloves (Batting POV)
-  const batRig = createFirstPersonBatRig(willowTex);
-  scene.add(batRig.pivot);
+  // First-person 3D bat intentionally omitted in Batting POV for clean sightline & APK performance.
+  // Invisible batting physics & collision remain handled independently of rendering.
 
   // Opponent Striker 3D Batter actor (Bowling POV only, hidden in Batting POV)
   const strikerActor = createStrikerBatterRig(willowTex);
@@ -1783,6 +1800,7 @@ export function createCricket3DScene(
   let activeSkyTex: THREE.CanvasTexture | null = null;
   let activeOutfieldTex: THREE.CanvasTexture | null = null;
   let activePitchTex: THREE.CanvasTexture | null = null;
+  let activeStadiumStyle: StadiumStyleBundle | null = null;
 
   const applyStadium = (stadiumId: RenderState['stadiumId']) => {
     if (appliedStadiumId === stadiumId) return;
@@ -1793,8 +1811,26 @@ export function createCricket3DScene(
     activeSkyTex?.dispose();
     activeOutfieldTex?.dispose();
     activePitchTex?.dispose();
+    activeBoardTex?.dispose();
+    if (activeStadiumStyle) {
+      scene.remove(activeStadiumStyle.group);
+      activeStadiumStyle.dispose();
+      activeStadiumStyle = null;
+    }
 
-    activeSkyTex = createSkyTexture(pal);
+    const styleBundle = buildStadiumStyleExtras(stadiumId);
+    activeStadiumStyle = styleBundle;
+    scene.add(styleBundle.group);
+
+    towerGroup.visible = styleBundle.showCornerTowers;
+    canopyMat.color.set(styleBundle.canopyColor);
+    midDeckMat.color.set(styleBundle.midDeckColor);
+
+    activeBoardTex = createBoardTexture(styleBundle.boardAccentA, styleBundle.boardAccentB);
+    boardMat.map = activeBoardTex;
+    boardMat.needsUpdate = true;
+
+    activeSkyTex = createSkyTexture(pal, stadium.ambientTone);
     activeOutfieldTex = createOutfieldTexture(stadium.outfieldTint, maxAniso);
     activePitchTex = createPitchTexture(stadium.pitchBase, stadium.pitchShade, maxAniso);
 
@@ -1854,7 +1890,6 @@ export function createCricket3DScene(
     ) {
       appliedBattingPrimary = battingTeam.primary;
       appliedBattingSecondary = battingTeam.secondary;
-      batRig.gloveMat.color.set('#F8FAFC');
       strikerActor.jerseyMat.color.set(appliedBattingPrimary);
       strikerActor.helmetMat.color.set(appliedBattingPrimary);
     }
@@ -2087,82 +2122,6 @@ export function createCricket3DScene(
     }
   };
 
-  const updateBat = (
-    handedness: Handedness,
-    zone: ShotZone | null,
-    lofted: boolean,
-    swingProgress: number,
-    nowS: number
-  ) => {
-    const m = handedness === 'RHB' ? 1 : -1;
-    // Sleek resting stance tucked at the lower edge showing willow blade face without blocking pitch bounce/contact
-    const baseX = m * povConfig.batAnchorX;
-    const baseY = povConfig.batAnchorY + Math.sin(nowS * 2.5) * 0.01;
-    const baseZ = povConfig.batAnchorZ;
-
-    if (swingProgress <= 0.001 || !zone) {
-      batRig.pivot.position.set(baseX, baseY, baseZ);
-      batRig.pivot.rotation.set(0.18, m * -0.45, m * 0.16);
-      batRig.pivot.scale.setScalar(povConfig.batIdleScale);
-      return;
-    }
-    batRig.pivot.scale.setScalar(1.0);
-
-    const s = Math.sin(Math.min(1, swingProgress) * Math.PI);
-    const sweep = Math.min(1, swingProgress * 1.15);
-
-    let endX = -m * 0.14;
-    let endY = 1.24;
-    let endZ = 9.75;
-    let rotX = lofted ? -1.45 : -0.95;
-    let rotY = m * 0.35;
-    let rotZ = -m * 0.45;
-
-    if (zone === 'front_off') {
-      endX = m * 0.24;
-      endZ = 9.55;
-      rotY = m * -0.68;
-      rotZ = m * 0.42;
-      rotX = lofted ? -1.6 : -1.05;
-    } else if (zone === 'front_leg') {
-      endX = -m * 0.42;
-      endZ = 9.65;
-      rotY = m * 0.88;
-      rotZ = -m * 0.92;
-      rotX = lofted ? -1.3 : -0.65;
-    } else if (zone === 'back_off') {
-      endX = m * 0.38;
-      endY = 1.26;
-      endZ = 10.05;
-      rotY = m * -1.05;
-      rotZ = m * 0.85;
-      rotX = -0.35;
-    } else if (zone === 'back_leg') {
-      endX = -m * 0.44;
-      endY = 1.38;
-      endZ = 10.08;
-      rotY = m * 1.22;
-      rotZ = -m * 1.28;
-      rotX = -0.25;
-    } else if (zone === 'back_middle') {
-      endX = -m * 0.08;
-      endY = 1.32;
-      endZ = 9.95;
-      rotX = lofted ? -1.25 : -0.68;
-    }
-
-    batRig.pivot.position.set(
-      THREE.MathUtils.lerp(baseX, endX, sweep),
-      THREE.MathUtils.lerp(baseY, endY, s),
-      THREE.MathUtils.lerp(baseZ, endZ, sweep)
-    );
-    batRig.pivot.rotation.set(
-      THREE.MathUtils.lerp(0.55, rotX, sweep),
-      THREE.MathUtils.lerp(m * -0.35, rotY, sweep),
-      THREE.MathUtils.lerp(m * 0.24, rotZ, sweep)
-    );
-  };
-
   const renderTick = () => {
     if (disposed) return;
 
@@ -2310,15 +2269,6 @@ export function createCricket3DScene(
     updateStrikerBatter(state, nowS);
     updateUmpire(state.umpireSignal, state.umpireAnim, nowS);
     updateFielders(state, ballActive, tmpBallPos, nowS);
-    if (state.role === 'batting') {
-      updateBat(
-        state.handedness,
-        state.activeShotZone,
-        state.activeLofted,
-        state.swingAnimProgress,
-        nowS
-      );
-    }
 
     // Update FOV smoothly if innings role switched
     const desiredFov = getTargetFov(state.role, camera.aspect);
@@ -2413,13 +2363,6 @@ export function createCricket3DScene(
     }
     camera.lookAt(curLookAt);
     lastBallActive = ballActive;
-
-    // Hide first-person bat in Bowling POV or during big outfield Batting POV chase
-    const isBattingFollow =
-      state.role === 'batting' &&
-      state.phase === 'result' &&
-      Boolean(state.outcome && state.outcome.distanceM > 8);
-    batRig.pivot.visible = state.role === 'batting' && !(isBattingFollow && state.phaseProgress > 0.25);
 
     renderer.render(scene, camera);
     scheduleNext();
@@ -2530,7 +2473,9 @@ export function createCricket3DScene(
     camera.aspect = newAspect;
     camera.fov = getTargetFov(activeCamRole, newAspect);
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileGpu ? 1.5 : 2)
+    );
     renderer.setSize(width, height, false);
   };
 
@@ -2541,11 +2486,18 @@ export function createCricket3DScene(
     if (pauseTimer) clearTimeout(pauseTimer);
     renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
 
+    if (activeStadiumStyle) {
+      scene.remove(activeStadiumStyle.group);
+      activeStadiumStyle.dispose();
+      activeStadiumStyle = null;
+    }
+
     activeSkyTex?.dispose();
     activeOutfieldTex?.dispose();
     activePitchTex?.dispose();
+    activeBoardTex?.dispose();
+    towerHaloTex.dispose();
     bowlingOverlayTex.dispose();
-    boardTex.dispose();
     crowdTex.dispose();
     ballTex.dispose();
     ballTexHalo.dispose();

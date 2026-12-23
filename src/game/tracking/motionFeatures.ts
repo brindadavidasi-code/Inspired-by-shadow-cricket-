@@ -270,12 +270,12 @@ export class MotionFeatureExtractor {
 
     const lVis = lw.visibility ?? 0;
     const rVis = rw.visibility ?? 0;
-    // Slightly more forgiving visibility thresholds preserve blurred fast-moving wrists
-    const lOk = lVis >= 0.22 || (lVis >= 0.16 && rVis >= 0.16);
-    const rOk = rVis >= 0.22 || (rVis >= 0.16 && lVis >= 0.16);
+    // Forgiving visibility thresholds preserve blurred fast-moving wrists on mobile cameras
+    const lOk = lVis >= 0.18 || (lVis >= 0.12 && rVis >= 0.12);
+    const rOk = rVis >= 0.18 || (rVis >= 0.12 && lVis >= 0.12);
 
-    const windowMs = 260;
-    const dropoutResetMs = 170;
+    const windowMs = 340;
+    const dropoutResetMs = 240;
 
     if (lOk) {
       if (this.leftLastSeenMs > 0 && nowMs - this.leftLastSeenMs > dropoutResetMs) {
