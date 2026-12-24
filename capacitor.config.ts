@@ -2,7 +2,7 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'com.shadowcricket.app',
-  appName: 'Shadow Cricket',
+  appName: 'NextGen Cricket',
   webDir: 'dist',
   server: {
     androidScheme: 'https',

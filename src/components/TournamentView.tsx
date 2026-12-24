@@ -109,7 +109,7 @@ export function TournamentView({ tournament, onPlayMatch, onBack, onReset }: Tou
             Menu
           </button>
           <div className="min-w-0">
-            <h1 className="font-display text-3xl sm:text-4xl text-white leading-none truncate">Shadow Cup Bracket</h1>
+            <h1 className="font-display text-3xl sm:text-4xl text-white leading-none truncate">NextGen Cup Bracket</h1>
             <p className="text-xs text-slate-400 mt-1 truncate">
               {playerTeam.name} · Knockout Championship · 2 Overs Per Match
             </p>
@@ -130,7 +130,7 @@ export function TournamentView({ tournament, onPlayMatch, onBack, onReset }: Tou
             <div>
               <h2 className="font-display text-3xl text-[#FFC20F]">
                 {champion.id === tournament.playerTeamId
-                  ? `${champion.name} Are Shadow Cup Champions`
+                  ? `${champion.name} Are NextGen Cup Champions`
                   : `${champion.name} Lift The Trophy`}
               </h2>
               <p className="text-sm text-slate-300">

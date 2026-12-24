@@ -1,19 +1,25 @@
 {
   "id": "/",
-  "name": "Shadow Cricket",
-  "short_name": "ShadowCric",
-  "description": "First-person camera-tracked Shadow Cricket with live swing & bowling motion tracking.",
+  "name": "NextGen Cricket",
+  "short_name": "NextGen Cricket",
+  "description": "NextGen Cricket — 3D mobile cricket with camera swing tracking, 6-zone batting physics, 3-phase bowling controls, and the NextGen Cup.",
   "start_url": "/",
   "scope": "/",
   "display": "fullscreen",
   "orientation": "portrait",
-  "theme_color": "#090F1B",
-  "background_color": "#090F1B",
+  "theme_color": "#061B49",
+  "background_color": "#061B49",
   "icons": [
     {
-      "src": "/src/assets/images/emblem_shadow_cricket_1797766890969.jpg",
+      "src": "/icons/nextgen-icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/nextgen-icon-512.png",
       "sizes": "512x512",
-      "type": "image/jpeg",
+      "type": "image/png",
       "purpose": "any"
     }
   ]

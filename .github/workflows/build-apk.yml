@@ -1,4 +1,4 @@
-name: Build Shadow Cricket Android APK
+name: Build NextGen Cricket Android APK
 
 on:
   push:

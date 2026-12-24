@@ -1,8 +1,12 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
+const APP_DISPLAY_NAME = 'NextGen Cricket';
 const androidDir = path.resolve('android');
+const resDir = path.join(androidDir, 'app', 'src', 'main', 'res');
 const manifestPath = path.join(androidDir, 'app', 'src', 'main', 'AndroidManifest.xml');
+const stringsPath = path.join(resDir, 'values', 'strings.xml');
+const customResSource = path.resolve('resources', 'android', 'res');
 
 if (fs.existsSync(manifestPath)) {
   let manifest = fs.readFileSync(manifestPath, 'utf8');
@@ -28,6 +32,20 @@ if (fs.existsSync(manifestPath)) {
     );
   }
 
+  if (!manifest.includes('android:icon=')) {
+    manifest = manifest.replace(
+      '<application',
+      '<application\n        android:icon="@mipmap/ic_launcher"'
+    );
+  }
+
+  if (!manifest.includes('android:roundIcon=')) {
+    manifest = manifest.replace(
+      '<application',
+      '<application\n        android:roundIcon="@mipmap/ic_launcher_round"'
+    );
+  }
+
   if (manifest.includes('<activity')) {
     if (!manifest.includes('android:windowSoftInputMode=')) {
       manifest = manifest.replace(
@@ -44,6 +62,49 @@ if (fs.existsSync(manifestPath)) {
   }
 
   fs.writeFileSync(manifestPath, manifest, 'utf8');
+}
+
+// Enforce NextGen Cricket launcher & activity display names in Android strings.xml
+if (fs.existsSync(stringsPath)) {
+  let stringsXml = fs.readFileSync(stringsPath, 'utf8');
+  stringsXml = stringsXml.replace(
+    /<string name="app_name">[^<]*<\/string>/,
+    `<string name="app_name">${APP_DISPLAY_NAME}</string>`
+  );
+  stringsXml = stringsXml.replace(
+    /<string name="title_activity_main">[^<]*<\/string>/,
+    `<string name="title_activity_main">${APP_DISPLAY_NAME}</string>`
+  );
+  fs.writeFileSync(stringsPath, stringsXml, 'utf8');
+}
+
+// Install custom NextGen Cricket adaptive/legacy icons & splash screen into Android res/
+function copyDirRecursive(src, dest) {
+  if (!fs.existsSync(src)) return;
+  fs.mkdirSync(dest, { recursive: true });
+  for (const entry of fs.readdirSync(src, { withFileTypes: true })) {
+    const srcPath = path.join(src, entry.name);
+    const destPath = path.join(dest, entry.name);
+    if (entry.isDirectory()) {
+      copyDirRecursive(srcPath, destPath);
+    } else {
+      fs.copyFileSync(srcPath, destPath);
+    }
+  }
+}
+
+if (fs.existsSync(resDir) && fs.existsSync(customResSource)) {
+  // Remove Capacitor's default vector adaptive layers so our high-res PNG layers take precedence cleanly
+  const staleDefaultFiles = [
+    path.join(resDir, 'drawable-v24', 'ic_launcher_foreground.xml'),
+    path.join(resDir, 'drawable', 'ic_launcher_background.xml'),
+  ];
+  for (const stale of staleDefaultFiles) {
+    if (fs.existsSync(stale)) {
+      fs.unlinkSync(stale);
+    }
+  }
+  copyDirRecursive(customResSource, resDir);
 }
 
 function findMainActivity(dir) {

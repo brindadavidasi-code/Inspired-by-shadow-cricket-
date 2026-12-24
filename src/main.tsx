@@ -16,7 +16,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
   }
 
   componentDidCatch(error: Error, info: ErrorInfo) {
-    console.error('Shadow Cricket runtime error:', error, info);
+    console.error('NextGen Cricket runtime error:', error, info);
   }
 
   render() {
@@ -24,7 +24,7 @@ class AppErrorBoundary extends Component<{ children: ReactNode }, BoundaryState>
       return (
         <div className="min-h-[100dvh] w-full bg-[#090F1B] text-slate-100 flex items-center justify-center p-6">
           <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0F192E] p-6 text-center">
-            <h1 className="font-display text-3xl text-white mb-2">Shadow Cricket</h1>
+            <h1 className="font-display text-3xl text-white mb-2">NextGen Cricket</h1>
             <p className="text-sm text-slate-300 mb-5">
               Something interrupted loading ({this.state.message}). Tap below to reload cleanly.
             </p>

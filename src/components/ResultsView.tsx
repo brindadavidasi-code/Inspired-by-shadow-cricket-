@@ -193,7 +193,7 @@ export function ResultsView({
             onClick={onReturnToTournament}
             className="inline-flex items-center justify-center gap-2 min-h-[44px] px-6 py-3 rounded-lg bg-[#78FF06] text-[#090F1B] font-semibold text-sm hover:brightness-105 transition-all cursor-pointer"
           >
-            Continue Shadow Cup
+            Continue NextGen Cup
             <ArrowRight className="w-4 h-4" />
           </button>
         ) : (
