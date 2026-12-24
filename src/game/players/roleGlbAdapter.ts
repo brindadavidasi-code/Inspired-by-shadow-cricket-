@@ -243,7 +243,7 @@ function hexToRgb255(hex: string): [number, number, number] {
  * seams, and anti-aliased white graphics (`NEXTGEN`, `NG` crest, back numbers, buttons).
  * Never mutates the source GLTF texture.
  */
-function recolorBakedKitTexture(
+export function recolorBakedKitTexture(
   sourceTex: THREE.Texture,
   primaryHex: string,
   accentHex: string
@@ -597,9 +597,9 @@ export function createHybridRoleRig(
     typeof fetch === 'function';
 
   if (shouldLoadGlb) {
-    // Prevent the old procedural model from flashing and popping into the new GLB
-    // during async load for fielders and the umpire (restored only on load failure).
-    const hideFallbackWhileLoading = role === 'fielder' || role === 'umpire';
+    // Prevent old procedural models from flashing and popping into the new GLB
+    // during async load across all GLB-backed roles (restored only on load failure).
+    const hideFallbackWhileLoading = true;
     if (hideFallbackWhileLoading) {
       fallbackContainer.visible = false;
     }

@@ -30,6 +30,24 @@ export default defineConfig(() => {
           }
         },
       },
+      // Excludes non-runtime preview/reference folders from production dist/
+      // (and Capacitor APK bundles) while preserving public/ during dev.
+      {
+        name: 'exclude-non-runtime-public-assets',
+        apply: 'build',
+        closeBundle(error?: Error): void {
+          if (error) {
+            return;
+          }
+          const excludedDirs = [
+            path.resolve(__dirname, 'dist', 'model_preview'),
+            path.resolve(__dirname, 'dist', 'assets', 'aistudio'),
+          ];
+          for (const dir of excludedDirs) {
+            fs.rmSync(dir, {recursive: true, force: true});
+          }
+        },
+      },
       {
         name: 'serve-source-zip',
         configureServer(server) {

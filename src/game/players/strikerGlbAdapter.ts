@@ -2,9 +2,29 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import type { SharedPlayerAssets } from './assets';
 import { buildCricketPlayer, deriveAccentColor } from './cricketPlayerRig';
+import { recolorBakedKitTexture } from './roleGlbAdapter';
 import type { CricketSkeleton, PlayerMaterials } from './types';
 
 export const STRIKER_GLB_URL = '/assets/models/nextgen_batsman_v1.glb';
+
+const strikerBufferCache = new Map<string, Promise<ArrayBuffer>>();
+
+function fetchCachedStrikerBuffer(url: string): Promise<ArrayBuffer> {
+  let pending = strikerBufferCache.get(url);
+  if (!pending) {
+    pending = fetch(url).then((res) => {
+      if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
+      return res.arrayBuffer();
+    });
+    strikerBufferCache.set(url, pending);
+    pending.catch(() => {
+      if (strikerBufferCache.get(url) === pending) {
+        strikerBufferCache.delete(url);
+      }
+    });
+  }
+  return pending;
+}
 
 const BONE_KEYS: (keyof CricketSkeleton)[] = [
   'pelvis',
@@ -185,14 +205,6 @@ function extractSkeletonFromGlb(glbScene: THREE.Object3D): CricketSkeleton | nul
   return map as unknown as CricketSkeleton;
 }
 
-function isBlueFamilyHex(hex: string): boolean {
-  const c = new THREE.Color(hex);
-  const hsl = { h: 0, s: 0, l: 0 };
-  c.getHSL(hsl);
-  const hueDeg = hsl.h * 360;
-  return hsl.s >= 0.25 && hueDeg >= 195 && hueDeg <= 250;
-}
-
 /**
  * Creates a Striker rig backed immediately by the existing procedural striker model,
  * then asynchronously swaps in the approved `nextgen_batsman_v1.glb` without modifying
@@ -231,51 +243,84 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
   let glbRestPose: StrikerRestPose | null = null;
   let disposed = false;
 
-  // Track last requested team colors so async GLB swap applies safely right away
+  // Track last requested team colors so async GLB swap applies safely right away.
+  // Only recolor the GLB when applyTeamColors() is explicitly called (HomeHero3D keeps
+  // the 100% untouched approved royal-blue textures).
+  let hasExplicitTeamColors = false;
   let lastPrimary = '#1D4ED8';
   let lastSecondary: string | undefined;
 
-  // Captured GLB material refs for safe team-color handling (never tint baked jersey/trousers!)
+  // Captured original GLB material/texture refs for non-destructive per-team recoloring
   let glbHelmetMat: THREE.MeshStandardMaterial | null = null;
   let glbPadMat: THREE.MeshStandardMaterial | null = null;
   let glbGloveAccentMat: THREE.MeshStandardMaterial | null = null;
+  let glbJerseyTrimMat: THREE.MeshStandardMaterial | null = null;
+  let glbAccentCyanMat: THREE.MeshStandardMaterial | null = null;
   let glbJerseyMat: THREE.MeshStandardMaterial | null = null;
   let glbTrousersMat: THREE.MeshStandardMaterial | null = null;
-  let glbBaseHelmetHex = '#1243A6';
-  let glbBasePadHex = '#1547B0';
-  let glbBaseGloveAccentHex = '#1442A0';
+  let glbOrigJerseyTex: THREE.Texture | null = null;
+  let glbOrigTrousersTex: THREE.Texture | null = null;
+  let glbOwnedJerseyTex: THREE.CanvasTexture | null = null;
+  let glbOwnedTrousersTex: THREE.CanvasTexture | null = null;
+  let appliedGlbKey = '';
 
   const fallbackMats: PlayerMaterials = fallback.materials;
 
+  const disposeOwnedRecoloredTextures = () => {
+    if (glbOwnedJerseyTex) {
+      glbOwnedJerseyTex.dispose();
+      glbOwnedJerseyTex = null;
+    }
+    if (glbOwnedTrousersTex) {
+      glbOwnedTrousersTex.dispose();
+      glbOwnedTrousersTex = null;
+    }
+  };
+
   const applyTeamColors = (primaryHex: string, secondaryHex?: string) => {
+    hasExplicitTeamColors = true;
     lastPrimary = primaryHex;
     lastSecondary = secondaryHex;
 
     // Always keep procedural fallback materials fully synced
     const accent = deriveAccentColor(primaryHex, secondaryHex);
+    const accentHex = '#' + accent.getHexString();
     fallbackMats.jerseyMat.color.set(primaryHex);
     fallbackMats.pantsMat.color.set(primaryHex);
     fallbackMats.padMat.color.set(primaryHex);
     fallbackMats.helmetMat.color.set(primaryHex);
     fallbackMats.accentMat.color.copy(accent);
 
-    // GLB safe team-color handling:
-    // NEVER multiply color over baked blue PNG textures (mat_jersey / mat_trousers)
-    // to prevent muddy colors or mismatched blue-torso / colored-sleeve artifacts.
-    if (glbJerseyMat) glbJerseyMat.color.set('#FFFFFF');
-    if (glbTrousersMat) glbTrousersMat.color.set('#FFFFFF');
+    if (!activeGlbActive) return;
+    const key = `${primaryHex.toLowerCase()}|${accentHex.toLowerCase()}`;
+    if (key === appliedGlbKey) return;
+    appliedGlbKey = key;
 
-    if (isBlueFamilyHex(primaryHex)) {
-      const tint = new THREE.Color(primaryHex);
-      if (glbHelmetMat) glbHelmetMat.color.copy(tint);
-      if (glbPadMat) glbPadMat.color.copy(tint);
-      if (glbGloveAccentMat) glbGloveAccentMat.color.copy(tint);
-    } else {
-      // Preserve cohesive approved royal-blue kit for non-blue teams until per-team albedo textures exist
-      if (glbHelmetMat) glbHelmetMat.color.set(glbBaseHelmetHex);
-      if (glbPadMat) glbPadMat.color.set(glbBasePadHex);
-      if (glbGloveAccentMat) glbGloveAccentMat.color.set(glbBaseGloveAccentHex);
+    // Non-destructively recolor baked blue/cyan jersey & trouser textures from clean originals
+    disposeOwnedRecoloredTextures();
+    if (glbJerseyMat) {
+      glbJerseyMat.color.set('#FFFFFF');
+      if (glbOrigJerseyTex) {
+        glbOwnedJerseyTex = recolorBakedKitTexture(glbOrigJerseyTex, primaryHex, accentHex);
+        glbJerseyMat.map = glbOwnedJerseyTex ?? glbOrigJerseyTex;
+        glbJerseyMat.needsUpdate = true;
+      }
     }
+    if (glbTrousersMat) {
+      glbTrousersMat.color.set('#FFFFFF');
+      if (glbOrigTrousersTex) {
+        glbOwnedTrousersTex = recolorBakedKitTexture(glbOrigTrousersTex, primaryHex, accentHex);
+        glbTrousersMat.map = glbOwnedTrousersTex ?? glbOrigTrousersTex;
+        glbTrousersMat.needsUpdate = true;
+      }
+    }
+
+    const primaryColor = new THREE.Color(primaryHex);
+    if (glbHelmetMat) glbHelmetMat.color.copy(primaryColor);
+    if (glbPadMat) glbPadMat.color.copy(primaryColor);
+    if (glbGloveAccentMat) glbGloveAccentMat.color.copy(primaryColor).multiplyScalar(0.90);
+    if (glbJerseyTrimMat) glbJerseyTrimMat.color.copy(primaryColor).multiplyScalar(0.94);
+    if (glbAccentCyanMat) glbAccentCyanMat.color.copy(accent);
   };
 
   const rig: HybridStrikerRig = {
@@ -310,11 +355,23 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
     dispose: () => {
       if (disposed) return;
       disposed = true;
+      disposeOwnedRecoloredTextures();
+      if (glbOrigJerseyTex) {
+        glbOrigJerseyTex.dispose();
+        glbOrigJerseyTex = null;
+      }
+      if (glbOrigTrousersTex) {
+        glbOrigTrousersTex.dispose();
+        glbOrigTrousersTex = null;
+      }
       fallback.disposeInstance();
       if (glbContainer) {
         disposeObjectTreeWithTextures(glbContainer);
+        glbContainer.clear();
+        root.remove(glbContainer);
         glbContainer = null;
       }
+      root.remove(fallbackContainer);
     },
   };
 
@@ -325,113 +382,133 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
     typeof fetch === 'function';
 
   if (shouldLoadGlb) {
+    // Hide the procedural placeholder while the approved GLB loads so MatchView & HomeHero3D
+    // never flash or swap from the old model (restored only if loading fails).
+    fallbackContainer.visible = false;
+
     const loader = new GLTFLoader();
     const url = opts.glbUrl ?? STRIKER_GLB_URL;
-    loader.load(
-      url,
-      (gltf) => {
-        const glbScene = gltf.scene;
-        if (disposed) {
-          disposeObjectTreeWithTextures(glbScene);
-          return;
-        }
-
-        const extractedSkeleton = extractSkeletonFromGlb(glbScene);
-        if (!extractedSkeleton) {
-          disposeObjectTreeWithTextures(glbScene);
-          return;
-        }
-
-        // Capture baked A-pose rest rotations directly from the GLB bones
-        glbRestPose = {
-          pelvisY: extractedSkeleton.pelvis.position.y,
-          upperArmL: extractedSkeleton.upperArmL.rotation.clone(),
-          upperArmR: extractedSkeleton.upperArmR.rotation.clone(),
-          forearmL: extractedSkeleton.forearmL.rotation.clone(),
-          forearmR: extractedSkeleton.forearmR.rotation.clone(),
-          thighL: extractedSkeleton.thighL.rotation.clone(),
-          thighR: extractedSkeleton.thighR.rotation.clone(),
-          footL: extractedSkeleton.footL.rotation.clone(),
-          footR: extractedSkeleton.footR.rotation.clone(),
-        };
-
-        // Configure shadows and capture material references cleanly
-        glbScene.traverse((obj) => {
-          if (obj instanceof THREE.Mesh || obj instanceof THREE.SkinnedMesh) {
-            const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-            const matName = mat?.name ?? '';
-            const isAlphaDecal =
-              matName === 'mat_helmet_badge' || matName === 'mat_cricket_bat_decal';
-            obj.castShadow = !isAlphaDecal;
-            obj.receiveShadow = !isAlphaDecal;
-
-            if (mat instanceof THREE.MeshStandardMaterial) {
-              if (matName === 'mat_jersey') glbJerseyMat = mat;
-              else if (matName === 'mat_trousers') glbTrousersMat = mat;
-              else if (matName === 'mat_helmet_shell') {
-                glbHelmetMat = mat;
-                glbBaseHelmetHex = '#' + mat.color.getHexString();
-              } else if (matName === 'mat_batting_pads') {
-                glbPadMat = mat;
-                glbBasePadHex = '#' + mat.color.getHexString();
-              } else if (matName === 'mat_glove_accent') {
-                glbGloveAccentMat = mat;
-                glbBaseGloveAccentHex = '#' + mat.color.getHexString();
-              }
+    fetchCachedStrikerBuffer(url)
+      .then((buf) => {
+        if (disposed) return;
+        loader.parse(
+          buf.slice(0),
+          '',
+          (gltf) => {
+            const glbScene = gltf.scene;
+            if (disposed) {
+              disposeObjectTreeWithTextures(glbScene);
+              return;
             }
+
+            const extractedSkeleton = extractSkeletonFromGlb(glbScene);
+            if (!extractedSkeleton) {
+              disposeObjectTreeWithTextures(glbScene);
+              fallbackContainer.visible = true;
+              return;
+            }
+
+            // Capture baked A-pose rest rotations directly from the GLB bones
+            glbRestPose = {
+              pelvisY: extractedSkeleton.pelvis.position.y,
+              upperArmL: extractedSkeleton.upperArmL.rotation.clone(),
+              upperArmR: extractedSkeleton.upperArmR.rotation.clone(),
+              forearmL: extractedSkeleton.forearmL.rotation.clone(),
+              forearmR: extractedSkeleton.forearmR.rotation.clone(),
+              thighL: extractedSkeleton.thighL.rotation.clone(),
+              thighR: extractedSkeleton.thighR.rotation.clone(),
+              footL: extractedSkeleton.footL.rotation.clone(),
+              footR: extractedSkeleton.footR.rotation.clone(),
+            };
+
+            // Configure shadows and capture material/texture references cleanly
+            glbScene.traverse((obj) => {
+              if (obj instanceof THREE.Mesh || obj instanceof THREE.SkinnedMesh) {
+                const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
+                const matName = mat?.name ?? '';
+                const isAlphaDecal =
+                  matName === 'mat_helmet_badge' || matName === 'mat_cricket_bat_decal';
+                obj.castShadow = !isAlphaDecal;
+                obj.receiveShadow = !isAlphaDecal;
+
+                if (mat instanceof THREE.MeshStandardMaterial) {
+                  if (matName === 'mat_jersey') {
+                    glbJerseyMat = mat;
+                    glbOrigJerseyTex = mat.map;
+                  } else if (matName === 'mat_trousers') {
+                    glbTrousersMat = mat;
+                    glbOrigTrousersTex = mat.map;
+                  } else if (matName === 'mat_helmet_shell') {
+                    glbHelmetMat = mat;
+                  } else if (matName === 'mat_batting_pads') {
+                    glbPadMat = mat;
+                  } else if (matName === 'mat_glove_accent') {
+                    glbGloveAccentMat = mat;
+                  } else if (matName === 'mat_jersey_trim') {
+                    glbJerseyTrimMat = mat;
+                  } else if (matName === 'mat_accent_cyan') {
+                    glbAccentCyanMat = mat;
+                  }
+                }
+              }
+            });
+
+            // Build clean GLB container preserving approved scale (1.0) & grounding (shoesMinY = 0.000m)
+            const nextContainer = new THREE.Group();
+            nextContainer.name = 'striker_approved_glb';
+            nextContainer.add(glbScene);
+
+            // Attach the existing soft contact shadow disc beneath the GLB striker root
+            const glbShadowDisc = new THREE.Mesh(
+              opts.assets.shadowDiscGeo,
+              opts.shadowMaterial ?? opts.assets.defaultShadowMat
+            );
+            glbShadowDisc.name = 'striker_shadow_disc';
+            glbShadowDisc.position.y = 0.018;
+            glbShadowDisc.scale.setScalar(1.0);
+            nextContainer.add(glbShadowDisc);
+
+            // Reparent equipment_bat into a root-level bat_pivot matching the existing striker contract
+            const glbBatObj = glbScene.getObjectByName('equipment_bat');
+            const nextBatPivot = new THREE.Group();
+            nextBatPivot.name = 'bat_pivot';
+            if (glbBatObj) {
+              glbBatObj.parent?.remove(glbBatObj);
+              glbBatObj.position.set(0, 0, 0);
+              glbBatObj.rotation.set(0, 0, 0);
+              glbBatObj.scale.set(1, 1, 1);
+              nextBatPivot.add(glbBatObj);
+            }
+            nextBatPivot.position.copy(activeBatPivot.position);
+            nextBatPivot.rotation.copy(activeBatPivot.rotation);
+            nextContainer.add(nextBatPivot);
+
+            glbContainer = nextContainer;
+            activeBody = glbScene;
+            activeSkeleton = extractedSkeleton;
+            activeBatPivot = nextBatPivot;
+            activeGlbActive = true;
+
+            // Apply explicit team colors BEFORE adding to scene so there is no blue flash on frame 1
+            if (hasExplicitTeamColors) {
+              applyTeamColors(lastPrimary, lastSecondary);
+            }
+
+            // Swap out procedural fallback cleanly
+            fallbackContainer.visible = false;
+            root.remove(fallbackContainer);
+            root.add(nextContainer);
+
+            opts.onGlbLoaded?.(rig);
+          },
+          () => {
+            if (!disposed) fallbackContainer.visible = true;
           }
-        });
-
-        // Build clean GLB container preserving approved scale (1.0) & grounding (shoesMinY = 0.000m)
-        const nextContainer = new THREE.Group();
-        nextContainer.name = 'striker_approved_glb';
-        nextContainer.add(glbScene);
-
-        // Attach the existing soft contact shadow disc beneath the GLB striker root
-        const glbShadowDisc = new THREE.Mesh(
-          opts.assets.shadowDiscGeo,
-          opts.shadowMaterial ?? opts.assets.defaultShadowMat
         );
-        glbShadowDisc.name = 'striker_shadow_disc';
-        glbShadowDisc.position.y = 0.018;
-        glbShadowDisc.scale.setScalar(1.0);
-        nextContainer.add(glbShadowDisc);
-
-        // Reparent equipment_bat into a root-level bat_pivot matching the existing striker contract
-        const glbBatObj = glbScene.getObjectByName('equipment_bat');
-        const nextBatPivot = new THREE.Group();
-        nextBatPivot.name = 'bat_pivot';
-        if (glbBatObj) {
-          glbBatObj.parent?.remove(glbBatObj);
-          glbBatObj.position.set(0, 0, 0);
-          glbBatObj.rotation.set(0, 0, 0);
-          glbBatObj.scale.set(1, 1, 1);
-          nextBatPivot.add(glbBatObj);
-        }
-        nextBatPivot.position.copy(activeBatPivot.position);
-        nextBatPivot.rotation.copy(activeBatPivot.rotation);
-        nextContainer.add(nextBatPivot);
-
-        // Swap out procedural fallback cleanly
-        fallbackContainer.visible = false;
-        root.remove(fallbackContainer);
-        root.add(nextContainer);
-
-        glbContainer = nextContainer;
-        activeBody = glbScene;
-        activeSkeleton = extractedSkeleton;
-        activeBatPivot = nextBatPivot;
-        activeGlbActive = true;
-
-        // Re-apply latest team colors safely without damaging baked textures
-        applyTeamColors(lastPrimary, lastSecondary);
-        opts.onGlbLoaded?.(rig);
-      },
-      undefined,
-      () => {
-        // Silently retain procedural fallback if GLB fails to load
-      }
-    );
+      })
+      .catch(() => {
+        if (!disposed) fallbackContainer.visible = true;
+      });
   }
 
   return rig;
