@@ -94,10 +94,16 @@ function copyDirRecursive(src, dest) {
 }
 
 if (fs.existsSync(resDir) && fs.existsSync(customResSource)) {
-  // Remove Capacitor's default vector adaptive layers so our high-res PNG layers take precedence cleanly
+  // Remove Capacitor's default vector adaptive layers & default Capacitor splash PNGs
+  // so our branded NextGen Cricket adaptive icons and layer-list splash take precedence cleanly
   const staleDefaultFiles = [
     path.join(resDir, 'drawable-v24', 'ic_launcher_foreground.xml'),
     path.join(resDir, 'drawable', 'ic_launcher_background.xml'),
+    path.join(resDir, 'drawable', 'splash.png'),
+    ...['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'].flatMap((dpi) => [
+      path.join(resDir, `drawable-port-${dpi}`, 'splash.png'),
+      path.join(resDir, `drawable-land-${dpi}`, 'splash.png'),
+    ]),
   ];
   for (const stale of staleDefaultFiles) {
     if (fs.existsSync(stale)) {
@@ -128,6 +134,7 @@ const mainActivityPath = findMainActivity(javaRoot);
 if (mainActivityPath) {
   const mainActivitySource = `package com.shadowcricket.app;
 
+import android.graphics.Color;
 import android.webkit.WebSettings;
 import com.getcapacitor.BridgeActivity;
 
@@ -136,6 +143,7 @@ public class MainActivity extends BridgeActivity {
     public void onStart() {
         super.onStart();
         if (getBridge() != null && getBridge().getWebView() != null) {
+            getBridge().getWebView().setBackgroundColor(Color.parseColor("#061B49"));
             WebSettings settings = getBridge().getWebView().getSettings();
             settings.setMediaPlaybackRequiresUserGesture(false);
             settings.setDomStorageEnabled(true);

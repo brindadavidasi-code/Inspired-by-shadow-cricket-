@@ -940,11 +940,17 @@ export function createCricket3DScene(
   const bowlingPovConfig = DEFAULT_BOWLING_POV_CONFIG;
   const initState = getState();
   const aspect = initW / initH;
+  const refPortraitTanHalf = Math.tan(THREE.MathUtils.degToRad(povConfig.fovPortrait * 0.5)) * 0.575;
   const getTargetFov = (role: InningsRole, asp: number) => {
     if (role === 'bowling') {
       return asp < 0.8 ? bowlingPovConfig.fovPortrait : bowlingPovConfig.fovLandscape;
     }
-    return asp < 0.8 ? povConfig.fovPortrait : povConfig.fovLandscape;
+    if (asp >= 0.8) {
+      return povConfig.fovLandscape;
+    }
+    const safeAsp = Math.max(0.38, asp);
+    const balancedVfov = THREE.MathUtils.radToDeg(2 * Math.atan(refPortraitTanHalf / safeAsp));
+    return THREE.MathUtils.clamp(balancedVfov, 72, 95);
   };
   const camera = new THREE.PerspectiveCamera(
     getTargetFov(initState.role, aspect),
