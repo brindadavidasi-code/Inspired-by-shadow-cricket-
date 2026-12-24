@@ -850,9 +850,10 @@ export function MatchView({
         return;
       }
 
-      // CRITICAL: Never allow a swing before the ball is released from the bowler's hand!
-      // Executing during runup used to skip/teleport the delivery straight to result.
-      if (s.phase !== 'flight') return;
+      // CRITICAL: Never allow a swing before the ball is released and visibly in flight!
+      // Executing during runup or immediate release frame teleports the ball straight to result.
+      const curFlightProg = s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
+      if (s.phase !== 'flight' || curFlightProg < 0.30) return;
 
       const isLoft = overrideLofted ?? s.lofted;
       s.shotTriggered = true;
@@ -1469,8 +1470,8 @@ export function MatchView({
 
             const flightProg =
               s.phase === 'flight' && s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
-            // CRITICAL FIX: Arm camera swing ONLY after ball is released (phase === 'flight')
-            // so swinging before release never teleports or skips a delivery.
+            // CRITICAL FIX: Arm camera swing ONLY after ball is released and clearly in flight
+            // so pre-release swings / follow-throughs never teleport or skip a delivery.
             const armed =
               !s.paused &&
               !s.calibrating &&
@@ -1481,7 +1482,7 @@ export function MatchView({
               !s.ballResolved &&
               !s.shotTriggered &&
               s.phase === 'flight' &&
-              flightProg >= 0.0 &&
+              flightProg >= 0.30 &&
               flightProg <= 1.18;
 
             const deliveryCtx = s.delivery
@@ -2301,7 +2302,7 @@ export function MatchView({
 
     if (
       s.role === 'batting' &&
-      (s.phase === 'runup' || s.phase === 'flight') &&
+      s.phase === 'flight' &&
       !s.ballResolved &&
       !s.shotTriggered
     ) {

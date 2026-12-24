@@ -89,7 +89,7 @@ export function buildStadiumStyleExtras(stadiumId: StadiumId): StadiumStyleBundl
   let boardAccentA = '#38BDF8';
   let boardAccentB = '#FFC20F';
 
-  // Helper: slim distant skyline towers / buildings behind horizon
+  // Helper: slim distant skyline towers / buildings behind horizon (2 instanced draw calls total)
   const addSkyline = (color: string, litWindowColor: string, count: number, baseR: number, maxH: number, seedInit: number) => {
     let seed = seedInit;
     const rand = () => {
@@ -99,37 +99,43 @@ export function buildStadiumStyleExtras(stadiumId: StadiumId): StadiumStyleBundl
     const bMat = new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.15 });
     const wMat = new THREE.MeshBasicMaterial({ color: litWindowColor });
     const boxGeo = new THREE.BoxGeometry(1, 1, 1);
+    const capGeo = new THREE.BoxGeometry(1, 1, 1);
     const inst = new THREE.InstancedMesh(boxGeo, bMat, count);
+    const capCount = Math.ceil(count / 4);
+    const caps = new THREE.InstancedMesh(capGeo, wMat, capCount);
     const dummy = new THREE.Object3D();
+    let capIdx = 0;
 
     for (let i = 0; i < count; i++) {
-      // Spread predominantly behind the bowler's end & flanks (Batting POV vista)
       const angle = -Math.PI * 0.92 + (i / Math.max(1, count - 1)) * Math.PI * 1.84;
       const dist = baseR + rand() * 24;
       const w = 6 + rand() * 11;
       const d = 6 + rand() * 9;
-      const h = 16 + rand() * maxH;
+      const h = 18 + rand() * maxH;
       dummy.position.set(Math.sin(angle) * dist, h * 0.5, -Math.cos(angle) * dist);
-      dummy.rotation.y = angle;
+      dummy.rotation.set(0, angle, 0);
       dummy.scale.set(w, h, d);
       dummy.updateMatrix();
       inst.setMatrixAt(i, dummy.matrix);
 
-      // Occasional warm rooftop beacon
-      if (i % 5 === 0) {
-        const cap = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, 1.1, d * 0.18), wMat);
-        cap.position.set(
+      if (i % 4 === 0 && capIdx < capCount) {
+        dummy.position.set(
           Math.sin(angle) * (dist - d * 0.48),
           h * 0.84,
           -Math.cos(angle) * (dist - d * 0.48)
         );
-        cap.rotation.y = angle;
-        group.add(cap);
+        dummy.rotation.set(0, angle, 0);
+        dummy.scale.set(w * 0.72, 1.15, d * 0.2);
+        dummy.updateMatrix();
+        caps.setMatrixAt(capIdx++, dummy.matrix);
       }
     }
     inst.instanceMatrix.needsUpdate = true;
     inst.computeBoundingSphere();
-    group.add(inst);
+    caps.count = capIdx;
+    caps.instanceMatrix.needsUpdate = true;
+    caps.computeBoundingSphere();
+    group.add(inst, caps);
   };
 
   // Helper: layered mountain / hill range silhouette wrapping the far arc
@@ -165,7 +171,6 @@ export function buildStadiumStyleExtras(stadiumId: StadiumId): StadiumStyleBundl
       const edgeFade = Math.sin(frac * Math.PI);
       let h = peakHeight * edgeFade;
       if (flatTop) {
-        // Iconic Table Mountain plateau profile
         const inPlateau = frac > 0.24 && frac < 0.76;
         h = inPlateau
           ? peakHeight * (0.94 + Math.sin(frac * 22) * 0.03)
@@ -197,7 +202,7 @@ export function buildStadiumStyleExtras(stadiumId: StadiumId): StadiumStyleBundl
   };
 
   if (stadiumId === 'mumbai') {
-    // Wankhede Twilight: electric-blue & gold LED ribbon + curved canopy ribs + coastal skyline
+    // Wankhede Twilight: electric-blue & gold concourse LED fascia + glowing canopy rim + coastal skyline
     ribbonColor = '#38BDF8';
     canopyColor = '#1E2A40';
     midDeckColor = '#0A162B';
@@ -209,109 +214,131 @@ export function buildStadiumStyleExtras(stadiumId: StadiumId): StadiumStyleBundl
       createLedRibbonTexture('#0EA5E9', '#FFC20F', 'NEXTGEN CRICKET')
     );
     const ribbon = new THREE.Mesh(
-      new THREE.CylinderGeometry(74.8, 74.8, 1.35, 64, 1, true),
+      new THREE.CylinderGeometry(75.7, 75.7, 1.32, 64, 1, true),
       new THREE.MeshBasicMaterial({ map: ribbonTex, side: THREE.BackSide })
     );
-    ribbon.position.y = 8.95;
+    ribbon.position.y = 7.95;
     group.add(ribbon);
 
-    // Coastal twilight skyline behind bowler's vista
-    addSkyline('#14233C', '#FFD08A', 22, 118, 36, 101);
+    // Subtle warm stadium under-canopy accent strip
+    const underCanopyGlow = new THREE.Mesh(
+      new THREE.TorusGeometry(73.7, 0.24, 6, 72),
+      new THREE.MeshBasicMaterial({ color: '#38BDF8' })
+    );
+    underCanopyGlow.rotation.x = Math.PI / 2;
+    underCanopyGlow.position.y = 20.55;
+    group.add(underCanopyGlow);
 
-    // Warm cantilevered roof ribs around the bowl
-    const ribGeo = new THREE.BoxGeometry(1.1, 0.7, 18);
-    const ribMat = new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.4, metalness: 0.5 });
-    const ribs = new THREE.InstancedMesh(ribGeo, ribMat, 24);
-    const dummy = new THREE.Object3D();
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      dummy.position.set(Math.sin(a) * 80.5, 16.5, -Math.cos(a) * 80.5);
-      dummy.rotation.y = -a;
-      dummy.updateMatrix();
-      ribs.setMatrixAt(i, dummy.matrix);
-    }
-    ribs.instanceMatrix.needsUpdate = true;
-    ribs.computeBoundingSphere();
-    group.add(ribs);
+    addSkyline('#14233C', '#FFD08A', 24, 118, 38, 101);
   } else if (stadiumId === 'london') {
-    // Lord's Green: Classic Victorian red-brick pavilion + white Media Centre + lush pitched roofs
+    // Lord's Green: Victorian brick pavilion + rounded Media Centre pod above concourse + park treeline
     ribbonColor = '#1E3A5F';
     canopyColor = '#284536';
-    midDeckColor = '#F1F5F9';
+    midDeckColor = '#E8ECEF';
     boardAccentA = '#15803D';
     boardAccentB = '#F1F5F9';
     showCornerTowers = true;
 
-    // Classic Victorian Pavilion facade behind bowler's end (slightly off-center so sightscreen stays clear)
+    // Classic Victorian Pavilion elevated on the bowler-end promenade
     const pavGroup = new THREE.Group();
-    pavGroup.position.set(-22, 0, -68);
-    pavGroup.lookAt(0, 0, 0);
+    pavGroup.position.set(-24, 7.2, -74.5);
+    pavGroup.lookAt(0, 7.2, 0);
 
-    const brickMat = new THREE.MeshStandardMaterial({ color: '#8C3126', roughness: 0.8 });
-    const creamMat = new THREE.MeshStandardMaterial({ color: '#F5EFE2', roughness: 0.55 });
-    const slateMat = new THREE.MeshStandardMaterial({ color: '#2F3B47', roughness: 0.65 });
+    const brickMat = new THREE.MeshStandardMaterial({ color: '#8C3126', roughness: 0.78 });
+    const creamMat = new THREE.MeshStandardMaterial({ color: '#F5EFE2', roughness: 0.52 });
+    const slateMat = new THREE.MeshStandardMaterial({ color: '#2F3B47', roughness: 0.62 });
 
-    const body = new THREE.Mesh(new THREE.BoxGeometry(28, 12.5, 9), brickMat);
-    body.position.y = 6.25;
-    const balcony = new THREE.Mesh(new THREE.BoxGeometry(29.2, 1.1, 10), creamMat);
-    balcony.position.y = 6.4;
+    const body = new THREE.Mesh(new THREE.BoxGeometry(28, 11.2, 8.6), brickMat);
+    body.position.y = 5.6;
+    const lowerColonnade = new THREE.Mesh(new THREE.BoxGeometry(29.0, 1.0, 9.8), creamMat);
+    lowerColonnade.position.y = 0.5;
+    const balcony = new THREE.Mesh(new THREE.BoxGeometry(29.2, 1.1, 10.2), creamMat);
+    balcony.position.y = 5.8;
     const cornice = new THREE.Mesh(new THREE.BoxGeometry(29.6, 0.9, 10.2), creamMat);
-    cornice.position.y = 12.4;
-    const roof = new THREE.Mesh(new THREE.BoxGeometry(28.8, 3.2, 8.6), slateMat);
-    roof.position.y = 14.3;
-    const turretGeo = new THREE.CylinderGeometry(1.1, 1.35, 6.2, 10);
+    cornice.position.y = 11.2;
+    const roof = new THREE.Mesh(new THREE.BoxGeometry(28.8, 3.0, 8.4), slateMat);
+    roof.position.y = 13.0;
+
+    // Multi-window colonnade accents
+    const winMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.2, metalness: 0.6 });
+    const winGeo = new THREE.BoxGeometry(1.8, 3.2, 0.25);
+    for (let w = -10; w <= 10; w += 4) {
+      const win = new THREE.Mesh(winGeo, winMat);
+      win.position.set(w, 8.4, 4.35);
+      pavGroup.add(win);
+    }
+
+    const turretGeo = new THREE.CylinderGeometry(1.1, 1.35, 6.0, 10);
     const turretL = new THREE.Mesh(turretGeo, creamMat);
-    turretL.position.set(-12.2, 15.2, 1.8);
+    turretL.position.set(-12.2, 14.0, 1.8);
     const turretR = new THREE.Mesh(turretGeo, creamMat);
-    turretR.position.set(12.2, 15.2, 1.8);
-    const spireGeo = new THREE.ConeGeometry(1.3, 3.2, 10);
+    turretR.position.set(12.2, 14.0, 1.8);
+    const spireGeo = new THREE.ConeGeometry(1.32, 3.2, 10);
     const spireL = new THREE.Mesh(spireGeo, slateMat);
-    spireL.position.set(-12.2, 19.8, 1.8);
+    spireL.position.set(-12.2, 18.4, 1.8);
     const spireR = new THREE.Mesh(spireGeo, slateMat);
-    spireR.position.set(12.2, 19.8, 1.8);
-    pavGroup.add(body, balcony, cornice, roof, turretL, turretR, spireL, spireR);
+    spireR.position.set(12.2, 18.4, 1.8);
+    pavGroup.add(body, lowerColonnade, balcony, cornice, roof, turretL, turretR, spireL, spireR);
     group.add(pavGroup);
 
-    // Iconic futuristic rounded white Media Centre pod on the opposite side behind the bowler's end
+    // Iconic futuristic curved white Media Centre pod on the opposite side
     const mediaGroup = new THREE.Group();
-    mediaGroup.position.set(22, 0, -68);
-    mediaGroup.lookAt(0, 0, 0);
+    mediaGroup.position.set(24, 7.2, -74.5);
+    mediaGroup.lookAt(0, 7.2, 0);
     const whitePodMat = new THREE.MeshStandardMaterial({
       color: '#F8FAFC',
-      roughness: 0.25,
-      metalness: 0.2,
+      roughness: 0.24,
+      metalness: 0.22,
     });
     const glassMat = new THREE.MeshStandardMaterial({
       color: '#1E3A5F',
       roughness: 0.14,
-      metalness: 0.72,
+      metalness: 0.78,
     });
-    const pod = new THREE.Mesh(new THREE.BoxGeometry(19, 5.8, 6.2), whitePodMat);
-    pod.position.y = 12.2;
-    const glassBand = new THREE.Mesh(new THREE.BoxGeometry(16.8, 2.8, 0.35), glassMat);
-    glassBand.position.set(0, 12.4, 3.05);
-    const legGeo = new THREE.CylinderGeometry(0.42, 0.52, 9.6, 8);
+    // Rounded horizontal capsule pod hull
+    const podHullGeo = new THREE.CylinderGeometry(3.2, 3.2, 15.5, 16);
+    podHullGeo.rotateZ(Math.PI / 2);
+    const podHull = new THREE.Mesh(podHullGeo, whitePodMat);
+    podHull.position.y = 10.6;
+    podHull.scale.set(1, 0.92, 1.15);
+
+    const endCapGeo = new THREE.SphereGeometry(3.18, 14, 12);
+    const capL = new THREE.Mesh(endCapGeo, whitePodMat);
+    capL.position.set(-7.75, 10.6, 0);
+    capL.scale.set(0.75, 0.92, 1.15);
+    const capR = new THREE.Mesh(endCapGeo, whitePodMat);
+    capR.position.set(7.75, 10.6, 0);
+    capR.scale.set(0.75, 0.92, 1.15);
+
+    const glassBand = new THREE.Mesh(new THREE.BoxGeometry(14.8, 2.7, 0.5), glassMat);
+    glassBand.position.set(0, 10.7, 3.45);
+    glassBand.rotation.x = -0.14;
+
+    const legGeo = new THREE.CylinderGeometry(0.45, 0.6, 8.8, 8);
     const legL = new THREE.Mesh(legGeo, slateMat);
-    legL.position.set(-6.8, 4.8, 0);
+    legL.position.set(-5.8, 4.4, -0.4);
     const legR = new THREE.Mesh(legGeo, slateMat);
-    legR.position.set(6.8, 4.8, 0);
-    mediaGroup.add(pod, glassBand, legL, legR);
+    legR.position.set(5.8, 4.4, -0.4);
+    mediaGroup.add(podHull, capL, capR, glassBand, legL, legR);
     group.add(mediaGroup);
 
-    // Distant lush park treeline ring
-    const treeGeo = new THREE.ConeGeometry(4.8, 11, 7);
-    const treeMat = new THREE.MeshStandardMaterial({ color: '#2D5A27', roughness: 0.92 });
-    const trees = new THREE.InstancedMesh(treeGeo, treeMat, 28);
+    // Distant lush park treeline ring with per-instance color variation
+    const treeGeo = new THREE.ConeGeometry(4.8, 12, 7);
+    const treeMat = new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.92 });
+    const trees = new THREE.InstancedMesh(treeGeo, treeMat, 32);
     const dummy = new THREE.Object3D();
-    for (let i = 0; i < 28; i++) {
-      const a = (i / 28) * Math.PI * 2;
-      const sc = 0.8 + ((i * 37) % 10) * 0.05;
-      dummy.position.set(Math.sin(a) * 102, 5.0 * sc, -Math.cos(a) * 102);
-      dummy.scale.set(sc, sc * 1.1, sc);
+    const treeCols = ['#2D5A27', '#35692E', '#254C21', '#3E7334'].map((c) => new THREE.Color(c));
+    for (let i = 0; i < 32; i++) {
+      const a = (i / 32) * Math.PI * 2;
+      const sc = 0.8 + ((i * 37) % 10) * 0.055;
+      dummy.position.set(Math.sin(a) * 105, 5.4 * sc, -Math.cos(a) * 105);
+      dummy.scale.set(sc, sc * 1.12, sc);
       dummy.updateMatrix();
       trees.setMatrixAt(i, dummy.matrix);
+      trees.setColorAt(i, treeCols[i % treeCols.length]);
     }
     trees.instanceMatrix.needsUpdate = true;
+    if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
     trees.computeBoundingSphere();
     group.add(trees);
   } else if (stadiumId === 'dubai') {
@@ -324,14 +351,14 @@ export function buildStadiumStyleExtras(stadiumId: StadiumId): StadiumStyleBundl
     showCornerTowers = false;
 
     const ringGlowMat = new THREE.MeshBasicMaterial({ color: '#F0F9FF' });
-    const ledRing = new THREE.Mesh(new THREE.TorusGeometry(73.2, 0.72, 10, 96), ringGlowMat);
+    const ledRing = new THREE.Mesh(new THREE.TorusGeometry(73.7, 0.72, 10, 96), ringGlowMat);
     ledRing.rotation.x = Math.PI / 2;
-    ledRing.position.y = 17.15;
+    ledRing.position.y = 20.65;
     group.add(ledRing);
 
     const haloTex = registerTex(createHaloSpriteTexture('#38BDF8'));
     const outerRim = new THREE.Mesh(
-      new THREE.TorusGeometry(73.5, 1.55, 8, 96),
+      new THREE.TorusGeometry(74.0, 1.55, 8, 96),
       new THREE.MeshBasicMaterial({
         color: '#38BDF8',
         transparent: true,
@@ -341,38 +368,44 @@ export function buildStadiumStyleExtras(stadiumId: StadiumId): StadiumStyleBundl
       })
     );
     outerRim.rotation.x = Math.PI / 2;
-    outerRim.position.y = 17.0;
+    outerRim.position.y = 20.5;
     group.add(outerRim);
 
     const ribbonTex = registerTex(
       createLedRibbonTexture('#38BDF8', '#78FF06', 'RING ARENA NIGHT')
     );
     const midRibbon = new THREE.Mesh(
-      new THREE.CylinderGeometry(74.8, 74.8, 1.45, 64, 1, true),
+      new THREE.CylinderGeometry(75.7, 75.7, 1.38, 64, 1, true),
       new THREE.MeshBasicMaterial({ map: ribbonTex, side: THREE.BackSide })
     );
-    midRibbon.position.y = 8.95;
+    midRibbon.position.y = 7.95;
     group.add(midRibbon);
 
-    // Subtle glowing roof light pods around the halo
+    const upperRibbon = new THREE.Mesh(
+      new THREE.CylinderGeometry(83.35, 83.35, 1.15, 64, 1, true),
+      new THREE.MeshBasicMaterial({ map: ribbonTex, side: THREE.BackSide })
+    );
+    upperRibbon.position.y = 13.22;
+    group.add(upperRibbon);
+
     for (let i = 0; i < 16; i++) {
       const a = (i / 16) * Math.PI * 2;
       const sp = new THREE.Sprite(
         new THREE.SpriteMaterial({
           map: haloTex,
           transparent: true,
-          opacity: 0.42,
+          opacity: 0.40,
           blending: THREE.AdditiveBlending,
           depthWrite: false,
           fog: false,
         })
       );
-      sp.position.set(Math.sin(a) * 72.5, 17.3, -Math.cos(a) * 72.5);
+      sp.position.set(Math.sin(a) * 73.2, 20.8, -Math.cos(a) * 73.2);
       sp.scale.set(16, 16, 1);
       group.add(sp);
     }
 
-    addSkyline('#091326', '#38BDF8', 18, 128, 32, 303);
+    addSkyline('#091326', '#38BDF8', 20, 128, 34, 303);
   } else if (stadiumId === 'capetown') {
     // Cape Town Table Mountain Oval: Iconic flat-top plateau bathed in golden sunset light
     ribbonColor = '#F59E0B';
@@ -382,17 +415,17 @@ export function buildStadiumStyleExtras(stadiumId: StadiumId): StadiumStyleBundl
     boardAccentB = '#38BDF8';
     showCornerTowers = true;
 
-    addMountainArc(148, '#4F3F4B', '#C97B55', 44, 34, true, 505);
-    addMountainArc(124, '#3A3A33', '#7A5440', 18, 28, false, 606);
+    addMountainArc(148, '#4F3F4B', '#C97B55', 46, 36, true, 505);
+    addMountainArc(124, '#3A3A33', '#7A5440', 21, 30, false, 606);
 
     const ribbonTex = registerTex(
       createLedRibbonTexture('#F59E0B', '#F97316', 'CAPE TOWN OVAL')
     );
     const ribbon = new THREE.Mesh(
-      new THREE.CylinderGeometry(74.8, 74.8, 1.15, 64, 1, true),
+      new THREE.CylinderGeometry(75.7, 75.7, 1.24, 64, 1, true),
       new THREE.MeshBasicMaterial({ map: ribbonTex, side: THREE.BackSide })
     );
-    ribbon.position.y = 8.9;
+    ribbon.position.y = 7.95;
     group.add(ribbon);
   } else {
     // Islamabad Margalla Ridge Ground: Layered rolling dusk hills + emerald/gold stadium fascia
@@ -403,17 +436,17 @@ export function buildStadiumStyleExtras(stadiumId: StadiumId): StadiumStyleBundl
     boardAccentB = '#10B981';
     showCornerTowers = true;
 
-    addMountainArc(138, '#1B3438', '#2E5955', 34, 36, false, 808);
-    addMountainArc(114, '#152A2C', '#1F423B', 19, 30, false, 909);
+    addMountainArc(138, '#1B3438', '#2E5955', 36, 36, false, 808);
+    addMountainArc(114, '#152A2C', '#1F423B', 20, 30, false, 909);
 
     const ribbonTex = registerTex(
       createLedRibbonTexture('#10B981', '#78FF06', 'MARGALLA RIDGE')
     );
     const ribbon = new THREE.Mesh(
-      new THREE.CylinderGeometry(74.8, 74.8, 1.25, 64, 1, true),
+      new THREE.CylinderGeometry(75.7, 75.7, 1.28, 64, 1, true),
       new THREE.MeshBasicMaterial({ map: ribbonTex, side: THREE.BackSide })
     );
-    ribbon.position.y = 8.9;
+    ribbon.position.y = 7.95;
     group.add(ribbon);
   }
 

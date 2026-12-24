@@ -1,0 +1,487 @@
+import * as THREE from 'three';
+import {
+  countGroupDrawStats,
+  createBoundaryPerimeter,
+  createBrickTexture,
+  createCrowdAtlasTexture,
+  createFloodLedTexture,
+  createFloodlightMast,
+  createHaloSpriteTexture,
+  createInstancedCrowdFromBands,
+  createMembraneTexture,
+  createOakTreesInstanced,
+  createResourceTracker,
+  createScallopedCanopyGeometry,
+  createSectorStripGeometry,
+  createSightscreenAssembly,
+  createVenueBoardTexture,
+  type CrowdBand,
+} from './components';
+import type { BuiltStadiumArchitecture, StadiumBuildContext } from './types';
+
+/**
+ * Lord's Cricket Ground (London, England) — "The Home of Cricket"
+ * Distinct asymmetric heritage composition (NOT a closed 360° concrete bowl!):
+ * - 1889–90 Victorian Red-Brick & Terracotta Pavilion (left-center bowler end)
+ *   with arched lower colonnade, double cream balconies, steep slate roof,
+ *   and twin domed clock turrets with weathervane spires
+ * - Iconic J.P. Morgan Media Centre (right-center bowler end) — futuristic white
+ *   monocoque aluminum capsule pod with raked dark glass viewing gallery on twin legs
+ * - Sweeping modern 3-tier Compton & Edrich stands with curved white fabric roofs
+ *   framing the flanks of the Media Centre & Pavilion
+ * - Traditional Grand / Mound Stand white scalloped marquee fabric tent arches
+ * - St John's Wood oak tree groves & low Georgian brick terrace skyline visible
+ *   through open heritage park gaps
+ * - Classic restrained green/white perimeter boards & 4 sleek swan-neck Lord's masts
+ */
+export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitecture {
+  const tracker = createResourceTracker();
+  const group = new THREE.Group();
+  const haloSprites: THREE.Sprite[] = [];
+  const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
+
+  // Classic restrained dark-green & white rope perimeter
+  group.add(
+    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#166534', '#F8FAFC', 44, '#F8FAFC', false)
+  );
+
+  // Venue-specific textures
+  const boardTex = tracker.trackTex(
+    createVenueBoardTexture(
+      ['LORD’S', 'HOME OF CRICKET', 'EST. 1814', 'MCC', 'ST JOHN’S WOOD', 'PAVILION END'],
+      '#143A24',
+      '#1A4A2E',
+      '#E2E8F0',
+      '#84CC16',
+      '#F8FAFC',
+      ctx.maxAniso
+    )
+  );
+  const crowdTex = tracker.trackTex(
+    createCrowdAtlasTexture(
+      ctx.maxAniso,
+      '#243D2C',
+      ['#F8FAFC', '#1E3A5F', '#CBD5E1', '#8C3126', '#14532D', '#E2E8F0', '#334155', '#FDE68A'],
+      24,
+      '#D6D3D1',
+      '#166534',
+      3311
+    )
+  );
+  const brickTex = tracker.trackTex(createBrickTexture(ctx.maxAniso, '#8C3126'));
+  const marqueeTex = tracker.trackTex(createMembraneTexture(ctx.maxAniso, '#FAF9F5', '#D6D3CD'));
+
+  // Shared materials
+  const boardMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      map: boardTex,
+      side: THREE.DoubleSide,
+      roughness: 0.68,
+    })
+  );
+  const seatingMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      map: crowdTex,
+      side: THREE.DoubleSide,
+      roughness: 0.92,
+      envMapIntensity: 0.16,
+    })
+  );
+  const brickMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.82 })
+  );
+  const creamMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#F5EFE2', roughness: 0.56 })
+  );
+  const slateMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#2F3B47', roughness: 0.62, metalness: 0.18 })
+  );
+  const concreteMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#D6D3D1', side: THREE.DoubleSide, roughness: 0.8 })
+  );
+  const marqueeMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      map: marqueeTex,
+      side: THREE.DoubleSide,
+      roughness: 0.45,
+      metalness: 0.04,
+      envMapIntensity: 0.35,
+    })
+  );
+  const greenHedgeMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#244A26', roughness: 0.95 })
+  );
+
+  // Low continuous classic green/white perimeter boards (all around field)
+  group.add(
+    new THREE.Mesh(
+      tracker.trackGeo(
+        createSectorStripGeometry(0, Math.PI * 2, 48, [[64.2, 0], [64.2, 1.18]], 4, 1)
+      ),
+      boardMat
+    )
+  );
+
+  // Asymmetric Stand Arcs — leaving open heritage park sightlines between buildings!
+  const modernStands = [
+    // Compton & Edrich sweeping modern curved 3-tier stands (bowler-end flanks)
+    { start: 0.56, len: 1.04, tiers: 3, roofType: 'curved' as const },  // East / Edrich Stand
+    { start: -1.62, len: 1.04, tiers: 3, roofType: 'curved' as const }, // West / Compton Stand
+    // Grand Stand & Mound Stand with white scalloped fabric tent marquee roofs
+    { start: 1.78, len: 1.28, tiers: 2, roofType: 'marquee' as const }, // South-East Grandstand
+    { start: -3.06, len: 1.28, tiers: 2, roofType: 'marquee' as const },// South-West Mound Stand
+  ];
+
+  const crowdBands: CrowdBand[] = [];
+
+  for (const st of modernStands) {
+    const g = new THREE.Group();
+    const isThree = st.tiers === 3;
+
+    // Lower deck (limestone/cream backing)
+    const lowerProfile: Array<[number, number]> = [[65.2, 1.2], [68.2, 3.6], [71.2, 5.8], [73.6, 7.6]];
+    g.add(
+      new THREE.Mesh(
+        tracker.trackGeo(createSectorStripGeometry(st.start, st.len, 10, lowerProfile, 1.2, 0.85)),
+        seatingMat
+      )
+    );
+
+    // Cream architectural fascia band
+    g.add(
+      new THREE.Mesh(
+        tracker.trackGeo(createSectorStripGeometry(st.start, st.len, 10, [[73.4, 7.5], [73.4, 8.8]], 1, 1)),
+        creamMat
+      )
+    );
+
+    // Mid deck
+    const midProfile: Array<[number, number]> = [[73.8, 8.85], [76.5, 11.1], [79.2, 13.2]];
+    g.add(
+      new THREE.Mesh(
+        tracker.trackGeo(createSectorStripGeometry(st.start, st.len, 10, midProfile, 1.1, 0.65)),
+        seatingMat
+      )
+    );
+
+    const shellTopY = isThree ? 18.6 : 13.6;
+    const shellTopR = isThree ? 85.8 : 80.2;
+
+    if (isThree) {
+      g.add(
+        new THREE.Mesh(
+          tracker.trackGeo(createSectorStripGeometry(st.start, st.len, 10, [[79.0, 13.1], [79.0, 14.2]], 1, 1)),
+          creamMat
+        )
+      );
+      g.add(
+        new THREE.Mesh(
+          tracker.trackGeo(
+            createSectorStripGeometry(st.start, st.len, 10, [[79.5, 14.25], [82.4, 16.5], [85.2, 18.6]], 1.3, 0.65)
+          ),
+          seatingMat
+        )
+      );
+    }
+
+    // Back exterior limestone/brick facade shell (strictly behind all seating tiers)
+    g.add(
+      new THREE.Mesh(
+        tracker.trackGeo(
+          createSectorStripGeometry(
+            st.start,
+            st.len,
+            10,
+            [[shellTopR, 0], [shellTopR, shellTopY], [shellTopR - 1.2, shellTopY]],
+            1,
+            1
+          )
+        ),
+        concreteMat
+      )
+    );
+
+    // Signature roof: either smooth sweeping Compton/Edrich fabric shell or Mound Stand marquee tents!
+    if (st.roofType === 'curved') {
+      g.add(
+        new THREE.Mesh(
+          tracker.trackGeo(
+            createScallopedCanopyGeometry(
+              st.start - 0.02,
+              st.len + 0.04,
+              12,
+              71.5,
+              86.5,
+              19.4,
+              18.2,
+              1,
+              0.7,
+              0.2
+            )
+          ),
+          marqueeMat
+        )
+      );
+    } else {
+      // Iconic white scalloped Mound Stand fabric peaks
+      g.add(
+        new THREE.Mesh(
+          tracker.trackGeo(
+            createScallopedCanopyGeometry(
+              st.start - 0.02,
+              st.len + 0.04,
+              16,
+              68.4,
+              81.5,
+              14.6,
+              16.2,
+              4,
+              1.65,
+              0.55
+            )
+          ),
+          marqueeMat
+        )
+      );
+    }
+
+    group.add(g);
+
+    crowdBands.push({
+      thetaStart: st.start + 0.05,
+      thetaLen: st.len - 0.1,
+      rows: [
+        [67.2, 2.75], [70.2, 5.05],
+        [75.4, 10.15], [78.0, 12.25],
+        ...(isThree ? [[81.2, 15.6] as [number, number], [84.0, 17.7] as [number, number]] : []),
+      ],
+    });
+  }
+
+  // Low traditional green landscaped garden banks in the gaps behind bowler end
+  for (const gapAngle of [-0.52, 0.0, 0.44]) {
+    const bank = new THREE.Mesh(
+      tracker.trackGeo(
+        createSectorStripGeometry(gapAngle - 0.1, 0.2, 4, [[64.6, 0.1], [68.0, 1.5], [74.0, 1.5]], 1, 1)
+      ),
+      greenHedgeMat
+    );
+    group.add(bank);
+  }
+
+  // === ICONIC LANDMARK 1: 1889–90 Victorian Red-Brick Pavilion (bowler-end left) ===
+  const pavGroup = new THREE.Group();
+  pavGroup.position.set(-22.5, 0, -70.5);
+  pavGroup.lookAt(0, 0, 0);
+
+  const pavBase = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(31.5, 1.2, 11.4)), creamMat);
+  pavBase.position.y = 0.6;
+  const pavBody = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(30.4, 14.2, 9.8)), brickMat);
+  pavBody.position.y = 8.2;
+
+  // Ornate cream projecting double viewing balconies
+  const lowerBalcony = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(31.4, 1.15, 11.8)), creamMat);
+  lowerBalcony.position.y = 6.2;
+  const upperBalcony = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(31.4, 1.05, 11.6)), creamMat);
+  upperBalcony.position.y = 10.6;
+  const cornice = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(32.0, 1.1, 11.2)), creamMat);
+  cornice.position.y = 15.2;
+
+  // Arched Victorian window recesses across both gallery floors
+  const winMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.2, metalness: 0.6 })
+  );
+  const winGeo = tracker.trackGeo(new THREE.BoxGeometry(2.0, 3.0, 0.35));
+  for (let wx = -12; wx <= 12; wx += 4) {
+    const w1 = new THREE.Mesh(winGeo, winMat);
+    w1.position.set(wx, 8.3, 4.95);
+    const w2 = new THREE.Mesh(winGeo, winMat);
+    w2.position.set(wx, 12.8, 4.95);
+    pavGroup.add(w1, w2);
+  }
+
+  // Steep pitched slate roof + central heritage gable
+  const roofMesh = new THREE.Mesh(
+    tracker.trackGeo(new THREE.CylinderGeometry(0.4, 19.6, 5.2, 4, 1).rotateY(Math.PI / 4)),
+    slateMat
+  );
+  roofMesh.scale.set(1.16, 1, 0.42);
+  roofMesh.position.y = 18.0;
+
+  // Twin corner domed clock turrets & slender spires
+  const turretGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.35, 1.65, 8.2, 10));
+  const domeGeo = tracker.trackGeo(new THREE.SphereGeometry(1.5, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55));
+  const spireGeo = tracker.trackGeo(new THREE.ConeGeometry(0.26, 3.2, 6));
+  const clockFaceMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: '#FEF3C7' }));
+  const clockGeo = tracker.trackGeo(new THREE.CircleGeometry(0.65, 12));
+
+  for (const sx of [-13.4, 13.4]) {
+    const turret = new THREE.Mesh(turretGeo, brickMat);
+    turret.position.set(sx, 18.4, 2.2);
+    const trim = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(1.65, 1.65, 0.55, 10)), creamMat);
+    trim.position.set(sx, 21.8, 2.2);
+    const dome = new THREE.Mesh(domeGeo, slateMat);
+    dome.position.set(sx, 22.0, 2.2);
+    const spire = new THREE.Mesh(spireGeo, creamMat);
+    spire.position.set(sx, 24.4, 2.2);
+    const clock = new THREE.Mesh(clockGeo, clockFaceMat);
+    clock.position.set(sx, 19.4, 3.72);
+    pavGroup.add(turret, trim, dome, spire, clock);
+  }
+
+  // Central cream cupola crest (subtle nod to Lord's iconic roof crest)
+  const centerClock = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(3.4, 3.4, 1.6)), creamMat);
+  centerClock.position.set(0, 17.5, 3.8);
+  const centerFace = new THREE.Mesh(clockGeo, clockFaceMat);
+  centerFace.position.set(0, 17.6, 4.65);
+
+  pavGroup.add(pavBase, pavBody, lowerBalcony, upperBalcony, cornice, roofMesh, centerClock, centerFace);
+  group.add(pavGroup);
+
+  // === ICONIC LANDMARK 2: J.P. Morgan Media Centre Pod (bowler-end right) ===
+  const mediaGroup = new THREE.Group();
+  mediaGroup.position.set(22.5, 0, -70.5);
+  mediaGroup.lookAt(0, 0, 0);
+
+  const podMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#F8FAFC',
+      roughness: 0.2,
+      metalness: 0.28,
+      envMapIntensity: 0.72,
+    })
+  );
+  const podGlassMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#0E243D',
+      roughness: 0.12,
+      metalness: 0.85,
+      envMapIntensity: 0.9,
+    })
+  );
+  // Sculptural semi-monocoque aluminum shell elevated on angled twin pylons
+  const podHullGeo = tracker.trackGeo(new THREE.CylinderGeometry(4.2, 4.2, 18.5, 20).rotateZ(Math.PI / 2));
+  const podHull = new THREE.Mesh(podHullGeo, podMat);
+  podHull.position.set(0, 13.8, 0);
+  podHull.scale.set(1, 0.92, 1.18);
+
+  const endCapGeo = tracker.trackGeo(new THREE.SphereGeometry(4.16, 16, 12));
+  const capL = new THREE.Mesh(endCapGeo, podMat);
+  capL.position.set(-9.2, 13.8, 0);
+  capL.scale.set(0.82, 0.92, 1.18);
+  const capR = new THREE.Mesh(endCapGeo, podMat);
+  capR.position.set(9.2, 13.8, 0);
+  capR.scale.set(0.82, 0.92, 1.18);
+
+  // Raked wrap-around panoramic commentary window facing the pitch
+  const podWindow = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(17.5, 3.6, 0.8)), podGlassMat);
+  podWindow.position.set(0, 13.9, 4.42);
+  podWindow.rotation.x = -0.18;
+
+  // Sleek concrete-clad lift towers & angled legs
+  const legGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.82, 1.18, 12.2, 10));
+  const legL = new THREE.Mesh(legGeo, concreteMat);
+  legL.position.set(-6.8, 6.1, -0.6);
+  legL.rotation.z = -0.08;
+  const legR = new THREE.Mesh(legGeo, concreteMat);
+  legR.position.set(6.8, 6.1, -0.6);
+  legR.rotation.z = 0.08;
+  const plinthBox = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(16.0, 2.2, 6.2)), creamMat);
+  plinthBox.position.set(0, 1.1, -0.8);
+
+  mediaGroup.add(podHull, capL, capR, podWindow, legL, legR, plinthBox);
+  group.add(mediaGroup);
+
+  // Instanced GPU-animated crowd strictly inside Compton/Edrich/Grand/Mound stands
+  const crowd = createInstancedCrowdFromBands(
+    crowdBands,
+    ctx.crowdCount,
+    ['#F8FAFC', '#1E3A5F', '#E2E8F0', '#166534', '#991B1B', '#CBD5E1'],
+    tracker,
+    4044
+  );
+  group.add(crowd.mesh);
+
+  // St John's Wood mature broadleaf oak tree grove surrounding the open heritage ground
+  const oakPlacements: Array<{ x: number; z: number; scale: number }> = [];
+  for (let i = 0; i < 38; i++) {
+    const a = (i / 38) * Math.PI * 2;
+    const dist = 94 + ((i * 29) % 18);
+    const sc = 0.85 + ((i * 17) % 10) * 0.05;
+    oakPlacements.push({ x: Math.sin(a) * dist, z: -Math.cos(a) * dist, scale: sc });
+  }
+  // Extra visible oaks peeking directly through the bowler-end Nursery gap between Pavilion & Media Centre
+  oakPlacements.push(
+    { x: -3.5, z: -84, scale: 1.18 },
+    { x: 3.8, z: -88, scale: 1.28 },
+    { x: 0.2, z: -92, scale: 1.12 },
+    { x: -46, z: -78, scale: 1.15 },
+    { x: 46, z: -78, scale: 1.2 }
+  );
+  group.add(createOakTreesInstanced(tracker, oakPlacements));
+
+  // Traditional painted white timber sightscreen
+  if (ctx.includeSightscreen) {
+    group.add(createSightscreenAssembly(tracker, ctx.maxAniso, '#143A24', '#F8FAFC', true));
+  }
+
+  // 4 Iconic Sleek Curved Swan-Neck Retractable-Style Lord's Floodlight Masts
+  const floodGlowMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: ctx.floodlightColor }));
+  floodGlowMaterials.push(floodGlowMat);
+  const floodLedTex = tracker.trackTex(createFloodLedTexture(5, 3));
+  const haloTex = tracker.trackTex(createHaloSpriteTexture('#FFFFFF'));
+  const towerPositions: Array<[number, number]> = [
+    [-54, -76],
+    [54, -76],
+    [-68, 56],
+    [68, 56],
+  ];
+  for (const [tx, tz] of towerPositions) {
+    group.add(
+      createFloodlightMast(
+        tx,
+        tz,
+        36,
+        'curved_lords',
+        floodGlowMat,
+        haloTex,
+        floodLedTex,
+        tracker,
+        haloSprites,
+        ctx.floodHaloOpacity,
+        '#E2E8F0',
+        '#334155',
+        0.95
+      )
+    );
+  }
+
+  const drawStats = countGroupDrawStats(group);
+
+  return {
+    stadiumId: 'london',
+    group,
+    meta: {
+      canopyColor: '#FAF9F5',
+      midDeckColor: '#E8ECEF',
+      boardAccentA: '#166534',
+      boardAccentB: '#F8FAFC',
+      floodlightColor: ctx.floodlightColor,
+      floodHaloOpacity: ctx.floodHaloOpacity,
+      towerCount: towerPositions.length,
+      hasRingOfFire: false,
+      architectureSummary:
+        'Open-gap heritage ground with 1889 Victorian brick clock-turret Pavilion, elevated curved white Media Centre pod, Compton/Edrich & marquee Mound stands, oak tree groves, and 4 curved swan-neck masts.',
+    },
+    crowdUniforms: [crowd.uniforms],
+    floodGlowMaterials,
+    haloSprites,
+    stats: {
+      meshCount: drawStats.meshCount,
+      instancedMeshCount: drawStats.instancedMeshCount,
+      crowdCount: crowd.count,
+      textureCount: tracker.getTextureCount(),
+    },
+    dispose: () => tracker.disposeAll(),
+  };
+}

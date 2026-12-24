@@ -2,17 +2,16 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
-  createBoardTexture,
-  createCrowdTexture,
-  createFloodlightTower,
-  createOutfieldTexture,
-  createSkyTexture,
   createStrikerBatterRig,
   createWillowTexture,
   detectSoftwareGL,
-  getTonePalette,
 } from '../game/cricket3DScene';
-import { buildStadiumStyleExtras, createHaloSpriteTexture } from '../game/stadiumStyles';
+import {
+  createSoftShadowTexture,
+  createStadiumEnvironment,
+  getTonePalette,
+  type TonePalette,
+} from '../game/stadiumEnvironment';
 import type { StadiumId } from '../game/types';
 
 interface HomeHero3DProps {
@@ -47,8 +46,8 @@ function createJerseyBackTexture(): THREE.CanvasTexture {
 }
 
 /**
- * Lightweight Home Screen 3D stadium & player hero stage reusing the exact
- * existing StrikerBatterRig and procedural stadium assets from cricket3DScene.
+ * Home Screen 3D stadium & player hero stage sharing the upgraded semi-realistic
+ * 3-tier stadium environment and exact StrikerBatterRig.
  * Fully disposes all WebGL resources on unmount so gameplay & camera tracking
  * have 100% GPU headroom.
  */
@@ -130,18 +129,6 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
       envTarget = null;
     }
 
-    // Deep-blue twilight stadium atmosphere inspired by the Home Screen reference
-    const basePalette = getTonePalette('dusk');
-    const heroPalette = {
-      ...basePalette,
-      skyTop: '#061B49',
-      skyMid: '#0D438E',
-      skyHorizon: '#2D7EC8',
-      fog: '#143F7A',
-      fogDensity: 0.0052,
-    };
-    scene.fog = new THREE.FogExp2(heroPalette.fog, heroPalette.fogDensity);
-
     const camera = new THREE.PerspectiveCamera(56, initW / initH, 0.15, 260);
 
     // Warm/cool 3-point stadium lighting harmonized with the blue floodlit night sky
@@ -161,6 +148,8 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
       keyLight.shadow.camera.top = d;
       keyLight.shadow.camera.bottom = -d;
       keyLight.shadow.bias = -0.0006;
+      keyLight.shadow.normalBias = 0.025;
+      keyLight.shadow.radius = 2.4;
     }
     scene.add(keyLight);
 
@@ -173,128 +162,92 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
     softFill.position.set(8, 6, 12);
     scene.add(softFill);
 
-    // Sky dome (existing procedural sky builder)
-    const skyTex = ownTex(createSkyTexture(heroPalette, 'dusk'));
-    const skyMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(200, 24, 16),
-      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, fog: false })
-    );
-    scene.add(skyMesh);
+    // Deep-blue twilight stadium atmosphere inspired by the Home Screen reference
+    const baseDusk = getTonePalette('dusk');
+    const heroPaletteOverride: Partial<TonePalette> = {
+      ...baseDusk,
+      skyTop: '#061B49',
+      skyMid: '#0D438E',
+      skyHorizon: '#2D7EC8',
+      fog: '#143F7A',
+      fogDensity: 0.0052,
+      hemiSky: '#7CC4FF',
+      hemiGround: '#1F5C2D',
+      hemiIntensity: 1.3,
+      ambientBoost: 0,
+      sunColor: '#FFF1D4',
+      sunIntensity: 2.45,
+      sunPos: [16, 28, -20],
+      rimColor: '#60A5FA',
+      rimIntensity: 1.45,
+      rimPos: [-10, 10, 14],
+      floodlightColor: '#F0F9FF',
+      floodHaloOpacity: 0.44,
+      exposure: 1.14,
+      skyTone: 'dusk',
+    };
 
-    // Outfield lush stadium turf (existing procedural grass stripes builder)
-    const outfieldTex = ownTex(createOutfieldTexture('rgba(20, 72, 34, 0.14)', maxAniso));
-    const outfieldMat = new THREE.MeshStandardMaterial({
-      map: outfieldTex,
-      roughness: 0.94,
-      metalness: 0.0,
-      envMapIntensity: 0.22,
+    const stadiumEnv = createStadiumEnvironment({
+      scene,
+      renderer,
+      hemiLight,
+      sunLight: keyLight,
+      rimLight,
+      maxAniso,
+      includePitch: false,
+      includeSightscreen: false,
+      includeMarkings: false,
+      crowdCount: 768,
+      initialStadiumId: stadiumId,
+      initialPaletteOverride: heroPaletteOverride,
     });
-    const outfield = new THREE.Mesh(new THREE.CircleGeometry(78, 64), outfieldMat);
-    outfield.rotation.x = -Math.PI / 2;
-    outfield.receiveShadow = true;
-    scene.add(outfield);
 
-    // Boundary rope
-    const rope = new THREE.Mesh(
-      new THREE.TorusGeometry(62, 0.14, 8, 96),
-      new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.6 })
-    );
-    rope.rotation.x = Math.PI / 2;
-    rope.position.y = 0.09;
-    scene.add(rope);
+    // Soft radial contact shadow shared with player rig
+    const softShadowTex = ownTex(createSoftShadowTexture());
+    const actorShadowMat = new THREE.MeshBasicMaterial({
+      map: softShadowTex,
+      transparent: true,
+      opacity: 0.48,
+      depthWrite: false,
+    });
 
-    // Perimeter boards (existing builder)
-    const boardTex = ownTex(createBoardTexture('#38BDF8', '#FFC20F'));
-    const boardMesh = new THREE.Mesh(
-      new THREE.CylinderGeometry(64.5, 64.5, 1.35, 64, 1, true),
-      new THREE.MeshStandardMaterial({ map: boardTex, side: THREE.BackSide, roughness: 0.6 })
-    );
-    boardMesh.position.y = 0.68;
-    scene.add(boardMesh);
-
-    // Lower & upper stadium crowd bowls (existing builder)
-    const crowdTex = ownTex(createCrowdTexture());
-    const lowerBowl = new THREE.Mesh(
-      new THREE.CylinderGeometry(74, 65, 8.2, 64, 1, true),
-      new THREE.MeshStandardMaterial({
-        map: crowdTex,
-        side: THREE.BackSide,
-        roughness: 0.9,
-        envMapIntensity: 0.2,
-      })
-    );
-    lowerBowl.position.y = 4.1;
-    scene.add(lowerBowl);
-
-    const midDeck = new THREE.Mesh(
-      new THREE.CylinderGeometry(77, 74, 1.1, 64, 1, true),
-      new THREE.MeshStandardMaterial({ color: '#0A1E3E', side: THREE.BackSide, roughness: 0.5 })
-    );
-    midDeck.position.y = 8.6;
-    scene.add(midDeck);
-
-    const upperBowl = new THREE.Mesh(
-      new THREE.CylinderGeometry(86, 76, 7.6, 64, 1, true),
-      new THREE.MeshStandardMaterial({
-        map: crowdTex,
-        side: THREE.BackSide,
-        roughness: 0.9,
-        envMapIntensity: 0.2,
-      })
-    );
-    upperBowl.position.y = 12.8;
-    scene.add(upperBowl);
-
-    const canopy = new THREE.Mesh(
-      new THREE.RingGeometry(72, 90, 64),
-      new THREE.MeshStandardMaterial({
-        color: '#1E2A40',
-        side: THREE.DoubleSide,
-        roughness: 0.55,
-        metalness: 0.3,
-      })
-    );
-    canopy.rotation.x = Math.PI / 2;
-    canopy.position.y = 17.0;
-    scene.add(canopy);
-
-    // Reuse existing stadium architectural style bundle
-    const styleBundle = buildStadiumStyleExtras(stadiumId);
-    scene.add(styleBundle.group);
-
-    // Hero floodlight towers framing left & right behind the stadium bowl
-    const floodGlowMat = new THREE.MeshBasicMaterial({ color: '#F0F9FF' });
-    const towerHaloTex = ownTex(createHaloSpriteTexture('#BFE3FF'));
-    const towerPositions: Array<[number, number]> = [
-      [-52, -74],
-      [54, -74],
-    ];
-    for (const [tx, tz] of towerPositions) {
-      scene.add(createFloodlightTower(tx, tz, floodGlowMat, towerHaloTex));
-    }
-
-    // Reuse the EXACT existing 3D cricket player model (helmet, grille, blue jersey, pads, bat)
+    // Reuse the upgraded rigged 3D cricket player model (helmet, grille, pads, gloves, bat)
     const willowTex = ownTex(createWillowTexture());
-    const striker = createStrikerBatterRig(willowTex);
+    const striker = createStrikerBatterRig(willowTex, actorShadowMat);
 
-    // Slight heroic upright posture + natural resting bat angle matching the reference silhouette
-    striker.batPivot.position.set(0.27, 0.92, 0.08);
-    striker.batPivot.rotation.set(0.16, 0.24, 0.22);
+    // Heroic upright stance facing the floodlit stadium bowl (matching Home Screen visual reference)
+    striker.skeleton.spine.rotation.x = 0.04;
+    striker.skeleton.head.rotation.x = -0.04;
+    striker.skeleton.upperArmL.rotation.set(-0.08, 0, 0.14);
+    striker.skeleton.forearmL.rotation.set(-0.22, 0, -0.08);
+    striker.skeleton.upperArmR.rotation.set(-0.06, 0, -0.16);
+    striker.skeleton.forearmR.rotation.set(-0.18, 0, 0.06);
+    striker.skeleton.thighL.rotation.z = 0.06;
+    striker.skeleton.thighR.rotation.z = -0.06;
+    striker.skeleton.kneeL.rotation.x = 0.03;
+    striker.skeleton.kneeR.rotation.x = 0.03;
+    striker.skeleton.pelvis.position.y += 0.007;
 
-    // Non-destructive rear jersey print decal (NEXTGEN / 18) on the back of the existing torso
+    // Natural resting bat held alongside right leg matching the reference silhouette
+    striker.batPivot.position.set(0.28, 0.79, 0.06);
+    striker.batPivot.rotation.set(0.08, 0.22, 0.18);
+
+    // Rear jersey print decal (NEXTGEN / 18) mounted directly to the spine bone so it tracks breathing/posture
     const jerseyBackTex = ownTex(createJerseyBackTexture());
     const backPrint = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.38, 0.38),
+      new THREE.PlaneGeometry(0.28, 0.28),
       new THREE.MeshBasicMaterial({
         map: jerseyBackTex,
         transparent: true,
         depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
       })
     );
-    // Torso sits at (0, 1.18, 0.04) depth 0.24 rotated x=0.14; local -Z faces camera after PI flip
-    backPrint.position.set(0, 1.21, -0.084);
-    backPrint.rotation.set(0.14, Math.PI, 0);
-    striker.root.add(backPrint);
+    // Upper-back torso surface in spine local space measures z = -0.1395; offset slightly to -0.145
+    backPrint.position.set(0, 0.28, -0.145);
+    backPrint.rotation.set(0, Math.PI, 0);
+    striker.skeleton.spine.add(backPrint);
 
     // Hero rear 3/4 stance facing the floodlit stadium bowl
     striker.root.rotation.y = Math.PI + 0.28;
@@ -342,6 +295,15 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
 
     applyLayout(initW, initH);
 
+    // Pre-compile WebGL shaders before first rendered frame on hardware GPUs
+    if (!isSoftwareGl) {
+      try {
+        renderer.compile(scene, camera);
+      } catch {
+        // Ignore non-fatal shader compile prewarm errors
+      }
+    }
+
     const onResize = () => {
       if (disposed || !mountRef.current) return;
       const w = Math.max(1, mountRef.current.clientWidth || window.innerWidth);
@@ -387,13 +349,16 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
       elapsed += dt;
 
       if (!reducedMotion) {
-        // Gentle stadium life: subtle breathing + micro parallax sway
-        const breath = Math.sin(elapsed * 1.45) * 0.008;
-        striker.root.position.y = breath;
-        striker.batPivot.rotation.z = 0.22 + Math.sin(elapsed * 1.1) * 0.025;
+        // Gentle stadium life: subtle breathing + chest rise + micro parallax sway + GPU crowd wave
+        const breath = Math.sin(elapsed * 1.45);
+        striker.skeleton.spine.rotation.x = 0.04 + breath * 0.015;
+        striker.batPivot.rotation.z = 0.18 + Math.sin(elapsed * 1.1) * 0.022;
         camera.position.x = camBasePos.x + Math.sin(elapsed * 0.42) * 0.07;
         camera.position.y = camBasePos.y + Math.sin(elapsed * 0.6) * 0.025;
         camera.lookAt(camTarget);
+        stadiumEnv.updateAtmosphere(elapsed, 0.14);
+      } else {
+        stadiumEnv.updateAtmosphere(0, 0.06);
       }
 
       renderer.render(scene, camera);
@@ -423,16 +388,31 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
       if (fenceTimer) clearTimeout(fenceTimer);
       if (pauseTimer) clearTimeout(pauseTimer);
 
-      styleBundle.dispose();
+      stadiumEnv.dispose();
+      striker.dispose();
+      actorShadowMat.dispose();
       envTarget?.dispose();
       ownedTextures.forEach((t) => t.dispose());
+      const disposedGeos = new Set<THREE.BufferGeometry>();
+      const disposedMats = new Set<THREE.Material>();
       scene.traverse((obj) => {
         if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
-          obj.geometry.dispose();
+          if (!disposedGeos.has(obj.geometry)) {
+            disposedGeos.add(obj.geometry);
+            obj.geometry.dispose();
+          }
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-          for (const m of mats) m?.dispose();
+          for (const m of mats) {
+            if (m && !disposedMats.has(m)) {
+              disposedMats.add(m);
+              m.dispose();
+            }
+          }
         } else if (obj instanceof THREE.Sprite) {
-          obj.material.dispose();
+          if (!disposedMats.has(obj.material)) {
+            disposedMats.add(obj.material);
+            obj.material.dispose();
+          }
         }
       });
       renderer.dispose();
