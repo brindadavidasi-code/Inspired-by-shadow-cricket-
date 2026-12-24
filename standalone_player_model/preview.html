@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NextGen Cricket — Standalone 3D Batsman Viewer</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0c1f3d; color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; }
+    #hud { position: fixed; top: 14px; left: 14px; background: rgba(7, 18, 38, 0.82); border: 1px solid rgba(56, 189, 248, 0.4); border-radius: 10px; padding: 12px 16px; max-width: 340px; backdrop-filter: blur(8px); }
+    #hud h1 { margin: 0 0 4px; font-size: 15px; color: #fff; }
+    #hud p { margin: 2px 0; font-size: 12px; color: #cbd5e1; }
+    #btns { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+    button { background: rgba(14, 31, 58, 0.9); color: #f8fafc; border: 1px solid rgba(56, 189, 248, 0.5); border-radius: 8px; padding: 8px 14px; font-size: 12px; font-weight: 600; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="hud">
+    <h1>NextGen Cricket — Standalone 3D Batsman</h1>
+    <p id="stats">Loading nextgen_batsman_v1.glb...</p>
+  </div>
+  <div id="btns">
+    <button data-view="front">Front</button>
+    <button data-view="side">Side</button>
+    <button data-view="rear">Rear</button>
+    <button data-view="threequarter">3/4 View</button>
+    <button data-view="closeup">Close-Up</button>
+  </div>
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.08;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#1a3966');
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.05, 50);
+    camera.position.set(2.5, 1.25, 2.95);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0.9, 0);
+    controls.enableDamping = true;
+
+    scene.add(new THREE.HemisphereLight('#b8dcff', '#2c5c32', 1.15));
+    const key = new THREE.DirectionalLight('#fff5e0', 2.4);
+    key.position.set(2.8, 4.6, 3.6);
+    key.castShadow = true;
+    scene.add(key);
+    const fill = new THREE.DirectionalLight('#93c5fd', 0.95);
+    fill.position.set(-3.2, 2.2, 2.4);
+    scene.add(fill);
+    const rim = new THREE.DirectionalLight('#60a5fa', 1.65);
+    rim.position.set(-1.6, 3.4, -3.5);
+    scene.add(rim);
+
+    const pedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.18, 1.24, 0.06, 48),
+      new THREE.MeshStandardMaterial({ color: '#2f6e31', roughness: 0.88 })
+    );
+    pedestal.position.y = -0.03;
+    pedestal.receiveShadow = true;
+    scene.add(pedestal);
+
+    new GLTFLoader().load('./nextgen_batsman_v1.glb', (gltf) => {
+      let tris = 0, bones = 0;
+      gltf.scene.traverse((o) => {
+        if (o.isBone) bones++;
+        if (o.isMesh) {
+          o.castShadow = true; o.receiveShadow = true;
+          tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3;
+        }
+      });
+      scene.add(gltf.scene);
+      document.getElementById('stats').textContent = `${Math.round(tris).toLocaleString()} tris • ${bones} bones • Drag to orbit, scroll to zoom`;
+    });
+
+    const VIEWS = {
+      front: { pos: [0, 1.02, 4.1], look: [0, 0.9, 0] },
+      side: { pos: [4.1, 1.02, 0], look: [0, 0.9, 0] },
+      rear: { pos: [0, 1.02, -4.1], look: [0, 0.9, 0] },
+      threequarter: { pos: [2.75, 1.24, 3.05], look: [0, 0.9, 0] },
+      closeup: { pos: [0.36, 1.54, 1.38], look: [0, 1.44, 0.04] },
+    };
+    document.querySelectorAll('button[data-view]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = VIEWS[btn.dataset.view];
+        camera.position.set(...v.pos);
+        controls.target.set(...v.look);
+        controls.update();
+      });
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+  </script>
+</body>
+</html>

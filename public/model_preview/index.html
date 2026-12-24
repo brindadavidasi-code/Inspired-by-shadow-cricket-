@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NextGen Cricket — Standalone 3D Model Preview</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #071226; color: #e2e8f0; font-family: system-ui, -apple-system, sans-serif; }
+    #topbar {
+      position: fixed; top: 0; left: 0; right: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 16px; background: rgba(7, 18, 38, 0.92);
+      border-bottom: 1px solid rgba(56, 189, 248, 0.35); backdrop-filter: blur(8px);
+      flex-wrap: wrap;
+    }
+    #topbar h1 { margin: 0; font-size: 15px; color: #fff; }
+    #topbar small { color: #7dd3fc; display: block; font-size: 11px; }
+    .tabs, .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    button, a.btn {
+      background: #0f2547; color: #f8fafc; border: 1px solid rgba(56, 189, 248, 0.45);
+      border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 600;
+      cursor: pointer; text-decoration: none;
+    }
+    button.active, button:hover, a.btn:hover { background: #1d4ed8; border-color: #60a5fa; }
+    #viewer3d { position: fixed; inset: 0; padding-top: 56px; }
+    #camBtns {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); z-index: 15;
+      display: flex; gap: 8px; flex-wrap: wrap; justify-content: center;
+      background: rgba(7, 18, 38, 0.72); padding: 8px 12px; border-radius: 12px;
+      border: 1px solid rgba(56, 189, 248, 0.3);
+    }
+    #status {
+      position: fixed; top: 70px; left: 16px; z-index: 15;
+      background: rgba(7, 18, 38, 0.8); padding: 7px 12px; border-radius: 8px;
+      border: 1px solid rgba(56, 189, 248, 0.3); font-size: 12px; color: #cbd5e1;
+    }
+    #gallery {
+      display: none; padding: 76px 20px 36px; max-width: 1440px; margin: 0 auto;
+    }
+    #gallery.show { display: block; }
+    .sheet { width: 100%; border-radius: 10px; border: 1px solid rgba(56, 189, 248, 0.4); margin-bottom: 18px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; }
+    .card { background: #0e1f3a; border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 10px; overflow: hidden; }
+    .card img { width: 100%; display: block; }
+    .card p { margin: 0; padding: 8px 12px; font-size: 12px; font-weight: 700; color: #bae6fd; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.174.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.174.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div id="topbar">
+    <div>
+      <h1>NextGen Cricket — Standalone 3D Batsman Preview</h1>
+      <small>Separate from main game • No game files modified</small>
+    </div>
+    <div class="tabs">
+      <button id="tab3d" class="active">Interactive 3D View</button>
+      <button id="tabGallery">All 5 Preview Images</button>
+    </div>
+    <div class="actions">
+      <a class="btn" href="./nextgen_batsman_v1.glb" download>Download .GLB</a>
+      <a class="btn" href="./nextgen_batsman_v1.gltf" download>Download .GLTF</a>
+    </div>
+  </div>
+
+  <div id="viewer3d"></div>
+  <div id="status">Loading nextgen_batsman_v1.glb...</div>
+  <div id="camBtns">
+    <button data-view="front">Front</button>
+    <button data-view="side">Side</button>
+    <button data-view="rear">Rear</button>
+    <button data-view="threequarter">3/4 View</button>
+    <button data-view="closeup">Close-Up</button>
+  </div>
+
+  <div id="gallery">
+    <img class="sheet" src="./previews/00_turnaround_sheet.png" alt="Turnaround sheet" />
+    <div class="grid">
+      <div class="card"><img src="./previews/01_front_view.png" alt="Front View" /><p>1. Front View</p></div>
+      <div class="card"><img src="./previews/02_side_view.png" alt="Side View" /><p>2. Side View</p></div>
+      <div class="card"><img src="./previews/03_rear_view.png" alt="Rear View" /><p>3. Rear View</p></div>
+      <div class="card"><img src="./previews/04_three_quarter_view.png" alt="3/4 View" /><p>4. 3/4 View</p></div>
+      <div class="card"><img src="./previews/05_closeup_face_equipment.png" alt="Close-Up" /><p>5. Close-Up: Face, Helmet & Jersey</p></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+
+    const container = document.getElementById('viewer3d');
+    const statusEl = document.getElementById('status');
+    const camBtns = document.getElementById('camBtns');
+    const gallery = document.getElementById('gallery');
+    const tab3d = document.getElementById('tab3d');
+    const tabGallery = document.getElementById('tabGallery');
+
+    tab3d.addEventListener('click', () => {
+      tab3d.classList.add('active'); tabGallery.classList.remove('active');
+      container.style.display = 'block'; statusEl.style.display = 'block'; camBtns.style.display = 'flex';
+      gallery.classList.remove('show');
+    });
+    tabGallery.addEventListener('click', () => {
+      tabGallery.classList.add('active'); tab3d.classList.remove('active');
+      container.style.display = 'none'; statusEl.style.display = 'none'; camBtns.style.display = 'none';
+      gallery.classList.add('show');
+    });
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    renderer.setSize(innerWidth, innerHeight);
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.94;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color('#193a6b');
+    const pmrem = new THREE.PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    pmrem.dispose();
+
+    const camera = new THREE.PerspectiveCamera(32, innerWidth / innerHeight, 0.05, 50);
+    camera.position.set(2.85, 1.28, 3.10);
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.set(0, 0.92, 0);
+    controls.enableDamping = true;
+
+    scene.add(new THREE.HemisphereLight('#b8dcff', '#2c5c32', 1.15));
+    const key = new THREE.DirectionalLight('#fff5e0', 2.45);
+    key.position.set(2.8, 4.6, 3.6);
+    key.castShadow = true;
+    scene.add(key);
+    const fill = new THREE.DirectionalLight('#93c5fd', 0.98);
+    fill.position.set(-3.2, 2.2, 2.4);
+    scene.add(fill);
+    const rim = new THREE.DirectionalLight('#60a5fa', 1.65);
+    rim.position.set(-1.6, 3.4, -3.5);
+    scene.add(rim);
+
+    const pedestal = new THREE.Mesh(
+      new THREE.CylinderGeometry(1.18, 1.24, 0.06, 48),
+      new THREE.MeshStandardMaterial({ color: '#2f6e31', roughness: 0.88 })
+    );
+    pedestal.position.y = -0.03;
+    pedestal.receiveShadow = true;
+    scene.add(pedestal);
+
+    new GLTFLoader().load(
+      './nextgen_batsman_v1.glb',
+      (gltf) => {
+        let tris = 0, bones = 0;
+        gltf.scene.traverse((o) => {
+          if (o.isBone) bones++;
+          if (o.isMesh) {
+            o.castShadow = true;
+            o.receiveShadow = true;
+            tris += o.geometry.index ? o.geometry.index.count / 3 : o.geometry.attributes.position.count / 3;
+          }
+        });
+        scene.add(gltf.scene);
+        statusEl.textContent = `${Math.round(tris).toLocaleString()} tris • ${bones} bones • Drag to rotate, pinch/scroll to zoom`;
+      },
+      undefined,
+      (err) => {
+        statusEl.textContent = 'Could not load 3D model here — tap "All 5 Preview Images" above to view renders.';
+        console.error(err);
+      }
+    );
+
+    const VIEWS = {
+      front: { pos: [0, 1.06, 4.18], look: [0, 0.92, 0] },
+      side: { pos: [4.18, 1.06, 0], look: [0, 0.92, 0] },
+      rear: { pos: [0, 1.06, -4.18], look: [0, 0.92, 0] },
+      threequarter: { pos: [2.85, 1.28, 3.10], look: [0, 0.92, 0] },
+      closeup: { pos: [0.34, 1.62, 1.48], look: [0, 1.50, 0.02] },
+    };
+    document.querySelectorAll('#camBtns button').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const v = VIEWS[btn.dataset.view];
+        camera.position.set(...v.pos);
+        controls.target.set(...v.look);
+        controls.update();
+      });
+    });
+
+    addEventListener('resize', () => {
+      camera.aspect = innerWidth / innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(innerWidth, innerHeight);
+    });
+    (function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    })();
+  </script>
+</body>
+</html>

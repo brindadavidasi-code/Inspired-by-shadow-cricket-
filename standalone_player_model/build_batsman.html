@@ -1,0 +1,1716 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>NextGen Cricket — Standalone 3D Batsman Generator & Preview</title>
+  <style>
+    html, body { margin: 0; padding: 0; background: #0b1628; overflow: hidden; font-family: system-ui, -apple-system, sans-serif; }
+    canvas { display: block; }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "/node_modules/three/build/three.module.js",
+        "three/addons/": "/node_modules/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+<script type="module">
+import * as THREE from 'three';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+
+// ============================================================================
+// 1. PROCEDURAL HIGH-RES PBR TEXTURE SUITE (embedded in exported GLB)
+// ============================================================================
+
+function makeCanvas(w, h) {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return [c, c.getContext('2d')];
+}
+
+function createFaceAlbedoTexture() {
+  const W = 1024, H = 1024;
+  const [c, ctx] = makeCanvas(W, H);
+
+  // Smooth warm stylized skin (matches approved Batsman close-up)
+  const baseGrad = ctx.createLinearGradient(0, 0, 0, H);
+  baseGrad.addColorStop(0, '#E9B994');
+  baseGrad.addColorStop(0.55, '#E3AC84');
+  baseGrad.addColorStop(1, '#D5966D');
+  ctx.fillStyle = baseGrad;
+  ctx.fillRect(0, 0, W, H);
+
+  // Head UV mapping:
+  // u = 0.50 is dead-center front (+Z), angle spans [-PI*0.75, +PI*0.75]
+  // v = 0 is chin bottom (-0.125), v = 1 is crown top (+0.125).
+  // Remember Canvas y = (1 - v) * H!
+  //   Eyebrows ~ y = 0.125..0.032 => v = 0.65 => y = 358
+  //   Eyes     ~ y = +0.022       => v = 0.59 => y = 420
+  //   Nose tip ~ y = -0.015       => v = 0.44 => y = 573
+  //   Mouth    ~ y = -0.052       => v = 0.29 => y = 727
+  const cx = W * 0.5;
+
+  // Soft warm forehead-temple shading
+  const topShade = ctx.createLinearGradient(0, 0, 0, 290);
+  topShade.addColorStop(0, 'rgba(130, 72, 46, 0.22)');
+  topShade.addColorStop(1, 'rgba(130, 72, 46, 0)');
+  ctx.fillStyle = topShade;
+  ctx.fillRect(0, 0, W, 290);
+
+  // Soft warm rosy cheek blush
+  for (const dir of [-1, 1]) {
+    const cg = ctx.createRadialGradient(cx + dir * 136, 520, 14, cx + dir * 136, 520, 108);
+    cg.addColorStop(0, 'rgba(218, 102, 78, 0.25)');
+    cg.addColorStop(1, 'rgba(218, 102, 78, 0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(cx + dir * 136, 520, 108, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Subtle nose bridge highlight & side shadow
+  const nb = ctx.createLinearGradient(cx - 28, 0, cx + 28, 0);
+  nb.addColorStop(0, 'rgba(140, 82, 52, 0.16)');
+  nb.addColorStop(0.5, 'rgba(255, 234, 214, 0.28)');
+  nb.addColorStop(1, 'rgba(140, 82, 52, 0.16)');
+  ctx.fillStyle = nb;
+  ctx.fillRect(cx - 28, 410, 56, 155);
+
+  // Clean expressive dark arched eyebrows
+  for (const dir of [-1, 1]) {
+    ctx.save();
+    ctx.translate(cx + dir * 88, 368);
+    ctx.fillStyle = '#1E1511';
+    ctx.beginPath();
+    ctx.moveTo(-dir * 52, 12);
+    ctx.quadraticCurveTo(-dir * 6, -24, dir * 56, -2);
+    ctx.quadraticCurveTo(dir * 60, 15, dir * 48, 20);
+    ctx.quadraticCurveTo(-dir * 2, -2, -dir * 48, 26);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Large clean expressive eyes (bright sclera, warm brown iris, radial texture, double catchlight)
+  for (const dir of [-1, 1]) {
+    const ex = cx + dir * 84;
+    const ey = 434;
+
+    // Upper socket crease
+    ctx.strokeStyle = 'rgba(92, 52, 34, 0.34)';
+    ctx.lineWidth = 7;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(ex, ey + 6, 48, Math.PI * 1.15, Math.PI * 1.85);
+    ctx.stroke();
+
+    // Soft under-eye shading
+    const ue = ctx.createRadialGradient(ex, ey + 28, 6, ex, ey + 28, 42);
+    ue.addColorStop(0, 'rgba(138, 78, 52, 0.20)');
+    ue.addColorStop(1, 'rgba(138, 78, 52, 0)');
+    ctx.fillStyle = ue;
+    ctx.beginPath();
+    ctx.ellipse(ex, ey + 22, 42, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Eye white (sclera)
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, 40, 26, 0, 0, Math.PI * 2);
+    ctx.clip();
+
+    const scG = ctx.createRadialGradient(ex, ey, 10, ex, ey, 44);
+    scG.addColorStop(0, '#FFFFFF');
+    scG.addColorStop(0.75, '#F6F3EE');
+    scG.addColorStop(1, '#DCD2C9');
+    ctx.fillStyle = scG;
+    ctx.fillRect(ex - 44, ey - 30, 88, 60);
+
+    // Iris (rich warm brown)
+    const irR = 22;
+    const irG = ctx.createRadialGradient(ex, ey + 1, 4, ex, ey, irR);
+    irG.addColorStop(0, '#724426');
+    irG.addColorStop(0.55, '#3E2314');
+    irG.addColorStop(0.88, '#1B0E08');
+    irG.addColorStop(1, '#0F0704');
+    ctx.fillStyle = irG;
+    ctx.beginPath();
+    ctx.arc(ex, ey + 1, irR, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Pupil
+    ctx.fillStyle = '#090604';
+    ctx.beginPath();
+    ctx.arc(ex, ey + 1, 10, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Double catchlights
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(ex - 7.5, ey - 7.5, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.beginPath();
+    ctx.arc(ex + 6.8, ey + 7.5, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+
+    // Crisp upper eyelid lash line
+    ctx.strokeStyle = '#18100C';
+    ctx.lineWidth = 9;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, 41, 26, 0, Math.PI * 1.05, Math.PI * 1.95);
+    ctx.stroke();
+
+    // Soft lower lid rim
+    ctx.strokeStyle = 'rgba(98, 52, 36, 0.42)';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.ellipse(ex, ey, 40, 26, 0, Math.PI * 0.14, Math.PI * 0.86);
+    ctx.stroke();
+  }
+
+  // Nostril shadows
+  ctx.fillStyle = 'rgba(104, 54, 36, 0.46)';
+  ctx.beginPath();
+  ctx.ellipse(cx - 22, 578, 12, 7.5, 0.25, 0, Math.PI * 2);
+  ctx.ellipse(cx + 22, 578, 12, 7.5, -0.25, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Neat contoured stylized beard, mustache & soul patch (matches reference close-up!)
+  ctx.save();
+  // Soft stubble transition edge
+  ctx.fillStyle = 'rgba(42, 28, 20, 0.34)';
+  ctx.beginPath();
+  ctx.moveTo(cx - 226, 480);
+  ctx.quadraticCurveTo(cx - 224, 780, cx, 855);
+  ctx.quadraticCurveTo(cx + 224, 780, cx + 226, 480);
+  ctx.quadraticCurveTo(cx + 180, 560, cx + 132, 628);
+  ctx.quadraticCurveTo(cx + 84, 680, cx, 690);
+  ctx.quadraticCurveTo(cx - 84, 680, cx - 132, 628);
+  ctx.quadraticCurveTo(cx - 180, 560, cx - 226, 480);
+  ctx.closePath();
+  ctx.fill();
+
+  // Core trimmed beard
+  ctx.fillStyle = 'rgba(28, 20, 16, 0.88)';
+  ctx.beginPath();
+  ctx.moveTo(cx - 216, 514);
+  ctx.quadraticCurveTo(cx - 212, 780, cx, 845);
+  ctx.quadraticCurveTo(cx + 212, 780, cx + 216, 514);
+  ctx.quadraticCurveTo(cx + 174, 588, cx + 128, 646);
+  ctx.quadraticCurveTo(cx + 82, 700, cx, 710);
+  ctx.quadraticCurveTo(cx - 82, 700, cx - 128, 646);
+  ctx.quadraticCurveTo(cx - 174, 588, cx - 216, 514);
+  ctx.closePath();
+  ctx.fill();
+
+  // Connected trimmed mustache
+  ctx.beginPath();
+  ctx.moveTo(cx - 96, 650);
+  ctx.quadraticCurveTo(cx - 40, 610, cx, 628);
+  ctx.quadraticCurveTo(cx + 40, 610, cx + 96, 650);
+  ctx.quadraticCurveTo(cx + 44, 658, cx, 648);
+  ctx.quadraticCurveTo(cx - 44, 658, cx - 96, 650);
+  ctx.closePath();
+  ctx.fill();
+
+  // Soul patch beneath lower lip
+  ctx.beginPath();
+  ctx.ellipse(cx, 702, 22, 16, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Clean natural lips
+  ctx.fillStyle = '#B86958';
+  ctx.beginPath();
+  ctx.moveTo(cx - 68, 668);
+  ctx.quadraticCurveTo(cx - 20, 656, cx, 662);
+  ctx.quadraticCurveTo(cx + 20, 656, cx + 68, 668);
+  ctx.quadraticCurveTo(cx, 686, cx - 68, 668);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#CC7E6E';
+  ctx.beginPath();
+  ctx.moveTo(cx - 58, 672);
+  ctx.quadraticCurveTo(cx, 698, cx + 58, 672);
+  ctx.quadraticCurveTo(cx, 680, cx - 58, 672);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.strokeStyle = 'rgba(84, 38, 30, 0.72)';
+  ctx.lineWidth = 5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(cx - 70, 669);
+  ctx.quadraticCurveTo(cx, 679, cx + 70, 669);
+  ctx.stroke();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return { tex, canvas: c };
+}
+
+function createHelmetBadgeTexture() {
+  const S = 256;
+  const [c, ctx] = makeCanvas(S, S);
+  ctx.clearRect(0, 0, S, S);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 10;
+  ctx.beginPath();
+  ctx.arc(128, 128, 108, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 6;
+  ctx.beginPath();
+  ctx.arc(128, 128, 86, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'italic 900 84px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('NG', 128, 134);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return { tex, canvas: c };
+}
+
+function createJerseyAlbedoTexture() {
+  const W = 1024, H = 1024;
+  const [c, ctx] = makeCanvas(W, H);
+
+  // Cylinder UV unwrap (with bottom-to-top Lathe phiStart=-PI):
+  //   u = 0.50 -> FRONT (+Z)
+  //   u = 0 / 1 -> BACK (-Z)
+  //   u = 0.25 -> LEFT (-X) flank
+  //   u = 0.75 -> RIGHT (+X) flank
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#1B66DF');
+  bg.addColorStop(0.45, '#1352C2');
+  bg.addColorStop(1, '#0F41A2');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // Subtle diagonal athletic sheen motif
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.032)';
+  for (let i = -H; i < W + H; i += 44) {
+    ctx.beginPath();
+    ctx.moveTo(i, 0);
+    ctx.lineTo(i + 18, 0);
+    ctx.lineTo(i - H * 0.45 + 18, H);
+    ctx.lineTo(i - H * 0.45, H);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Crisp cyan side flank panels matching reference (at u = 0.25 and u = 0.75)
+  for (const fx of [W * 0.25, W * 0.75]) {
+    const fw = 84;
+    const fg = ctx.createLinearGradient(fx - fw * 0.5, 0, fx + fw * 0.5, 0);
+    fg.addColorStop(0, '#0C3B96');
+    fg.addColorStop(0.14, '#38BDF8');
+    fg.addColorStop(0.5, '#64D9FF');
+    fg.addColorStop(0.86, '#38BDF8');
+    fg.addColorStop(1, '#0C3B96');
+    ctx.fillStyle = fg;
+    ctx.beginPath();
+    ctx.moveTo(fx - fw * 0.58, H * 0.14);
+    ctx.lineTo(fx + fw * 0.58, H * 0.14);
+    ctx.lineTo(fx + fw * 0.40, H * 1.0);
+    ctx.lineTo(fx - fw * 0.40, H * 1.0);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(9, 28, 72, 0.45)';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(fx - fw * 0.62, H * 0.14);
+    ctx.lineTo(fx - fw * 0.44, H * 1.0);
+    ctx.moveTo(fx + fw * 0.62, H * 0.14);
+    ctx.lineTo(fx + fw * 0.44, H * 1.0);
+    ctx.stroke();
+  }
+
+  // Lower waist hem
+  ctx.fillStyle = 'rgba(8, 26, 68, 0.35)';
+  ctx.fillRect(0, H - 30, W, 30);
+
+  // Subtle shoulder yoke seam
+  ctx.strokeStyle = 'rgba(130, 210, 255, 0.24)';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(0, H * 0.14);
+  ctx.lineTo(W, H * 0.14);
+  ctx.stroke();
+
+  // --- FRONT CHEST GRAPHICS (u = 0.50 => x = 512) ---
+  // Note: torso cylinder circumference (~1.16m) / height (~0.46m) ≈ 2.5x horizontal stretch
+  // Compensate X scale by 0.42 on circular graphics so they render as PERFECT circles on 3D mesh!
+  const frontX = W * 0.5;
+
+  // Front placket button line
+  ctx.fillStyle = '#0B3388';
+  ctx.fillRect(frontX - 10, 0, 20, 182);
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(frontX - 10, 0, 20, 182);
+  for (const by of [66, 112, 154]) {
+    ctx.fillStyle = '#F1F5F9';
+    ctx.beginPath();
+    ctx.ellipse(frontX, by, 3.2, 7.2, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Circular left-chest NG crest emblem (aspect-compensated for cylinder UV wrap!)
+  const crestX = frontX + 68;
+  const crestY = 238;
+  ctx.save();
+  ctx.translate(crestX, crestY);
+  ctx.scale(0.46, 1.0);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.20)';
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.arc(0, 0, 44, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.strokeStyle = '#38BDF8';
+  ctx.lineWidth = 5;
+  ctx.beginPath();
+  ctx.arc(0, 0, 34, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = '#FFFFFF';
+  ctx.font = 'italic 900 32px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('NG', 0, 2);
+  ctx.restore();
+
+  // Bold white italic NEXTGEN chest wordmark (aspect-compensated for crisp tall lettering!)
+  ctx.save();
+  ctx.translate(frontX, 378);
+  ctx.scale(0.56, 1.0);
+  ctx.font = 'italic 900 92px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(5, 18, 52, 0.50)';
+  ctx.shadowBlur = 10;
+  ctx.shadowOffsetY = 4;
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillText('NEXTGEN', 0, 0);
+  ctx.restore();
+
+  // Subtle horizontal chest accent hairline
+  const hl = ctx.createLinearGradient(frontX - 108, 0, frontX + 108, 0);
+  hl.addColorStop(0, 'rgba(56, 189, 248, 0)');
+  hl.addColorStop(0.5, 'rgba(56, 189, 248, 0.72)');
+  hl.addColorStop(1, 'rgba(56, 189, 248, 0)');
+  ctx.fillStyle = hl;
+  ctx.fillRect(frontX - 108, 434, 216, 4);
+
+  // --- BACK JERSEY PRINT (u = 0 / 1) ---
+  const drawBackText = (ox) => {
+    ctx.save();
+    ctx.translate(ox, 250);
+    ctx.scale(0.56, 1.0);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.shadowColor = 'rgba(5, 18, 52, 0.45)';
+    ctx.shadowBlur = 8;
+    ctx.font = '800 72px system-ui, -apple-system, sans-serif';
+    ctx.fillText('NEXTGEN', 0, 0);
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(ox, 458);
+    ctx.scale(0.58, 1.0);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = '#FFFFFF';
+    ctx.shadowColor = 'rgba(5, 18, 52, 0.45)';
+    ctx.shadowBlur = 8;
+    ctx.font = '900 265px system-ui, -apple-system, sans-serif';
+    ctx.fillText('18', 0, 0);
+    ctx.restore();
+  };
+  drawBackText(0);
+  drawBackText(W);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return { tex, canvas: c };
+}
+
+function createJerseyNormalTexture() {
+  const S = 512;
+  const [c, ctx] = makeCanvas(S, S);
+  const img = ctx.createImageData(S, S);
+  const d = img.data;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const wx = Math.sin((x / S) * Math.PI * 64);
+      const wy = Math.sin((y / S) * Math.PI * 64);
+      const idx = (y * S + x) * 4;
+      d[idx] = Math.round(128 + wx * 12);
+      d[idx + 1] = Math.round(128 + wy * 12);
+      d[idx + 2] = 247;
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(2, 2);
+  tex.needsUpdate = true;
+  return { tex, canvas: c };
+}
+
+function createTrousersAlbedoTexture() {
+  const W = 512, H = 512;
+  const [c, ctx] = makeCanvas(W, H);
+  const bg = ctx.createLinearGradient(0, 0, 0, H);
+  bg.addColorStop(0, '#1450C4');
+  bg.addColorStop(1, '#0E3A96');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  for (const sx of [W * 0.25, W * 0.75]) {
+    ctx.fillStyle = '#38BDF8';
+    ctx.fillRect(sx - 12, 0, 24, H);
+    ctx.fillStyle = 'rgba(255,255,255,0.28)';
+    ctx.fillRect(sx - 2.5, 0, 5, H);
+  }
+  ctx.fillStyle = 'rgba(8, 24, 64, 0.35)';
+  ctx.fillRect(0, H - 18, W, 18);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return { tex, canvas: c };
+}
+
+function createPadNormalTexture() {
+  const S = 512;
+  const [c, ctx] = makeCanvas(S, S);
+  const img = ctx.createImageData(S, S);
+  const d = img.data;
+  for (let y = 0; y < S; y++) {
+    for (let x = 0; x < S; x++) {
+      const rib = Math.cos(((x % 64) / 64) * Math.PI * 2);
+      const stitch = (x % 64 < 3) && (y % 12 < 6) ? -22 : 0;
+      const idx = (y * S + x) * 4;
+      d[idx] = Math.max(0, Math.min(255, Math.round(128 + rib * 26 + stitch)));
+      d[idx + 1] = 128;
+      d[idx + 2] = 242;
+      d[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return { tex, canvas: c };
+}
+
+function createShoeAlbedoTexture() {
+  const W = 512, H = 256;
+  const [c, ctx] = makeCanvas(W, H);
+  ctx.fillStyle = '#F8FAFC';
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.22)';
+  for (let y = 16; y < H - 48; y += 16) {
+    for (let x = 16; x < W; x += 18) {
+      ctx.beginPath();
+      ctx.arc(x + ((y / 16) % 2) * 9, y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.fillStyle = '#E2E8F0';
+  ctx.fillRect(0, 72, W, 8);
+  ctx.fillRect(0, 148, W, 6);
+
+  ctx.fillStyle = '#1D4ED8';
+  ctx.beginPath();
+  ctx.moveTo(120, H);
+  ctx.lineTo(212, 42);
+  ctx.lineTo(256, 42);
+  ctx.lineTo(166, H);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#38BDF8';
+  ctx.beginPath();
+  ctx.moveTo(210, H);
+  ctx.lineTo(300, 56);
+  ctx.lineTo(334, 56);
+  ctx.lineTo(246, H);
+  ctx.closePath();
+  ctx.fill();
+
+  ctx.fillStyle = '#1E3A8A';
+  ctx.fillRect(0, 206, W, 50);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return { tex, canvas: c };
+}
+
+function createBatWoodTexture() {
+  const W = 512, H = 1024;
+  const [c, ctx] = makeCanvas(W, H);
+  const bg = ctx.createLinearGradient(0, 0, W, 0);
+  bg.addColorStop(0, '#DFB983');
+  bg.addColorStop(0.28, '#ECCB96');
+  bg.addColorStop(0.55, '#E4BE84');
+  bg.addColorStop(0.82, '#EED1A2');
+  bg.addColorStop(1, '#D7AE74');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+  for (let x = 18; x < W; x += 28) {
+    ctx.fillStyle = `rgba(138, 86, 38, ${0.14 + (x % 56 === 0 ? 0.08 : 0)})`;
+    ctx.fillRect(x, 0, 3 + (x % 3), H);
+  }
+  ctx.fillStyle = '#1E293B';
+  ctx.fillRect(0, H - 36, W, 36);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return { tex, canvas: c };
+}
+
+function createBatAlbedoTexture() {
+  const W = 512, H = 1024;
+  const [c, ctx] = makeCanvas(W, H);
+  ctx.clearRect(0, 0, W, H);
+
+  ctx.fillStyle = '#1D4ED8';
+  ctx.fillRect(0, 0, W, 46);
+  ctx.fillStyle = '#38BDF8';
+  ctx.fillRect(0, 46, W, 16);
+
+  ctx.save();
+  ctx.translate(W * 0.5, 360);
+  ctx.fillStyle = '#1D4ED8';
+  ctx.font = 'italic 900 185px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('NG', 0, 0);
+  ctx.fillStyle = '#0F172A';
+  ctx.font = '800 32px system-ui, -apple-system, sans-serif';
+  ctx.fillText('ENGLISH WILLOW', 0, 128);
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return { tex, canvas: c };
+}
+
+function createTurfStudioTexture() {
+  const S = 512;
+  const [c, ctx] = makeCanvas(S, S);
+  const bg = ctx.createRadialGradient(S * 0.5, S * 0.5, 30, S * 0.5, S * 0.5, S * 0.5);
+  bg.addColorStop(0, '#3D843B');
+  bg.addColorStop(0.65, '#2F6E31');
+  bg.addColorStop(1, '#205124');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, S, S);
+  for (let i = 0; i < S; i += 64) {
+    ctx.fillStyle = i % 128 === 0 ? 'rgba(255,255,255,0.045)' : 'rgba(0,0,0,0.045)';
+    ctx.fillRect(0, i, S, 64);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+// ============================================================================
+// 2. SCULPTED HUMANOID & CRICKET EQUIPMENT GEOMETRIES (OUTWARD NORMALS!)
+// ============================================================================
+
+/**
+ * Three.js LatheGeometry requires points sorted BOTTOM -> TOP (increasing Y)
+ * so face normals point strictly OUTWARD!
+ * With phiStart = -PI: u=0/1 is BACK (-Z), u=0.25 is -X, u=0.50 is FRONT (+Z), u=0.75 is +X!
+ */
+function buildOutwardLathe(pointsAscY, segments = 24, scaleX = 1, scaleZ = 1) {
+  const geo = new THREE.LatheGeometry(pointsAscY, segments, -Math.PI, Math.PI * 2);
+  geo.scale(scaleX, 1, scaleZ);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function buildSculptedTorsoGeometry() {
+  // Smooth athletic V-taper torso with rounded shoulder transition (y = -0.02 .. +0.44)
+  const pts = [
+    new THREE.Vector2(0.004, -0.02),
+    new THREE.Vector2(0.168, -0.015),
+    new THREE.Vector2(0.164, 0.06),
+    new THREE.Vector2(0.178, 0.16),
+    new THREE.Vector2(0.204, 0.27),
+    new THREE.Vector2(0.214, 0.34),
+    new THREE.Vector2(0.200, 0.395),
+    new THREE.Vector2(0.156, 0.430),
+    new THREE.Vector2(0.088, 0.444),
+    new THREE.Vector2(0.004, 0.446),
+  ];
+  const geo = buildOutwardLathe(pts, 30, 1.06, 0.68);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    // Subtle pectoral fullness (+Z) & athletic spine contour (-Z)
+    if (y > 0.20 && y < 0.40 && z > 0.02) {
+      const pec = Math.sin(((y - 0.20) / 0.20) * Math.PI);
+      const side = Math.exp(-Math.pow((Math.abs(x) - 0.082) / 0.095, 2));
+      pos.setZ(i, z + pec * side * 0.014);
+    }
+    if (y > 0.15 && y < 0.39 && z < -0.04) {
+      const groove = Math.exp(-Math.pow(x / 0.055, 2));
+      const band = Math.sin(((y - 0.15) / 0.24) * Math.PI);
+      pos.setZ(i, z + groove * band * 0.010);
+    }
+  }
+  geo.computeVertexNormals();
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    uv.setY(i, THREE.MathUtils.clamp((y + 0.015) / 0.46, 0, 1));
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+function buildPelvisGeometry() {
+  const pts = [
+    new THREE.Vector2(0.004, -0.095),
+    new THREE.Vector2(0.148, -0.082),
+    new THREE.Vector2(0.176, -0.015),
+    new THREE.Vector2(0.178, 0.045),
+    new THREE.Vector2(0.168, 0.098),
+    new THREE.Vector2(0.004, 0.104),
+  ];
+  return buildOutwardLathe(pts, 24, 1.04, 0.67);
+}
+
+/** Outward-normal tapered limb extending from y = 0 DOWN to y = -len! (Points sorted BOTTOM -> TOP!) */
+function buildTaperedLimbGeometry(topR, midR, botR, len, midT = 0.42, radialSegs = 20) {
+  const pts = [
+    new THREE.Vector2(0.004, -len),
+    new THREE.Vector2(botR, -0.96 * len),
+    new THREE.Vector2(botR * 1.06, -0.82 * len),
+    new THREE.Vector2(midR, -midT * len),
+    new THREE.Vector2(topR, -0.10 * len),
+    new THREE.Vector2(topR * 0.96, -0.02 * len),
+    new THREE.Vector2(0.004, 0.0),
+  ];
+  return buildOutwardLathe(pts, radialSegs, 1, 1);
+}
+
+function buildSculptedHeadGeometry() {
+  const geo = new THREE.SphereGeometry(0.116, 30, 24);
+  geo.scale(0.92, 1.06, 0.96);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    let y = pos.getY(i);
+    let z = pos.getZ(i);
+    if (y < 0.0) {
+      const t = THREE.MathUtils.clamp(-y / 0.123, 0, 1);
+      x *= 1.0 - t * 0.22;
+      if (z > 0) z += Math.sin(t * Math.PI * 0.85) * 0.014;
+    }
+    if (z > 0.03 && y > -0.03 && y < 0.04) {
+      const cheek = Math.exp(-Math.pow((Math.abs(x) - 0.056) / 0.042, 2));
+      z += cheek * 0.008;
+    }
+    pos.setXYZ(i, x, y, z);
+
+    const angle = Math.atan2(x, z);
+    const u = THREE.MathUtils.clamp(0.5 + angle / (Math.PI * 1.15), 0.02, 0.98);
+    const v = THREE.MathUtils.clamp((y + 0.123) / 0.246, 0.02, 0.98);
+    uv.setXY(i, u, v);
+  }
+  geo.computeVertexNormals();
+  uv.needsUpdate = true;
+  return geo;
+}
+
+function buildCricketShoeGeometry() {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.050, -0.072);
+  shape.quadraticCurveTo(-0.058, 0.035, -0.050, 0.124);
+  shape.quadraticCurveTo(-0.038, 0.184, 0.0, 0.190);
+  shape.quadraticCurveTo(0.040, 0.184, 0.052, 0.124);
+  shape.quadraticCurveTo(0.060, 0.035, 0.050, -0.072);
+  shape.quadraticCurveTo(0.0, -0.088, -0.050, -0.072);
+
+  const soleGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.028,
+    bevelEnabled: true,
+    bevelThickness: 0.004,
+    bevelSize: 0.004,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  soleGeo.rotateX(Math.PI / 2);
+  soleGeo.computeBoundingBox();
+  soleGeo.translate(0, -0.080 - soleGeo.boundingBox.min.y, 0);
+  soleGeo.computeVertexNormals();
+
+  const upperGeo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.056,
+    bevelEnabled: true,
+    bevelThickness: 0.015,
+    bevelSize: 0.004,
+    bevelSegments: 2,
+    curveSegments: 10,
+  });
+  upperGeo.rotateX(Math.PI / 2);
+  const pos = upperGeo.attributes.position;
+  const uv = upperGeo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i);
+    let y = pos.getY(i);
+    if (z > 0.04 && y > -0.052) {
+      const frac = THREE.MathUtils.clamp((z - 0.04) / 0.15, 0, 1);
+      y -= frac * 0.026;
+      pos.setY(i, y);
+    }
+    uv.setXY(i, (z + 0.09) / 0.28, (y + 0.08) / 0.095);
+  }
+  upperGeo.computeBoundingBox();
+  upperGeo.translate(0, -0.054 - upperGeo.boundingBox.min.y, 0);
+  upperGeo.computeVertexNormals();
+  uv.needsUpdate = true;
+  return { upperGeo, soleGeo };
+}
+
+function buildCricketBatBladeGeometry() {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.054, -0.019);
+  shape.lineTo(0.054, -0.019);
+  shape.lineTo(0.054, 0.012);
+  shape.quadraticCurveTo(0.024, 0.036, 0.0, 0.044);
+  shape.quadraticCurveTo(-0.024, 0.036, -0.054, 0.012);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.56,
+    bevelEnabled: true,
+    bevelThickness: 0.008,
+    bevelSize: 0.003,
+    bevelSegments: 2,
+    curveSegments: 8,
+  });
+  geo.rotateX(Math.PI / 2);
+  geo.translate(0, -0.23, 0);
+  geo.rotateY(Math.PI);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) {
+    let x = pos.getX(i);
+    const y = pos.getY(i);
+    if (y < -0.70) {
+      x *= 1.0 - THREE.MathUtils.clamp((-0.70 - y) / 0.095, 0, 1) * 0.08;
+    }
+    if (y > -0.26) {
+      x *= 1.0 - THREE.MathUtils.clamp((y + 0.26) / 0.05, 0, 1) * 0.34;
+    }
+    pos.setX(i, x);
+    uv.setXY(i, (x + 0.060) / 0.120, (y + 0.80) / 0.58);
+  }
+  geo.computeVertexNormals();
+  uv.needsUpdate = true;
+  return geo;
+}
+
+function buildHelmetVisorGeometry() {
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.124, 0);
+  shape.quadraticCurveTo(0, 0.118, 0.124, 0);
+  shape.quadraticCurveTo(0, 0.022, -0.124, 0);
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.012,
+    bevelEnabled: true,
+    bevelThickness: 0.004,
+    bevelSize: 0.003,
+    bevelSegments: 2,
+    curveSegments: 14,
+  });
+  geo.rotateX(-Math.PI / 2 + 0.12);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/** 100% symmetrical curved tubular steel grille bar built directly in head space! */
+function buildSymmetricalGrilleBar(y, radiusX, frontZ, backZ, thickness = 0.0056) {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-radiusX, y + 0.006, backZ),
+    new THREE.Vector3(-radiusX * 0.90, y + 0.002, frontZ * 0.56),
+    new THREE.Vector3(-radiusX * 0.52, y, frontZ * 0.92),
+    new THREE.Vector3(0, y, frontZ),
+    new THREE.Vector3(radiusX * 0.52, y, frontZ * 0.92),
+    new THREE.Vector3(radiusX * 0.90, y + 0.002, frontZ * 0.56),
+    new THREE.Vector3(radiusX, y + 0.006, backZ),
+  ]);
+  return new THREE.TubeGeometry(curve, 24, thickness, 8, false);
+}
+
+function buildSymmetricalChinStrap() {
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.116, 0.008, 0.010),
+    new THREE.Vector3(-0.104, -0.068, 0.046),
+    new THREE.Vector3(-0.056, -0.118, 0.068),
+    new THREE.Vector3(0, -0.130, 0.072),
+    new THREE.Vector3(0.056, -0.118, 0.068),
+    new THREE.Vector3(0.104, -0.068, 0.046),
+    new THREE.Vector3(0.116, 0.008, 0.010),
+  ]);
+  return new THREE.TubeGeometry(curve, 20, 0.0075, 8, false);
+}
+
+function buildPadShieldGeometry() {
+  const geo = new THREE.CylinderGeometry(0.100, 0.088, 0.44, 18, 2, false, -Math.PI * 0.5, Math.PI);
+  geo.scale(1.06, 1.0, 0.66);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// ============================================================================
+// 3. BUILD COMPLETE 21-BONE HUMANOID CRICKET BATSMAN (REAL THREE.Bone SKELETON)
+// ============================================================================
+
+async function buildModelAndExport() {
+  const faceTexObj = createFaceAlbedoTexture();
+  const helmetBadgeObj = createHelmetBadgeTexture();
+  const jerseyTexObj = createJerseyAlbedoTexture();
+  const jerseyNormObj = createJerseyNormalTexture();
+  const trousersTexObj = createTrousersAlbedoTexture();
+  const padNormObj = createPadNormalTexture();
+  const shoeTexObj = createShoeAlbedoTexture();
+  const batWoodObj = createBatWoodTexture();
+  const batTexObj = createBatAlbedoTexture();
+
+  // Mobile-friendly PBR Materials
+  const skinMat = new THREE.MeshStandardMaterial({ name: 'mat_skin', color: '#E3AC84', roughness: 0.54, metalness: 0.01 });
+  const faceMat = new THREE.MeshStandardMaterial({ name: 'mat_face', map: faceTexObj.tex, roughness: 0.50, metalness: 0.01 });
+  const hairMat = new THREE.MeshStandardMaterial({ name: 'mat_hair', color: '#1E1612', roughness: 0.74, metalness: 0.04 });
+  const jerseyMat = new THREE.MeshStandardMaterial({
+    name: 'mat_jersey', map: jerseyTexObj.tex, normalMap: jerseyNormObj.tex,
+    normalScale: new THREE.Vector2(0.18, 0.18), roughness: 0.52, metalness: 0.02,
+  });
+  const jerseySolidMat = new THREE.MeshStandardMaterial({
+    name: 'mat_jersey_trim', color: '#1350BE', normalMap: jerseyNormObj.tex,
+    normalScale: new THREE.Vector2(0.18, 0.18), roughness: 0.52, metalness: 0.02,
+  });
+  const cyanMat = new THREE.MeshStandardMaterial({ name: 'mat_accent_cyan', color: '#38BDF8', roughness: 0.42, metalness: 0.02 });
+  const trousersMat = new THREE.MeshStandardMaterial({
+    name: 'mat_trousers', map: trousersTexObj.tex, normalMap: jerseyNormObj.tex,
+    normalScale: new THREE.Vector2(0.16, 0.16), roughness: 0.56, metalness: 0.01,
+  });
+  const helmetMat = new THREE.MeshPhysicalMaterial({
+    name: 'mat_helmet_shell', color: '#1243A6', roughness: 0.22, metalness: 0.18,
+    clearcoat: 0.78, clearcoatRoughness: 0.16,
+  });
+  const helmetBadgeMat = new THREE.MeshBasicMaterial({ name: 'mat_helmet_badge', map: helmetBadgeObj.tex, transparent: true });
+  const grilleMat = new THREE.MeshStandardMaterial({ name: 'mat_helmet_grille', color: '#222B38', roughness: 0.26, metalness: 0.85 });
+  const padMat = new THREE.MeshStandardMaterial({
+    name: 'mat_batting_pads', color: '#1547B0', normalMap: padNormObj.tex,
+    normalScale: new THREE.Vector2(0.40, 0.40), roughness: 0.38, metalness: 0.04,
+  });
+  const strapMat = new THREE.MeshStandardMaterial({ name: 'mat_straps_rubber', color: '#1E293B', roughness: 0.72, metalness: 0.08 });
+  const gloveMat = new THREE.MeshStandardMaterial({
+    name: 'mat_batting_gloves', color: '#F8FAFC', normalMap: padNormObj.tex,
+    normalScale: new THREE.Vector2(0.30, 0.30), roughness: 0.40, metalness: 0.02,
+  });
+  const gloveTrimMat = new THREE.MeshStandardMaterial({ name: 'mat_glove_accent', color: '#1442A0', roughness: 0.48, metalness: 0.02 });
+  const shoeMat = new THREE.MeshStandardMaterial({ name: 'mat_cricket_shoes', map: shoeTexObj.tex, roughness: 0.38, metalness: 0.04 });
+  const soleMat = new THREE.MeshStandardMaterial({ name: 'mat_shoe_sole', color: '#1E293B', roughness: 0.82, metalness: 0.02 });
+  const batWoodMat = new THREE.MeshStandardMaterial({ name: 'mat_cricket_bat', map: batWoodObj.tex, roughness: 0.34, metalness: 0.02 });
+  const batDecalMat = new THREE.MeshBasicMaterial({ name: 'mat_cricket_bat_decal', map: batTexObj.tex, transparent: true });
+  const gripMat = new THREE.MeshStandardMaterial({ name: 'mat_bat_grip', color: '#1A202C', roughness: 0.88, metalness: 0.02 });
+  const buckleMat = new THREE.MeshStandardMaterial({ name: 'mat_metal_buckle', color: '#CBD5E1', roughness: 0.24, metalness: 0.86 });
+
+  // Exact 21-bone humanoid skeleton matching NextGen Cricket architecture
+  const modelRoot = new THREE.Group();
+  modelRoot.name = 'NextGen_Batsman_v1';
+
+  const makeBone = (name, x, y, z, parent) => {
+    const b = new THREE.Bone();
+    b.name = name;
+    b.position.set(x, y, z);
+    parent.add(b);
+    return b;
+  };
+
+  const M = {
+    pelvisY: 0.93,
+    hipOffsetX: 0.112,
+    hipOffsetY: -0.02,
+    thighLen: 0.41,
+    shinLen: 0.42,
+    spineOffsetY: 0.08,
+    chestOffsetY: 0.22,
+    neckOffsetY: 0.235,
+    headOffsetY: 0.155,
+    shoulderOffsetX: 0.232,
+    shoulderOffsetY: 0.160,
+    upperArmLen: 0.28,
+    forearmLen: 0.245,
+  };
+
+  const pelvis = makeBone('pelvis', 0, M.pelvisY, 0, modelRoot);
+  const spine = makeBone('spine', 0, M.spineOffsetY, 0, pelvis);
+  const chest = makeBone('chest', 0, M.chestOffsetY, 0, spine);
+  const neck = makeBone('neck', 0, M.neckOffsetY, 0, chest);
+  const head = makeBone('head', 0, M.headOffsetY, 0, neck);
+
+  const shoulderL = makeBone('shoulderL', -M.shoulderOffsetX, M.shoulderOffsetY, 0, chest);
+  const upperArmL = makeBone('upperArmL', 0, 0, 0, shoulderL);
+  const forearmL = makeBone('forearmL', 0, -M.upperArmLen, 0, upperArmL);
+  const handL = makeBone('handL', 0, -M.forearmLen, 0, forearmL);
+
+  const shoulderR = makeBone('shoulderR', M.shoulderOffsetX, M.shoulderOffsetY, 0, chest);
+  const upperArmR = makeBone('upperArmR', 0, 0, 0, shoulderR);
+  const forearmR = makeBone('forearmR', 0, -M.upperArmLen, 0, upperArmR);
+  const handR = makeBone('handR', 0, -M.forearmLen, 0, forearmR);
+
+  const thighL = makeBone('thighL', -M.hipOffsetX, M.hipOffsetY, 0, pelvis);
+  const kneeL = makeBone('kneeL', 0, -M.thighLen, 0, thighL);
+  const shinL = makeBone('shinL', 0, 0, 0, kneeL);
+  const footL = makeBone('footL', 0, -M.shinLen, 0, shinL);
+
+  const thighR = makeBone('thighR', M.hipOffsetX, M.hipOffsetY, 0, pelvis);
+  const kneeR = makeBone('kneeR', 0, -M.thighLen, 0, thighR);
+  const shinR = makeBone('shinR', 0, 0, 0, kneeR);
+  const footR = makeBone('footR', 0, -M.shinLen, 0, shinR);
+
+  const bones = [
+    pelvis, spine, chest, neck, head,
+    shoulderL, upperArmL, forearmL, handL,
+    shoulderR, upperArmR, forearmR, handR,
+    thighL, kneeL, shinL, footL,
+    thighR, kneeR, shinR, footR,
+  ];
+  const boneIndexMap = new Map(bones.map((b, i) => [b.name, i]));
+  modelRoot.updateMatrixWorld(true);
+  const skeleton = new THREE.Skeleton(bones);
+
+  const addSkinnedPart = (name, geo, mat, primaryBoneName, weightFn = null, castShadow = true) => {
+    const bone = bones[boneIndexMap.get(primaryBoneName)];
+    const g = geo.clone();
+    g.applyMatrix4(bone.matrixWorld);
+    const pos = g.attributes.position;
+    const count = pos.count;
+    const skinIndices = new Uint16Array(count * 4);
+    const skinWeights = new Float32Array(count * 4);
+    const pIdx = boneIndexMap.get(primaryBoneName);
+    for (let i = 0; i < count; i++) {
+      if (weightFn) {
+        const res = weightFn(pos.getX(i), pos.getY(i), pos.getZ(i));
+        for (let k = 0; k < 4; k++) {
+          skinIndices[i * 4 + k] = res.indices[k] ?? 0;
+          skinWeights[i * 4 + k] = res.weights[k] ?? 0;
+        }
+      } else {
+        skinIndices[i * 4] = pIdx;
+        skinWeights[i * 4] = 1.0;
+      }
+    }
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(skinIndices, 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(skinWeights, 4));
+    const sm = new THREE.SkinnedMesh(g, mat);
+    sm.name = name;
+    sm.castShadow = castShadow;
+    sm.receiveShadow = true;
+    sm.bind(skeleton, new THREE.Matrix4());
+    modelRoot.add(sm);
+    return sm;
+  };
+
+  // --- BODY: Jersey Torso (smooth spine/chest blending) ---
+  const spineIdx = boneIndexMap.get('spine');
+  const chestIdx = boneIndexMap.get('chest');
+  const torsoGeo = buildSculptedTorsoGeometry();
+  torsoGeo.translate(0, 0.01, 0);
+  addSkinnedPart('body_jersey_torso', torsoGeo, jerseyMat, 'spine', (x, y) => {
+    const t = THREE.MathUtils.clamp((y - 1.12) / 0.24, 0, 1);
+    return { indices: [spineIdx, chestIdx, 0, 0], weights: [1 - t, t, 0, 0] };
+  });
+
+  // Folded polo collar sitting cleanly on shoulder line around neck base
+  const collarBaseGeo = new THREE.TorusGeometry(0.094, 0.019, 10, 24);
+  collarBaseGeo.rotateX(Math.PI / 2);
+  collarBaseGeo.scale(1.0, 0.88, 0.82);
+  collarBaseGeo.translate(0, 0.236, -0.002);
+  const flapGeo = new THREE.BoxGeometry(0.072, 0.044, 0.018);
+  const fL = flapGeo.clone();
+  fL.rotateZ(-0.28); fL.rotateY(0.36); fL.rotateX(-0.34); fL.translate(-0.056, 0.228, 0.058);
+  const fR = flapGeo.clone();
+  fR.rotateZ(0.28); fR.rotateY(-0.36); fR.rotateX(-0.34); fR.translate(0.056, 0.228, 0.058);
+  addSkinnedPart('body_polo_collar', mergeGeometries([collarBaseGeo, fL, fR], false), jerseySolidMat, 'chest');
+
+  const placketGeo = new THREE.BoxGeometry(0.032, 0.115, 0.018);
+  placketGeo.rotateX(-0.18);
+  placketGeo.translate(0, 0.172, 0.130);
+  addSkinnedPart('body_polo_placket', placketGeo, cyanMat, 'chest');
+
+  // --- BODY: Pelvis & Waistband ---
+  addSkinnedPart('body_trousers_pelvis', buildPelvisGeometry(), trousersMat, 'pelvis');
+  const waistGeo = new THREE.CylinderGeometry(0.178, 0.178, 0.042, 24);
+  waistGeo.scale(1.04, 1, 0.67);
+  waistGeo.translate(0, 0.076, 0);
+  addSkinnedPart('body_trousers_waistband', waistGeo, jerseySolidMat, 'pelvis');
+
+  // --- BODY: Neck, Sculpted Head, Nose, Ears & Layered Hair ---
+  const neckGeo = new THREE.CylinderGeometry(0.055, 0.068, 0.145, 20);
+  neckGeo.translate(0, 0.058, 0);
+  addSkinnedPart('body_neck', neckGeo, skinMat, 'neck');
+
+  const headGeo = buildSculptedHeadGeometry();
+  headGeo.translate(0, 0.008, 0);
+  addSkinnedPart('body_head', headGeo, faceMat, 'head');
+
+  const noseGeo = new THREE.ConeGeometry(0.019, 0.048, 12);
+  noseGeo.rotateX(Math.PI * 0.44);
+  noseGeo.translate(0, -0.006, 0.108);
+  const earGeoL = new THREE.SphereGeometry(0.025, 12, 10);
+  earGeoL.scale(0.45, 1.2, 0.85);
+  earGeoL.translate(-0.098, 0.008, -0.008);
+  const earGeoR = earGeoL.clone();
+  earGeoR.translate(0.196, 0, 0);
+  addSkinnedPart('body_head_features', mergeGeometries([noseGeo, earGeoL, earGeoR], false), skinMat, 'head');
+
+  // Hair hugging back nape & sideburns cleanly underneath helmet rim
+  const hairCapGeo = new THREE.SphereGeometry(0.120, 22, 14, 0, Math.PI * 2, 0, Math.PI * 0.60);
+  hairCapGeo.scale(0.95, 1.05, 1.03);
+  hairCapGeo.translate(0, 0.026, -0.014);
+  const sideGeoL = new THREE.BoxGeometry(0.024, 0.072, 0.048);
+  sideGeoL.translate(-0.088, 0.002, 0.014);
+  const sideGeoR = sideGeoL.clone();
+  sideGeoR.translate(0.176, 0, 0);
+  addSkinnedPart('body_hair', mergeGeometries([hairCapGeo, sideGeoL, sideGeoR], false), hairMat, 'head');
+
+  // --- BODY: Rounded Deltoid Shoulders, Short Polo Sleeves & Muscular Arms ---
+  for (const side of [-1, 1]) {
+    const tag = side === -1 ? 'L' : 'R';
+    // Rounded deltoid jersey shoulder ball blends seamlessly into upper arm sleeve
+    const deltoidGeo = new THREE.SphereGeometry(0.073, 18, 14);
+    deltoidGeo.scale(1.02, 0.96, 0.98);
+    addSkinnedPart(`body_shoulder_${tag}`, deltoidGeo, jerseySolidMat, `upperArm${tag}`);
+
+    const sleeveGeo = buildTaperedLimbGeometry(0.073, 0.070, 0.062, 0.195, 0.48, 20);
+    addSkinnedPart(`body_sleeve_${tag}`, sleeveGeo, jerseySolidMat, `upperArm${tag}`);
+
+    const cuffRing = new THREE.TorusGeometry(0.061, 0.008, 8, 22);
+    cuffRing.rotateX(Math.PI / 2);
+    cuffRing.translate(0, -0.192, 0);
+    addSkinnedPart(`body_sleeve_cuff_${tag}`, cuffRing, cyanMat, `upperArm${tag}`);
+
+    const uArmGeo = buildTaperedLimbGeometry(0.060, 0.054, 0.045, M.upperArmLen, 0.46, 18);
+    addSkinnedPart(`body_upperArm_${tag}`, uArmGeo, skinMat, `upperArm${tag}`);
+
+    const elbowGeo = new THREE.SphereGeometry(0.045, 14, 12);
+    addSkinnedPart(`body_elbow_${tag}`, elbowGeo, skinMat, `forearm${tag}`);
+
+    const fArmGeo = buildTaperedLimbGeometry(0.047, 0.042, 0.034, M.forearmLen, 0.34, 18);
+    addSkinnedPart(`body_forearm_${tag}`, fArmGeo, skinMat, `forearm${tag}`);
+  }
+
+  // --- BODY: Trousers Legs (smooth outward normals + cyan outer stripes) ---
+  for (const side of [-1, 1]) {
+    const tag = side === -1 ? 'L' : 'R';
+    const tGeo = buildTaperedLimbGeometry(0.100, 0.088, 0.074, M.thighLen, 0.38, 20);
+    addSkinnedPart(`body_thigh_${tag}`, tGeo, trousersMat, `thigh${tag}`);
+
+    const kneeGeo = new THREE.SphereGeometry(0.072, 16, 12);
+    addSkinnedPart(`body_knee_${tag}`, kneeGeo, jerseySolidMat, `knee${tag}`);
+
+    const sGeo = buildTaperedLimbGeometry(0.072, 0.074, 0.054, M.shinLen, 0.32, 20);
+    addSkinnedPart(`body_shin_${tag}`, sGeo, trousersMat, `shin${tag}`);
+  }
+
+  // ========================================================================
+  // 4. SEPARATE NAMED EQUIPMENT OBJECTS (cleanly parented to skeleton bones)
+  // ========================================================================
+
+  // (A) BATTING HELMET (open brow line so expressive eyes/brows show clearly!)
+  const helmetGroup = new THREE.Group();
+  helmetGroup.name = 'equipment_helmet';
+
+  const shellGeo = new THREE.SphereGeometry(0.144, 30, 18, 0, Math.PI * 2, 0, Math.PI * 0.47);
+  shellGeo.scale(0.95, 1.02, 1.07);
+  const shell = new THREE.Mesh(shellGeo, helmetMat);
+  shell.position.set(0, 0.050, -0.008);
+  shell.castShadow = true;
+  helmetGroup.add(shell);
+
+  // Clean symmetrical horizontal rubber edge trim around sides & back (zero diagonal bar across forehead!)
+  const trimCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.128, 0.052, 0.088),
+    new THREE.Vector3(-0.136, 0.052, 0.0),
+    new THREE.Vector3(-0.118, 0.052, -0.102),
+    new THREE.Vector3(0, 0.052, -0.156),
+    new THREE.Vector3(0.118, 0.052, -0.102),
+    new THREE.Vector3(0.136, 0.052, 0.0),
+    new THREE.Vector3(0.128, 0.052, 0.088),
+  ]);
+  helmetGroup.add(new THREE.Mesh(new THREE.TubeGeometry(trimCurve, 28, 0.0082, 8, false), strapMat));
+
+  // Molded top vent ridges
+  const ventGeo = new THREE.BoxGeometry(0.015, 0.012, 0.074);
+  for (const vx of [-0.048, 0.048]) {
+    const vent = new THREE.Mesh(ventGeo, strapMat);
+    vent.position.set(vx, 0.178, -0.006);
+    vent.rotation.z = vx > 0 ? -0.34 : 0.34;
+    helmetGroup.add(vent);
+  }
+
+  // Flared side ear guards + metallic rivet studs
+  const earFlapGeo = new THREE.BoxGeometry(0.026, 0.126, 0.128);
+  const rivetGeo = new THREE.SphereGeometry(0.007, 8, 6);
+  for (const sx of [-1, 1]) {
+    const flap = new THREE.Mesh(earFlapGeo, helmetMat);
+    flap.position.set(sx * 0.120, -0.008, -0.012);
+    flap.rotation.z = -sx * 0.10;
+    flap.castShadow = true;
+    helmetGroup.add(flap);
+
+    const rivet = new THREE.Mesh(rivetGeo, buckleMat);
+    rivet.position.set(sx * 0.133, 0.014, 0.032);
+    helmetGroup.add(rivet);
+  }
+
+  // Curved front peak visor sitting strictly ABOVE brow line
+  const visor = new THREE.Mesh(buildHelmetVisorGeometry(), helmetMat);
+  visor.position.set(0, 0.064, 0.104);
+  visor.castShadow = true;
+  helmetGroup.add(visor);
+
+  // Crisp front NG crest decal on helmet dome brow
+  const hBadge = new THREE.Mesh(new THREE.PlaneGeometry(0.044, 0.044), helmetBadgeMat);
+  hBadge.position.set(0, 0.120, 0.144);
+  hBadge.rotation.x = -0.38;
+  helmetGroup.add(hBadge);
+
+  // Rear protective neck guard
+  const neckGuardGeo = new THREE.CylinderGeometry(0.128, 0.138, 0.072, 20, 1, false, Math.PI * 0.65, Math.PI * 0.70);
+  const neckGuard = new THREE.Mesh(neckGuardGeo, grilleMat);
+  neckGuard.position.set(0, -0.028, -0.028);
+  helmetGroup.add(neckGuard);
+
+  // 100% SYMMETRICAL curved tubular steel face grille positioned BELOW the eyes so eyes stay crystal clear!
+  const barSpecs = [
+    [-0.006, 0.124, 0.156, 0.010],
+    [-0.036, 0.122, 0.154, 0.008],
+    [-0.064, 0.118, 0.146, 0.004],
+  ];
+  for (const [by, rx, fz, bz] of barSpecs) {
+    helmetGroup.add(new THREE.Mesh(buildSymmetricalGrilleBar(by, rx, fz, bz, 0.0054), grilleMat));
+  }
+  const postGeo = new THREE.CylinderGeometry(0.0046, 0.0046, 0.088, 8);
+  const postC = new THREE.Mesh(postGeo, grilleMat);
+  postC.position.set(0, -0.028, 0.154);
+  postC.rotation.x = -0.14;
+  const postL = new THREE.Mesh(postGeo, grilleMat);
+  postL.position.set(-0.074, -0.028, 0.132);
+  postL.rotation.set(-0.12, -0.35, -0.08);
+  const postR = new THREE.Mesh(postGeo, grilleMat);
+  postR.position.set(0.074, -0.028, 0.132);
+  postR.rotation.set(-0.12, 0.35, 0.08);
+  helmetGroup.add(postC, postL, postR);
+
+  // Symmetrical padded chinstrap under jawline
+  helmetGroup.add(new THREE.Mesh(buildSymmetricalChinStrap(), strapMat));
+
+  head.add(helmetGroup);
+
+  // (B) BATTING GLOVES (left & right — 4 individually sculpted curled fingers + thumb)
+  const buildGlove = (side) => {
+    const tag = side === -1 ? 'L' : 'R';
+    const g = new THREE.Group();
+    g.name = `equipment_glove_${tag}`;
+
+    const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.050, 0.045, 0.074, 16), gloveMat);
+    cuff.position.set(0, 0.024, 0);
+    g.add(cuff);
+    const cuffTrim = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.050, 0.022, 16), gloveTrimMat);
+    cuffTrim.position.set(0, 0.048, 0);
+    g.add(cuffTrim);
+
+    const palmGeo = new THREE.SphereGeometry(0.043, 14, 12);
+    palmGeo.scale(0.95, 1.15, 0.72);
+    const palm = new THREE.Mesh(palmGeo, gloveMat);
+    palm.position.set(0, -0.042, 0);
+    palm.castShadow = true;
+    g.add(palm);
+
+    const barTop = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.020, 0.028), gloveTrimMat);
+    barTop.position.set(0, -0.022, 0.026);
+    const barMid = new THREE.Mesh(new THREE.BoxGeometry(0.084, 0.020, 0.028), gloveMat);
+    barMid.position.set(0, -0.048, 0.029);
+    g.add(barTop, barMid);
+
+    const fx = [-0.028, -0.009, 0.009, 0.028];
+    const fl = [0.88, 1.0, 0.96, 0.80];
+    const fGeo = new THREE.CapsuleGeometry(0.010, 0.036, 6, 10);
+    for (let i = 0; i < 4; i++) {
+      const f = new THREE.Mesh(fGeo, gloveMat);
+      f.position.set(fx[i], -0.088 - (fl[i] - 0.8) * 0.018, 0.016);
+      f.scale.set(0.88, fl[i] * 0.82, 0.88);
+      f.rotation.x = 0.28;
+      f.castShadow = true;
+      g.add(f);
+    }
+
+    const thumb = new THREE.Mesh(fGeo, gloveMat);
+    thumb.position.set(-side * 0.042, -0.028, 0.018);
+    thumb.rotation.set(0.20, 0, side * 0.50);
+    thumb.scale.set(0.95, 0.86, 0.95);
+    g.add(thumb);
+    return g;
+  };
+  handL.add(buildGlove(-1));
+  handR.add(buildGlove(1));
+
+  // (C) BATTING LEG PADS (3 vertical bolsters + 3 horizontal knee rolls + thigh wing + 3 straps)
+  const padShieldGeo = buildPadShieldGeometry();
+  const bolsterGeo = new THREE.CapsuleGeometry(0.024, 0.36, 6, 12);
+  const kneeRollGeo = new THREE.CapsuleGeometry(0.021, 0.142, 6, 12);
+  kneeRollGeo.rotateZ(Math.PI / 2);
+  const topWingGeo = new THREE.CylinderGeometry(0.100, 0.098, 0.138, 16, 1, false, -Math.PI * 0.48, Math.PI * 0.96);
+  topWingGeo.scale(1.06, 1.0, 0.66);
+  const strapGeo = new THREE.TorusGeometry(0.078, 0.011, 6, 16, Math.PI * 1.15);
+  strapGeo.rotateX(Math.PI / 2);
+  strapGeo.rotateZ(Math.PI * 0.92);
+  const bkGeo = new THREE.BoxGeometry(0.022, 0.018, 0.010);
+
+  for (const side of [-1, 1]) {
+    const tag = side === -1 ? 'L' : 'R';
+    const shinBone = side === -1 ? shinL : shinR;
+    const kneeBone = side === -1 ? kneeL : kneeR;
+
+    const padGroup = new THREE.Group();
+    padGroup.name = `equipment_pad_${tag}`;
+    const shield = new THREE.Mesh(padShieldGeo, padMat);
+    shield.position.set(0, -0.215, 0.036);
+    shield.castShadow = true;
+    padGroup.add(shield);
+
+    for (const [bx, bz] of [[-0.047, 0.056], [0, 0.068], [0.047, 0.056]]) {
+      const b = new THREE.Mesh(bolsterGeo, padMat);
+      b.position.set(bx, -0.215, bz);
+      b.scale.set(1, 1, 0.72);
+      b.castShadow = true;
+      padGroup.add(b);
+    }
+
+    for (const sy of [-0.09, -0.22, -0.35]) {
+      const s = new THREE.Mesh(strapGeo, strapMat);
+      s.position.set(0, sy, -0.008);
+      padGroup.add(s);
+      const bk = new THREE.Mesh(bkGeo, buckleMat);
+      bk.position.set(side * 0.066, sy, -0.052);
+      padGroup.add(bk);
+    }
+    shinBone.add(padGroup);
+
+    const kGroup = new THREE.Group();
+    kGroup.name = `equipment_pad_knee_${tag}`;
+    for (let i = 0; i < 3; i++) {
+      const r = new THREE.Mesh(kneeRollGeo, padMat);
+      r.position.set(0, [-0.022, 0.016, 0.054][i], 0.064 + (i === 1 ? 0.006 : 0));
+      r.scale.set(i === 1 ? 1.04 : 0.96, 0.94, 0.85);
+      r.castShadow = true;
+      kGroup.add(r);
+    }
+    const wing = new THREE.Mesh(topWingGeo, padMat);
+    wing.position.set(0, 0.132, 0.038);
+    wing.castShadow = true;
+    kGroup.add(wing);
+    kneeBone.add(kGroup);
+  }
+
+  // (D) CRICKET SHOES (sole bottom strictly at y = 0.000m)
+  const { upperGeo: shoeUpperGeo, soleGeo: shoeSoleGeo } = buildCricketShoeGeometry();
+  for (const side of [-1, 1]) {
+    const tag = side === -1 ? 'L' : 'R';
+    const fBone = side === -1 ? footL : footR;
+    const shoeGroup = new THREE.Group();
+    shoeGroup.name = `equipment_shoe_${tag}`;
+
+    const sole = new THREE.Mesh(shoeSoleGeo, soleMat);
+    sole.castShadow = true;
+    const upper = new THREE.Mesh(shoeUpperGeo, shoeMat);
+    upper.castShadow = true;
+    const tongue = new THREE.Mesh(new THREE.BoxGeometry(0.042, 0.020, 0.052), cyanMat);
+    tongue.position.set(0, -0.004, 0.042);
+    tongue.rotation.x = 0.35;
+    shoeGroup.add(sole, upper, tongue);
+    fBone.add(shoeGroup);
+  }
+
+  // (E) CRICKET BAT (neutral athletic standing pose beside right leg!)
+  const batGroup = new THREE.Group();
+  batGroup.name = 'equipment_bat';
+
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.020, 0.27, 14), gripMat);
+  handle.position.set(0, -0.10, 0);
+  handle.castShadow = true;
+  batGroup.add(handle);
+
+  for (let i = 0; i < 6; i++) {
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.0185, 0.0022, 6, 14), strapMat);
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0, -0.01 - i * 0.036, 0);
+    batGroup.add(ring);
+  }
+
+  const blade = new THREE.Mesh(buildCricketBatBladeGeometry(), batWoodMat);
+  blade.castShadow = true;
+  batGroup.add(blade);
+
+  // Separate crisp front-face-only NG graphic decal so back willow spine stays clean (not mirrored!)
+  const faceDecal = new THREE.Mesh(new THREE.PlaneGeometry(0.102, 0.46), batDecalMat);
+  faceDecal.position.set(0, -0.49, 0.0235);
+  batGroup.add(faceDecal);
+
+  // --- NEUTRAL ATHLETIC A-POSE (CORRECT RIGHT-HAND RULE OUTWARD SIGNS!) ---
+  // For -Y downward limbs rotating around +Z:
+  //   Left limb (-X) outward = NEGATIVE Z rotation!
+  //   Right limb (+X) outward = POSITIVE Z rotation!
+  upperArmL.rotation.set(0.0, 0.0, -0.19);
+  forearmL.rotation.set(-0.10, 0.0, 0.04);
+  upperArmR.rotation.set(0.0, 0.0, 0.19);
+  forearmR.rotation.set(-0.10, 0.0, -0.04);
+  thighL.rotation.z = -0.065;
+  thighR.rotation.z = 0.065;
+  footL.rotation.z = 0.065;
+  footR.rotation.z = -0.065;
+  modelRoot.updateMatrixWorld(true);
+
+  // Mount bat cleanly in right hand beside right thigh/pad facing slightly forward-3/4
+  batGroup.position.set(0.018, -0.062, 0.028);
+  batGroup.rotation.set(0.05, 0.38, -0.08);
+  handR.add(batGroup);
+  modelRoot.updateMatrixWorld(true);
+
+  // Auto-ground feet strictly flush at y = 0.0000m
+  const footBox = new THREE.Box3().setFromObject(footL);
+  footBox.expandByObject(footR);
+  pelvis.position.y -= footBox.min.y;
+  modelRoot.updateMatrixWorld(true);
+
+  // Ensure bat toe clears turf gracefully (no clipping below y = 0.000m!)
+  const batBox = new THREE.Box3().setFromObject(batGroup);
+  if (batBox.min.y < 0.010) {
+    batGroup.position.y += (0.014 - batBox.min.y);
+  }
+  modelRoot.updateMatrixWorld(true);
+
+  // ========================================================================
+  // 5. EXPORT REAL GLB & GLTF WITH THREE.JS GLTFExporter
+  // ========================================================================
+  const exporter = new GLTFExporter();
+  const glbBuffer = await new Promise((resolve, reject) => {
+    exporter.parse(modelRoot, resolve, reject, { binary: true, includeCustomExtensions: false });
+  });
+  const gltfJson = await new Promise((resolve, reject) => {
+    exporter.parse(modelRoot, resolve, reject, { binary: false, includeCustomExtensions: false });
+  });
+
+  const toBase64 = (buf) => {
+    const bytes = new Uint8Array(buf);
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunk) {
+      bin += String.fromCharCode(...bytes.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  };
+
+  await fetch('/save', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      glbBase64: toBase64(glbBuffer),
+      gltfText: JSON.stringify(gltfJson, null, 2),
+      textures: {
+        'face_albedo.png': faceTexObj.canvas.toDataURL('image/png'),
+        'helmet_badge.png': helmetBadgeObj.canvas.toDataURL('image/png'),
+        'jersey_albedo.png': jerseyTexObj.canvas.toDataURL('image/png'),
+        'jersey_normal.png': jerseyNormObj.canvas.toDataURL('image/png'),
+        'trousers_albedo.png': trousersTexObj.canvas.toDataURL('image/png'),
+        'pads_normal.png': padNormObj.canvas.toDataURL('image/png'),
+        'shoe_albedo.png': shoeTexObj.canvas.toDataURL('image/png'),
+        'bat_wood.png': batWoodObj.canvas.toDataURL('image/png'),
+        'bat_decal.png': batTexObj.canvas.toDataURL('image/png'),
+      },
+    }),
+  });
+
+  // ========================================================================
+  // 6. ROUND-TRIP LOAD EXPORTED .GLB & RENDER 5 PBR STUDIO VIEWS!
+  // ========================================================================
+  const loader = new GLTFLoader();
+  const gltf = await new Promise((resolve, reject) => {
+    loader.parse(glbBuffer, '', resolve, reject);
+  });
+  const loadedModel = gltf.scene;
+
+  let triCount = 0, vertCount = 0, meshCount = 0, skinnedMeshCount = 0;
+  const matSet = new Set();
+  const boneNames = [];
+  const equipmentNames = [];
+  const boneHierarchy = [];
+
+  loadedModel.traverse((obj) => {
+    if (obj.isBone) {
+      boneNames.push(obj.name);
+      boneHierarchy.push(`${obj.parent?.isBone ? obj.parent.name : 'ROOT'} -> ${obj.name}`);
+    }
+    if (obj.name.startsWith('equipment_')) equipmentNames.push(obj.name);
+    if (obj.isMesh) {
+      meshCount++;
+      if (obj.isSkinnedMesh) skinnedMeshCount++;
+      obj.castShadow = true;
+      obj.receiveShadow = true;
+      const g = obj.geometry;
+      vertCount += g.attributes.position?.count ?? 0;
+      triCount += g.index ? g.index.count / 3 : (g.attributes.position?.count ?? 0) / 3;
+      (Array.isArray(obj.material) ? obj.material : [obj.material]).forEach((m) => matSet.add(m.name || m.uuid));
+    }
+  });
+  loadedModel.updateMatrixWorld(true);
+  const finalBox = new THREE.Box3().setFromObject(loadedModel);
+  const shoesBox = new THREE.Box3();
+  const fLObj = loadedModel.getObjectByName('equipment_shoe_L');
+  const fRObj = loadedModel.getObjectByName('equipment_shoe_R');
+  if (fLObj) shoesBox.expandByObject(fLObj);
+  if (fRObj) shoesBox.expandByObject(fRObj);
+
+  const report = {
+    exportFormat: 'glTF 2.0 Binary (.glb) + JSON (.gltf)',
+    glbFileSizeKB: +(glbBuffer.byteLength / 1024).toFixed(1),
+    triangles: Math.round(triCount),
+    vertices: vertCount,
+    meshObjects: meshCount,
+    skinnedMeshes: skinnedMeshCount,
+    materialCount: matSet.size,
+    materials: [...matSet],
+    boneCount: boneNames.length,
+    bones: boneNames,
+    boneHierarchy,
+    equipmentObjects: [...new Set(equipmentNames)],
+    boundingBoxMinY: +finalBox.min.y.toFixed(4),
+    boundingBoxMaxY: +finalBox.max.y.toFixed(4),
+    totalHeightMeters: +(finalBox.max.y - finalBox.min.y).toFixed(4),
+    shoesMinY: +shoesBox.min.y.toFixed(4),
+    textures: {
+      'face_albedo.png': '1024x1024 sRGB',
+      'helmet_badge.png': '256x256 sRGB (alpha)',
+      'jersey_albedo.png': '1024x1024 sRGB',
+      'jersey_normal.png': '512x512 Linear',
+      'trousers_albedo.png': '512x512 sRGB',
+      'pads_normal.png': '512x512 Linear',
+      'shoe_albedo.png': '512x256 sRGB',
+      'bat_wood.png': '512x1024 sRGB',
+      'bat_decal.png': '512x1024 sRGB (alpha)',
+    },
+  };
+
+  // Studio PBR Renderer
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: false });
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.94;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  document.body.appendChild(renderer.domElement);
+
+  const scene = new THREE.Scene();
+  const [bgC, bgCtx] = makeCanvas(1024, 1024);
+  const bgG = bgCtx.createLinearGradient(0, 0, 0, 1024);
+  bgG.addColorStop(0, '#102446');
+  bgG.addColorStop(0.55, '#214A82');
+  bgG.addColorStop(0.84, '#3D6DA6');
+  bgG.addColorStop(1, '#1A304C');
+  bgCtx.fillStyle = bgG;
+  bgCtx.fillRect(0, 0, 1024, 1024);
+  scene.background = new THREE.CanvasTexture(bgC);
+  scene.background.colorSpace = THREE.SRGBColorSpace;
+
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  pmrem.dispose();
+
+  scene.add(new THREE.HemisphereLight('#B8DCFF', '#2C5C32', 1.15));
+  const keyLight = new THREE.DirectionalLight('#FFF5E0', 2.45);
+  keyLight.position.set(2.8, 4.6, 3.6);
+  keyLight.castShadow = true;
+  keyLight.shadow.mapSize.set(1024, 1024);
+  keyLight.shadow.camera.near = 0.5;
+  keyLight.shadow.camera.far = 16;
+  const sd = 2.0;
+  keyLight.shadow.camera.left = -sd;
+  keyLight.shadow.camera.right = sd;
+  keyLight.shadow.camera.top = sd;
+  keyLight.shadow.camera.bottom = -sd;
+  keyLight.shadow.bias = -0.0004;
+  keyLight.shadow.normalBias = 0.02;
+  scene.add(keyLight);
+
+  const fillLight = new THREE.DirectionalLight('#93C5FD', 0.98);
+  fillLight.position.set(-3.2, 2.2, 2.4);
+  scene.add(fillLight);
+
+  const rimLight = new THREE.DirectionalLight('#60A5FA', 1.65);
+  rimLight.position.set(-1.6, 3.4, -3.5);
+  scene.add(rimLight);
+
+  const turfPedestal = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.18, 1.24, 0.06, 48),
+    new THREE.MeshStandardMaterial({ map: createTurfStudioTexture(), roughness: 0.88 })
+  );
+  turfPedestal.position.y = -0.03;
+  turfPedestal.receiveShadow = true;
+  scene.add(turfPedestal);
+
+  const pedestalRim = new THREE.Mesh(
+    new THREE.TorusGeometry(1.18, 0.012, 8, 64),
+    new THREE.MeshStandardMaterial({ color: '#38BDF8', roughness: 0.35, metalness: 0.55 })
+  );
+  pedestalRim.rotation.x = Math.PI / 2;
+  pedestalRim.position.y = 0.001;
+  scene.add(pedestalRim);
+
+  scene.add(loadedModel);
+
+  const shots = [
+    { file: '01_front_view.png', w: 960, h: 1200, fov: 32, pos: [0.0, 1.06, 4.18], look: [0.0, 0.92, 0.0], label: '1. FRONT VIEW' },
+    { file: '02_side_view.png', w: 960, h: 1200, fov: 32, pos: [4.18, 1.06, 0.0], look: [0.0, 0.92, 0.0], label: '2. SIDE VIEW' },
+    { file: '03_rear_view.png', w: 960, h: 1200, fov: 32, pos: [0.0, 1.06, -4.18], look: [0.0, 0.92, 0.0], label: '3. REAR VIEW' },
+    { file: '04_three_quarter_view.png', w: 960, h: 1200, fov: 32, pos: [2.85, 1.28, 3.10], look: [0.0, 0.92, 0.0], label: '4. 3/4 VIEW' },
+    { file: '05_closeup_face_equipment.png', w: 1200, h: 960, fov: 30, pos: [0.34, 1.62, 1.48], look: [0.0, 1.50, 0.02], label: '5. CLOSE-UP: FACE, HELMET & JERSEY' },
+  ];
+
+  const images = {};
+  const renderedCanvases = [];
+  for (const s of shots) {
+    renderer.setSize(s.w, s.h, false);
+    const cam = new THREE.PerspectiveCamera(s.fov, s.w / s.h, 0.05, 50);
+    cam.position.set(...s.pos);
+    cam.lookAt(...s.look);
+    renderer.render(scene, cam);
+    images[s.file] = renderer.domElement.toDataURL('image/png');
+    const copy = document.createElement('canvas');
+    copy.width = s.w;
+    copy.height = s.h;
+    copy.getContext('2d').drawImage(renderer.domElement, 0, 0);
+    renderedCanvases.push({ label: s.label, canvas: copy });
+  }
+
+  // Turnaround composite sheet (1920x1080) with clean wrapped spec text
+  const [sheetC, sCtx] = makeCanvas(1920, 1080);
+  sCtx.fillStyle = '#071226';
+  sCtx.fillRect(0, 0, 1920, 1080);
+
+  sCtx.fillStyle = '#FFFFFF';
+  sCtx.font = '800 34px system-ui, -apple-system, sans-serif';
+  sCtx.fillText('NEXTGEN CRICKET — STANDALONE 3D BATSMAN MODEL PREVIEW (GLB EXPORT)', 44, 56);
+  sCtx.fillStyle = '#38BDF8';
+  sCtx.font = '600 18px system-ui, -apple-system, sans-serif';
+  sCtx.fillText(`Real-time WebGL2 PBR Renders of Exported GLB  •  ${report.triangles.toLocaleString()} Triangles  •  ${report.boneCount} Bones  •  ${report.materialCount} Materials  •  ${report.glbFileSizeKB} KB`, 44, 90);
+
+  const cardW = 440, cardH = 550, gap = 24, topY = 116;
+  for (let i = 0; i < 4; i++) {
+    const x = 44 + i * (cardW + gap);
+    sCtx.drawImage(renderedCanvases[i].canvas, x, topY, cardW, cardH);
+    sCtx.strokeStyle = 'rgba(56,189,248,0.45)';
+    sCtx.lineWidth = 2;
+    sCtx.strokeRect(x, topY, cardW, cardH);
+    sCtx.fillStyle = 'rgba(6, 18, 38, 0.84)';
+    sCtx.fillRect(x, topY + cardH - 36, cardW, 36);
+    sCtx.fillStyle = '#E2E8F0';
+    sCtx.font = '700 16px system-ui, -apple-system, sans-serif';
+    sCtx.fillText(renderedCanvases[i].label, x + 14, topY + cardH - 12);
+  }
+
+  const botY = 690, botH = 346;
+  sCtx.drawImage(renderedCanvases[4].canvas, 44, botY, 720, botH);
+  sCtx.strokeStyle = 'rgba(56,189,248,0.45)';
+  sCtx.strokeRect(44, botY, 720, botH);
+  sCtx.fillStyle = 'rgba(6, 18, 38, 0.84)';
+  sCtx.fillRect(44, botY + botH - 36, 720, 36);
+  sCtx.fillStyle = '#E2E8F0';
+  sCtx.font = '700 16px system-ui, -apple-system, sans-serif';
+  sCtx.fillText(renderedCanvases[4].label, 58, botY + botH - 12);
+
+  const sx = 796, sw = 1080;
+  sCtx.fillStyle = '#0E1F3A';
+  sCtx.fillRect(sx, botY, sw, botH);
+  sCtx.strokeStyle = 'rgba(56,189,248,0.45)';
+  sCtx.strokeRect(sx, botY, sw, botH);
+  sCtx.fillStyle = '#38BDF8';
+  sCtx.font = '800 20px system-ui, -apple-system, sans-serif';
+  sCtx.fillText('EXPORTED GLB TECHNICAL SPECIFICATIONS', sx + 28, botY + 38);
+
+  const lines = [
+    `Format:  glTF 2.0 Binary (.glb) + JSON (.gltf)   |   File Size: ${report.glbFileSizeKB} KB (embedded PNG textures)`,
+    `Geometry:  ${report.triangles.toLocaleString()} tris  /  ${report.vertices.toLocaleString()} verts  /  ${report.meshObjects} meshes (${report.skinnedMeshes} SkinnedMeshes)`,
+    `Grounding:  Shoes minY = ${report.shoesMinY}m  |  Height = ${report.totalHeightMeters}m  |  Neutral standing A-pose`,
+    `Materials:  ${report.materialCount} PBR materials (metallic-roughness + normal maps + clearcoat helmet)`,
+    `Textures:  face 1024²  |  jersey 1024²  |  bat 512×1024  |  trousers 512²  |  normals 512²  |  shoes 512×256`,
+    `Rig (21 Bones):  pelvis -> spine -> chest -> neck -> head, L/R shoulder/upperArm/forearm/hand,`,
+    `                       L/R thigh/knee/shin/foot  (compatible with NextGen Cricket 21-bone rig)`,
+    `Equipment Nodes:  helmet, glove_L/R, pad_L/R, pad_knee_L/R, shoe_L/R, bat`,
+    `Est. Mobile Cost:  ~${report.triangles.toLocaleString()} tris per batsman (<=2 on pitch)  |  ~9.5 MB uncompressed VRAM`,
+  ];
+  sCtx.fillStyle = '#E2E8F0';
+  sCtx.font = '500 17px system-ui, -apple-system, sans-serif';
+  lines.forEach((ln, idx) => sCtx.fillText(ln, sx + 28, botY + 76 + idx * 29));
+
+  images['00_turnaround_sheet.png'] = sheetC.toDataURL('image/png');
+
+  await fetch('/save-previews', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ images, report }),
+  });
+
+  window.__PIPELINE_DONE__ = { ok: true, report };
+}
+
+buildModelAndExport().catch((err) => {
+  console.error(err);
+  window.__PIPELINE_DONE__ = { ok: false, error: String(err?.stack || err) };
+});
+</script>
+</body>
+</html>

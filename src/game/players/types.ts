@@ -38,6 +38,7 @@ export interface PlayerMaterials {
   accentMat: THREE.MeshStandardMaterial;
   helmetMat: THREE.MeshStandardMaterial;
   capMat: THREE.MeshStandardMaterial;
+  padMat: THREE.MeshStandardMaterial;
 }
 
 export interface PlayerBuildOptions {
@@ -45,8 +46,13 @@ export interface PlayerBuildOptions {
   pantsColor?: string;
   accentColor?: string;
   helmetColor?: string;
+  padColor?: string;
   skinTone?: string;
   hairColor?: string;
+  /** Optional beard/stubble style (matches reference striker & non-striker look). */
+  facialHair?: 'clean' | 'beard';
+  /** Optional long sleeve override (defaults true for wicketkeeper & umpire). */
+  longSleeves?: boolean;
   includeShadowDisc?: boolean;
   shadowMaterial?: THREE.Material;
   shadowScale?: number;

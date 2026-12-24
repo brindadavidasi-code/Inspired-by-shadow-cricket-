@@ -9,12 +9,14 @@ import {
 } from './field/fieldState';
 import type { SceneDebugSnapshot, SceneFielderDebugEntry } from './field/fieldValidation';
 import {
-  buildCricketPlayer,
+  createHybridRoleRig,
+  createHybridStrikerRig,
   createSharedPlayerAssets,
   SKIN_TONES,
-  type BuiltCricketPlayer,
   type CricketSkeleton,
   type SharedPlayerAssets,
+  type StrikerGlbMetrics,
+  type StrikerRestPose,
 } from './players';
 import {
   createBoardTexture,
@@ -288,24 +290,27 @@ function createStumpsRig(z: number): StumpsRig {
 
 interface BowlerRig {
   root: THREE.Group;
-  body: THREE.Group;
-  skeleton: CricketSkeleton;
-  jerseyMats: THREE.MeshStandardMaterial[];
-  pantsMats: THREE.MeshStandardMaterial[];
-  capMat: THREE.MeshStandardMaterial;
-  headGroup: THREE.Group;
-  leftArmPivot: THREE.Group;
-  rightArmPivot: THREE.Group;
-  leftLegPivot: THREE.Group;
-  rightLegPivot: THREE.Group;
-  handBall: THREE.Mesh;
+  readonly body: THREE.Group;
+  readonly skeleton: CricketSkeleton;
+  readonly jerseyMats: THREE.MeshStandardMaterial[];
+  readonly pantsMats: THREE.MeshStandardMaterial[];
+  readonly capMat: THREE.MeshStandardMaterial;
+  readonly accentMat: THREE.MeshStandardMaterial;
+  readonly headGroup: THREE.Group;
+  readonly leftArmPivot: THREE.Group;
+  readonly rightArmPivot: THREE.Group;
+  readonly leftLegPivot: THREE.Group;
+  readonly rightLegPivot: THREE.Group;
+  readonly handBall: THREE.Mesh;
+  applyTeamColors: (primaryHex: string, secondaryHex?: string) => void;
   dispose: () => void;
 }
 
 function createBowlerRig(ballTex: THREE.CanvasTexture, assets: SharedPlayerAssets): BowlerRig {
-  const built = buildCricketPlayer('bowler', assets, {
-    jerseyColor: '#1E40AF',
-    pantsColor: '#0F172A',
+  const hybrid = createHybridRoleRig('bowler', {
+    assets,
+    jerseyColor: '#1D4ED8',
+    pantsColor: '#1D4ED8',
     skinTone: SKIN_TONES[0],
     ballTexture: ballTex,
     includeShadowDisc: true,
@@ -313,57 +318,85 @@ function createBowlerRig(ballTex: THREE.CanvasTexture, assets: SharedPlayerAsset
   });
 
   return {
-    root: built.root,
-    body: built.body,
-    skeleton: built.skeleton,
-    jerseyMats: [built.materials.jerseyMat],
-    pantsMats: [built.materials.pantsMat],
-    capMat: built.materials.capMat,
-    headGroup: built.skeleton.head,
-    leftArmPivot: built.skeleton.shoulderL,
-    rightArmPivot: built.skeleton.shoulderR,
-    leftLegPivot: built.skeleton.thighL,
-    rightLegPivot: built.skeleton.thighR,
-    handBall: built.handBall!,
-    dispose: built.disposeInstance,
+    root: hybrid.root,
+    get body() {
+      return hybrid.body;
+    },
+    get skeleton() {
+      return hybrid.skeleton;
+    },
+    jerseyMats: [hybrid.materials.jerseyMat],
+    pantsMats: [hybrid.materials.pantsMat],
+    capMat: hybrid.materials.capMat,
+    accentMat: hybrid.materials.accentMat,
+    get headGroup() {
+      return hybrid.skeleton.head;
+    },
+    get leftArmPivot() {
+      return hybrid.skeleton.shoulderL;
+    },
+    get rightArmPivot() {
+      return hybrid.skeleton.shoulderR;
+    },
+    get leftLegPivot() {
+      return hybrid.skeleton.thighL;
+    },
+    get rightLegPivot() {
+      return hybrid.skeleton.thighR;
+    },
+    get handBall() {
+      return hybrid.handBall!;
+    },
+    applyTeamColors: (p, s) => hybrid.applyTeamColors(p, s, false),
+    dispose: hybrid.dispose,
   };
 }
 
 interface UmpireRig {
   root: THREE.Group;
-  skeleton: CricketSkeleton;
-  leftArmPivot: THREE.Group;
-  rightArmPivot: THREE.Group;
+  readonly skeleton: CricketSkeleton;
+  readonly leftArmPivot: THREE.Group;
+  readonly rightArmPivot: THREE.Group;
   dispose: () => void;
 }
 
 function createUmpireRig(assets: SharedPlayerAssets): UmpireRig {
-  const built = buildCricketPlayer('umpire', assets, {
-    jerseyColor: '#E11D48',
-    pantsColor: '#111827',
-    accentColor: '#F8FAFC',
+  const hybrid = createHybridRoleRig('umpire', {
+    assets,
+    jerseyColor: '#E91E76',
+    pantsColor: '#2B3038',
+    accentColor: '#2B3038',
     skinTone: SKIN_TONES[1],
     includeShadowDisc: true,
     shadowScale: 0.94,
   });
 
   return {
-    root: built.root,
-    skeleton: built.skeleton,
-    leftArmPivot: built.skeleton.shoulderL,
-    rightArmPivot: built.skeleton.shoulderR,
-    dispose: built.disposeInstance,
+    root: hybrid.root,
+    get skeleton() {
+      return hybrid.skeleton;
+    },
+    get leftArmPivot() {
+      return hybrid.skeleton.shoulderL;
+    },
+    get rightArmPivot() {
+      return hybrid.skeleton.shoulderR;
+    },
+    dispose: hybrid.dispose,
   };
 }
 
 interface WicketkeeperRig {
   root: THREE.Group;
-  body: THREE.Group;
-  skeleton: CricketSkeleton;
-  jerseyMat: THREE.MeshStandardMaterial;
-  pantsMat: THREE.MeshStandardMaterial;
-  capMat: THREE.MeshStandardMaterial;
-  basePelvisY: number;
+  readonly body: THREE.Group;
+  readonly skeleton: CricketSkeleton;
+  readonly jerseyMat: THREE.MeshStandardMaterial;
+  readonly pantsMat: THREE.MeshStandardMaterial;
+  readonly capMat: THREE.MeshStandardMaterial;
+  readonly accentMat: THREE.MeshStandardMaterial;
+  readonly padMat: THREE.MeshStandardMaterial;
+  readonly basePelvisY: number;
+  applyTeamColors: (primaryHex: string, secondaryHex?: string) => void;
   dispose: () => void;
 }
 
@@ -371,9 +404,11 @@ function createWicketkeeperRig(
   assets: SharedPlayerAssets,
   sharedShadowMat?: THREE.Material
 ): WicketkeeperRig {
-  const built = buildCricketPlayer('wicketkeeper', assets, {
-    jerseyColor: '#1E40AF',
-    pantsColor: '#E2E8F0',
+  const hybrid = createHybridRoleRig('wicketkeeper', {
+    assets,
+    jerseyColor: '#1D4ED8',
+    pantsColor: '#1D4ED8',
+    padColor: '#1D4ED8',
     skinTone: SKIN_TONES[2],
     includeShadowDisc: true,
     shadowMaterial: sharedShadowMat,
@@ -382,23 +417,33 @@ function createWicketkeeperRig(
   });
 
   return {
-    root: built.root,
-    body: built.body,
-    skeleton: built.skeleton,
-    jerseyMat: built.materials.jerseyMat,
-    pantsMat: built.materials.pantsMat,
-    capMat: built.materials.capMat,
-    basePelvisY: built.skeleton.pelvis.position.y,
-    dispose: built.disposeInstance,
+    root: hybrid.root,
+    get body() {
+      return hybrid.body;
+    },
+    get skeleton() {
+      return hybrid.skeleton;
+    },
+    jerseyMat: hybrid.materials.jerseyMat,
+    pantsMat: hybrid.materials.pantsMat,
+    capMat: hybrid.materials.capMat,
+    accentMat: hybrid.materials.accentMat,
+    padMat: hybrid.materials.padMat,
+    get basePelvisY() {
+      return hybrid.basePelvisY;
+    },
+    applyTeamColors: (p, s) => hybrid.applyTeamColors(p, s, true),
+    dispose: hybrid.dispose,
   };
 }
 
 interface FielderActor {
   root: THREE.Group;
-  skeleton: CricketSkeleton;
-  jerseyMat: THREE.MeshStandardMaterial;
-  pantsMat: THREE.MeshStandardMaterial;
-  capMat: THREE.MeshStandardMaterial;
+  readonly skeleton: CricketSkeleton;
+  readonly jerseyMat: THREE.MeshStandardMaterial;
+  readonly pantsMat: THREE.MeshStandardMaterial;
+  readonly capMat: THREE.MeshStandardMaterial;
+  readonly accentMat: THREE.MeshStandardMaterial;
   debugSprite: THREE.Sprite;
   debugCanvas: HTMLCanvasElement;
   debugTex: THREE.CanvasTexture;
@@ -406,9 +451,10 @@ interface FielderActor {
   baseX: number;
   baseZ: number;
   side: 'OFF' | 'LEG' | 'STRAIGHT';
-  legL: THREE.Object3D;
-  legR: THREE.Object3D;
+  readonly legL: THREE.Object3D;
+  readonly legR: THREE.Object3D;
   name: string;
+  applyTeamColors: (primaryHex: string, secondaryHex?: string) => void;
   dispose: () => void;
 }
 
@@ -447,9 +493,10 @@ function createFielderActor(
   assets: SharedPlayerAssets,
   sharedShadowMat?: THREE.Material
 ): FielderActor {
-  const built = buildCricketPlayer('fielder', assets, {
-    jerseyColor: '#1E40AF',
-    pantsColor: '#E2E8F0',
+  const hybrid = createHybridRoleRig('fielder', {
+    assets,
+    jerseyColor: '#1D4ED8',
+    pantsColor: '#1D4ED8',
     skinTone: SKIN_TONES[index % SKIN_TONES.length],
     includeShadowDisc: true,
     shadowMaterial: sharedShadowMat,
@@ -468,14 +515,17 @@ function createFielderActor(
   debugSprite.position.set(0, 2.35, 0);
   debugSprite.scale.set(2.9, 0.86, 1);
   debugSprite.visible = false;
-  built.root.add(debugSprite);
+  hybrid.root.add(debugSprite);
 
   return {
-    root: built.root,
-    skeleton: built.skeleton,
-    jerseyMat: built.materials.jerseyMat,
-    pantsMat: built.materials.pantsMat,
-    capMat: built.materials.capMat,
+    root: hybrid.root,
+    get skeleton() {
+      return hybrid.skeleton;
+    },
+    jerseyMat: hybrid.materials.jerseyMat,
+    pantsMat: hybrid.materials.pantsMat,
+    capMat: hybrid.materials.capMat,
+    accentMat: hybrid.materials.accentMat,
     debugSprite,
     debugCanvas,
     debugTex,
@@ -483,65 +533,106 @@ function createFielderActor(
     baseX: 0,
     baseZ: -20,
     side: 'STRAIGHT',
-    legL: built.skeleton.thighL,
-    legR: built.skeleton.thighR,
+    get legL() {
+      return hybrid.skeleton.thighL;
+    },
+    get legR() {
+      return hybrid.skeleton.thighR;
+    },
     name,
-    dispose: built.disposeInstance,
+    applyTeamColors: (p, s) => hybrid.applyTeamColors(p, s, true),
+    dispose: hybrid.dispose,
   };
 }
 
 export interface StrikerBatterRig {
   root: THREE.Group;
-  body: THREE.Group;
-  skeleton: CricketSkeleton;
-  jerseyMat: THREE.MeshStandardMaterial;
-  helmetMat: THREE.MeshStandardMaterial;
-  batPivot: THREE.Group;
+  readonly body: THREE.Group;
+  readonly skeleton: CricketSkeleton;
+  readonly jerseyMat: THREE.MeshStandardMaterial;
+  readonly pantsMat: THREE.MeshStandardMaterial;
+  readonly accentMat: THREE.MeshStandardMaterial;
+  readonly helmetMat: THREE.MeshStandardMaterial;
+  readonly padMat: THREE.MeshStandardMaterial;
+  readonly batPivot: THREE.Group;
+  readonly isGlbActive: boolean;
+  readonly glbRestPose: StrikerRestPose | null;
+  applyTeamColors: (primaryHex: string, secondaryHex?: string) => void;
+  getMetrics: () => StrikerGlbMetrics;
   dispose: () => void;
+}
+
+export interface CreateStrikerBatterOptions {
+  onGlbLoaded?: (rig: StrikerBatterRig) => void;
+  forceProceduralFallback?: boolean;
 }
 
 export function createStrikerBatterRig(
   willowTex: THREE.CanvasTexture,
   sharedShadowMat?: THREE.Material,
-  sharedAssets?: SharedPlayerAssets
+  sharedAssets?: SharedPlayerAssets,
+  options?: CreateStrikerBatterOptions
 ): StrikerBatterRig {
   const ownsAssets = !sharedAssets;
   const assets = sharedAssets ?? createSharedPlayerAssets();
-  const built: BuiltCricketPlayer = buildCricketPlayer('striker', assets, {
-    jerseyColor: '#1D4ED8',
-    helmetColor: '#1E3A8A',
-    pantsColor: '#E2E8F0',
-    skinTone: SKIN_TONES[0],
-    willowTexture: willowTex,
-    includeShadowDisc: true,
+
+  const hybrid = createHybridStrikerRig({
+    willowTex,
+    assets,
     shadowMaterial: sharedShadowMat,
-    shadowScale: 1.0,
+    forceProceduralFallback: options?.forceProceduralFallback,
+    onGlbLoaded: () => {
+      options?.onGlbLoaded?.(rig);
+    },
   });
 
-  return {
-    root: built.root,
-    body: built.body,
-    skeleton: built.skeleton,
-    jerseyMat: built.materials.jerseyMat,
-    helmetMat: built.materials.helmetMat,
-    batPivot: built.batPivot!,
+  const rig: StrikerBatterRig = {
+    root: hybrid.root,
+    get body() {
+      return hybrid.body;
+    },
+    get skeleton() {
+      return hybrid.skeleton;
+    },
+    jerseyMat: hybrid.jerseyMat,
+    pantsMat: hybrid.pantsMat,
+    accentMat: hybrid.accentMat,
+    helmetMat: hybrid.helmetMat,
+    padMat: hybrid.padMat,
+    get batPivot() {
+      return hybrid.batPivot;
+    },
+    get isGlbActive() {
+      return hybrid.isGlbActive;
+    },
+    get glbRestPose() {
+      return hybrid.glbRestPose;
+    },
+    applyTeamColors: hybrid.applyTeamColors,
+    getMetrics: hybrid.getMetrics,
     dispose: () => {
-      built.disposeInstance();
+      hybrid.dispose();
       if (ownsAssets) assets.dispose();
     },
   };
+
+  return rig;
 }
 
 interface NonStrikerRig {
   root: THREE.Group;
-  body: THREE.Group;
-  skeleton: CricketSkeleton;
-  jerseyMat: THREE.MeshStandardMaterial;
-  helmetMat: THREE.MeshStandardMaterial;
-  leftArmPivot: THREE.Group;
-  rightArmPivot: THREE.Group;
-  leftLegPivot: THREE.Group;
-  rightLegPivot: THREE.Group;
+  readonly body: THREE.Group;
+  readonly skeleton: CricketSkeleton;
+  readonly jerseyMat: THREE.MeshStandardMaterial;
+  readonly pantsMat: THREE.MeshStandardMaterial;
+  readonly accentMat: THREE.MeshStandardMaterial;
+  readonly helmetMat: THREE.MeshStandardMaterial;
+  readonly padMat: THREE.MeshStandardMaterial;
+  readonly leftArmPivot: THREE.Group;
+  readonly rightArmPivot: THREE.Group;
+  readonly leftLegPivot: THREE.Group;
+  readonly rightLegPivot: THREE.Group;
+  applyTeamColors: (primaryHex: string, secondaryHex?: string) => void;
   dispose: () => void;
 }
 
@@ -550,10 +641,12 @@ function createNonStrikerRig(
   assets: SharedPlayerAssets,
   sharedShadowMat?: THREE.Material
 ): NonStrikerRig {
-  const built = buildCricketPlayer('non_striker', assets, {
-    jerseyColor: '#1E64D8',
+  const hybrid = createHybridRoleRig('non_striker', {
+    assets,
+    jerseyColor: '#1D4ED8',
     helmetColor: '#1E3A8A',
-    pantsColor: '#E2E8F0',
+    pantsColor: '#1D4ED8',
+    padColor: '#1D4ED8',
     skinTone: SKIN_TONES[3],
     willowTexture: willowTex,
     includeShadowDisc: true,
@@ -562,16 +655,32 @@ function createNonStrikerRig(
   });
 
   return {
-    root: built.root,
-    body: built.body,
-    skeleton: built.skeleton,
-    jerseyMat: built.materials.jerseyMat,
-    helmetMat: built.materials.helmetMat,
-    leftArmPivot: built.skeleton.shoulderL,
-    rightArmPivot: built.skeleton.shoulderR,
-    leftLegPivot: built.skeleton.thighL,
-    rightLegPivot: built.skeleton.thighR,
-    dispose: built.disposeInstance,
+    root: hybrid.root,
+    get body() {
+      return hybrid.body;
+    },
+    get skeleton() {
+      return hybrid.skeleton;
+    },
+    jerseyMat: hybrid.materials.jerseyMat,
+    pantsMat: hybrid.materials.pantsMat,
+    accentMat: hybrid.materials.accentMat,
+    helmetMat: hybrid.materials.helmetMat,
+    padMat: hybrid.materials.padMat,
+    get leftArmPivot() {
+      return hybrid.skeleton.shoulderL;
+    },
+    get rightArmPivot() {
+      return hybrid.skeleton.shoulderR;
+    },
+    get leftLegPivot() {
+      return hybrid.skeleton.thighL;
+    },
+    get rightLegPivot() {
+      return hybrid.skeleton.thighR;
+    },
+    applyTeamColors: (p, s) => hybrid.applyTeamColors(p, s, false),
+    dispose: hybrid.dispose,
   };
 }
 
@@ -1143,25 +1252,10 @@ export function createCricket3DScene(
     ) {
       appliedFieldingPrimary = fieldingTeam.primary;
       appliedFieldingSecondary = fieldingTeam.secondary;
-      bowler.jerseyMats[0].color.set(appliedFieldingPrimary);
-      bowler.capMat.color.set(appliedFieldingPrimary);
-      bowler.pantsMats[0].color.set(appliedFieldingSecondary);
-      wicketkeeper.jerseyMat.color.set(appliedFieldingPrimary);
-      wicketkeeper.jerseyMat.emissive.set(appliedFieldingPrimary);
-      wicketkeeper.jerseyMat.emissiveIntensity = 0.22;
-      wicketkeeper.capMat.color.set(appliedFieldingPrimary);
-      wicketkeeper.capMat.emissive.set(appliedFieldingPrimary);
-      wicketkeeper.capMat.emissiveIntensity = 0.16;
-      wicketkeeper.pantsMat.color.set('#E2E8F0');
+      bowler.applyTeamColors(appliedFieldingPrimary, appliedFieldingSecondary);
+      wicketkeeper.applyTeamColors(appliedFieldingPrimary, appliedFieldingSecondary);
       for (const f of fielderActors) {
-        f.jerseyMat.color.set(appliedFieldingPrimary);
-        f.jerseyMat.emissive.set(appliedFieldingPrimary);
-        f.jerseyMat.emissiveIntensity = 0.24;
-        f.capMat.color.set(appliedFieldingPrimary);
-        f.capMat.emissive.set(appliedFieldingPrimary);
-        f.capMat.emissiveIntensity = 0.16;
-        // Keep light crisp trousers on fielders so distant players contrast clearly against grass & dark boards
-        f.pantsMat.color.set('#E2E8F0');
+        f.applyTeamColors(appliedFieldingPrimary, appliedFieldingSecondary);
       }
     }
 
@@ -1171,10 +1265,8 @@ export function createCricket3DScene(
     ) {
       appliedBattingPrimary = battingTeam.primary;
       appliedBattingSecondary = battingTeam.secondary;
-      strikerActor.jerseyMat.color.set(appliedBattingPrimary);
-      strikerActor.helmetMat.color.set(appliedBattingPrimary);
-      nonStriker.jerseyMat.color.set(appliedBattingPrimary);
-      nonStriker.helmetMat.color.set(appliedBattingPrimary);
+      strikerActor.applyTeamColors(appliedBattingPrimary, appliedBattingSecondary);
+      nonStriker.applyTeamColors(appliedBattingPrimary, appliedBattingSecondary);
     }
 
     if (state.role === 'bowling' && appliedBowlingOverlayHandedness !== state.opponentHandedness) {
@@ -1454,6 +1546,11 @@ export function createCricket3DScene(
     }
   };
 
+  const _strikerHandL = new THREE.Vector3();
+  const _strikerHandR = new THREE.Vector3();
+  const _strikerMid = new THREE.Vector3();
+  const _strikerGripOff = new THREE.Vector3();
+
   const updateStrikerBatter = (state: RenderState, nowS: number) => {
     if (state.role !== 'bowling') {
       strikerActor.root.visible = false;
@@ -1475,6 +1572,8 @@ export function createCricket3DScene(
           state.outcome.dismissal === null
       );
 
+    const glbRest = strikerActor.isGlbActive ? strikerActor.glbRestPose : null;
+
     if (isRunning && state.outcome) {
       const p = Math.min(1, state.phaseProgress);
       const laps = Math.min(3, Math.max(1, state.outcome.runs));
@@ -1491,21 +1590,52 @@ export function createCricket3DScene(
       const stride = Math.sin(p * Math.PI * (laps === 1 ? 8 : 12));
       strikerActor.root.position.set(laneX, Math.abs(stride) * 0.10, z);
       strikerActor.root.rotation.y = goingToBowler ? Math.PI : 0;
-      strikerActor.skeleton.thighL.rotation.x = stride * 0.72;
-      strikerActor.skeleton.thighR.rotation.x = -stride * 0.72;
+      if (glbRest) {
+        strikerActor.skeleton.pelvis.position.y = glbRest.pelvisY;
+        strikerActor.skeleton.thighL.rotation.set(stride * 0.72, 0, glbRest.thighL.z);
+        strikerActor.skeleton.thighR.rotation.set(-stride * 0.72, 0, glbRest.thighR.z);
+        strikerActor.skeleton.footL.rotation.set(0, 0, glbRest.footL.z);
+        strikerActor.skeleton.footR.rotation.set(0, 0, glbRest.footR.z);
+        strikerActor.skeleton.upperArmL.rotation.set(mirror === 1 ? -stride * 0.52 : -0.18, 0, glbRest.upperArmL.z - (mirror === -1 ? 0.08 : 0));
+        strikerActor.skeleton.upperArmR.rotation.set(mirror === -1 ? stride * 0.52 : -0.18, 0, glbRest.upperArmR.z + (mirror === 1 ? 0.08 : 0));
+        strikerActor.skeleton.forearmL.rotation.set(mirror === 1 ? -0.62 : -0.36, 0, glbRest.forearmL.z);
+        strikerActor.skeleton.forearmR.rotation.set(mirror === -1 ? -0.62 : -0.36, 0, glbRest.forearmR.z);
+      } else {
+        strikerActor.skeleton.thighL.rotation.x = stride * 0.72;
+        strikerActor.skeleton.thighR.rotation.x = -stride * 0.72;
+      }
       strikerActor.skeleton.kneeL.rotation.x = Math.max(0.08, -stride * 0.72);
       strikerActor.skeleton.kneeR.rotation.x = Math.max(0.08, stride * 0.72);
       strikerActor.skeleton.spine.rotation.x = 0.24;
       strikerActor.skeleton.spine.rotation.y = 0;
-      strikerActor.batPivot.rotation.set(-0.55 + stride * 0.25, mirror * 0.2, mirror * -0.15);
-      strikerActor.batPivot.position.set(0.18 * mirror, 0.98, 0.22);
+      if (glbRest) {
+        strikerActor.batPivot.rotation.set(-0.35 + stride * 0.14, mirror * 0.18, mirror * -0.14);
+        strikerActor.root.updateMatrixWorld(true);
+        const carryHand = mirror === 1 ? strikerActor.skeleton.handR : strikerActor.skeleton.handL;
+        carryHand.getWorldPosition(_strikerMid);
+        strikerActor.root.worldToLocal(_strikerMid);
+        _strikerGripOff.set(0, -0.09, 0).applyEuler(strikerActor.batPivot.rotation);
+        strikerActor.batPivot.position.copy(_strikerMid).sub(_strikerGripOff);
+        strikerActor.batPivot.position.x += 0.045 * mirror;
+      } else {
+        strikerActor.batPivot.rotation.set(-0.55 + stride * 0.25, mirror * 0.2, mirror * -0.15);
+        strikerActor.batPivot.position.set(0.18 * mirror, 0.98, 0.22);
+      }
       return;
     }
 
     strikerActor.root.position.set(-0.34 * mirror, 0, CREASE_Z - 0.10);
     strikerActor.root.rotation.y = Math.PI;
-    strikerActor.skeleton.thighL.rotation.x = 0;
-    strikerActor.skeleton.thighR.rotation.x = 0;
+    if (glbRest) {
+      strikerActor.skeleton.pelvis.position.y = glbRest.pelvisY + 0.014;
+      strikerActor.skeleton.thighL.rotation.set(0, 0, glbRest.thighL.z);
+      strikerActor.skeleton.thighR.rotation.set(0, 0, glbRest.thighR.z);
+      strikerActor.skeleton.footL.rotation.set(0, 0, glbRest.footL.z);
+      strikerActor.skeleton.footR.rotation.set(0, 0, glbRest.footR.z);
+    } else {
+      strikerActor.skeleton.thighL.rotation.x = 0;
+      strikerActor.skeleton.thighR.rotation.x = 0;
+    }
     strikerActor.skeleton.kneeL.rotation.x = 0.08;
     strikerActor.skeleton.kneeR.rotation.x = 0.08;
 
@@ -1514,18 +1644,50 @@ export function createCricket3DScene(
       const arc = Math.sin(sw * Math.PI);
       strikerActor.skeleton.spine.rotation.x = 0.18 + arc * 0.12;
       strikerActor.skeleton.spine.rotation.y = mirror * arc * 0.42;
-      strikerActor.skeleton.upperArmL.rotation.set(-0.56 - arc * 0.65, 0, 0.24);
-      strikerActor.skeleton.upperArmR.rotation.set(-0.52 - arc * 0.72, 0, -0.24);
-      strikerActor.batPivot.rotation.set(-0.55 - arc * 1.45, mirror * 0.45 * arc, mirror * -0.35);
-      strikerActor.batPivot.position.set(0.18 * mirror, 0.96 + arc * 0.16, 0.24 + arc * 0.14);
+      if (glbRest) {
+        // Bring both gloved hands tightly onto the handle centerline across RHB/LHB swings
+        strikerActor.skeleton.upperArmL.rotation.set(-0.56 - arc * 0.56, 0, 0.42 + mirror * 0.10);
+        strikerActor.skeleton.upperArmR.rotation.set(-0.54 - arc * 0.60, 0, -0.42 + mirror * 0.10);
+        strikerActor.skeleton.forearmL.rotation.set(-0.50 - arc * 0.20, 0, glbRest.forearmL.z + 0.08);
+        strikerActor.skeleton.forearmR.rotation.set(-0.48 - arc * 0.22, 0, glbRest.forearmR.z - 0.08);
+        strikerActor.batPivot.rotation.set(-0.48 - arc * 1.18, mirror * 0.40 * arc, mirror * -0.24);
+        strikerActor.root.updateMatrixWorld(true);
+        strikerActor.skeleton.handL.getWorldPosition(_strikerHandL);
+        strikerActor.skeleton.handR.getWorldPosition(_strikerHandR);
+        _strikerMid.addVectors(_strikerHandL, _strikerHandR).multiplyScalar(0.5);
+        strikerActor.root.worldToLocal(_strikerMid);
+        _strikerGripOff.set(0, -0.10, 0).applyEuler(strikerActor.batPivot.rotation);
+        strikerActor.batPivot.position.copy(_strikerMid).sub(_strikerGripOff);
+      } else {
+        strikerActor.skeleton.upperArmL.rotation.set(-0.56 - arc * 0.65, 0, 0.24);
+        strikerActor.skeleton.upperArmR.rotation.set(-0.52 - arc * 0.72, 0, -0.24);
+        strikerActor.batPivot.rotation.set(-0.55 - arc * 1.45, mirror * 0.45 * arc, mirror * -0.35);
+        strikerActor.batPivot.position.set(0.18 * mirror, 0.96 + arc * 0.16, 0.24 + arc * 0.14);
+      }
     } else {
       const tap = Math.sin(nowS * 3.1) * 0.025;
       strikerActor.skeleton.spine.rotation.x = 0.14;
       strikerActor.skeleton.spine.rotation.y = 0;
-      strikerActor.skeleton.upperArmL.rotation.set(-0.56, 0, 0.24);
-      strikerActor.skeleton.upperArmR.rotation.set(-0.52 + tap * 0.8, 0, -0.24);
-      strikerActor.batPivot.rotation.set(0.18 + tap, mirror * 0.22, mirror * -0.15);
-      strikerActor.batPivot.position.set(0.18 * mirror, 0.94, 0.24);
+      if (glbRest) {
+        // Two-handed batting grip converging cleanly in front of the waist
+        strikerActor.skeleton.upperArmL.rotation.set(-0.48 + (mirror === -1 ? tap * 0.5 : 0), 0, 0.36 + mirror * 0.08);
+        strikerActor.skeleton.upperArmR.rotation.set(-0.48 + (mirror === 1 ? tap * 0.5 : 0), 0, -0.36 + mirror * 0.08);
+        strikerActor.skeleton.forearmL.rotation.set(-0.34, 0, glbRest.forearmL.z + 0.08);
+        strikerActor.skeleton.forearmR.rotation.set(-0.34, 0, glbRest.forearmR.z - 0.08);
+        strikerActor.batPivot.rotation.set(0.24 + tap, mirror * 0.20, mirror * -0.06);
+        strikerActor.root.updateMatrixWorld(true);
+        strikerActor.skeleton.handL.getWorldPosition(_strikerHandL);
+        strikerActor.skeleton.handR.getWorldPosition(_strikerHandR);
+        _strikerMid.addVectors(_strikerHandL, _strikerHandR).multiplyScalar(0.5);
+        strikerActor.root.worldToLocal(_strikerMid);
+        _strikerGripOff.set(0, -0.10, 0).applyEuler(strikerActor.batPivot.rotation);
+        strikerActor.batPivot.position.copy(_strikerMid).sub(_strikerGripOff);
+      } else {
+        strikerActor.skeleton.upperArmL.rotation.set(-0.56, 0, 0.24);
+        strikerActor.skeleton.upperArmR.rotation.set(-0.52 + tap * 0.8, 0, -0.24);
+        strikerActor.batPivot.rotation.set(0.18 + tap, mirror * 0.22, mirror * -0.15);
+        strikerActor.batPivot.position.set(0.18 * mirror, 0.94, 0.24);
+      }
     }
   };
 

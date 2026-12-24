@@ -8,6 +8,41 @@ import type {
   PlayerRole,
 } from './types';
 
+/**
+ * Computes a high-contrast accent color for jersey side flanks, trouser stripes,
+ * and collar trim. Preserves vivid team secondary colors (e.g. gold on green) and
+ * lifts overly dark secondaries into a crisp lighter tint of the primary kit color
+ * (matching the bright cyan stripes on the royal-blue reference uniform).
+ */
+export function deriveAccentColor(
+  primaryHex: string,
+  secondaryHex?: string,
+  target = new THREE.Color()
+): THREE.Color {
+  const primary = new THREE.Color(primaryHex);
+  const pHsl = { h: 0, s: 0, l: 0 };
+  primary.getHSL(pHsl);
+
+  if (secondaryHex) {
+    const sec = new THREE.Color(secondaryHex);
+    const sHsl = { h: 0, s: 0, l: 0 };
+    sec.getHSL(sHsl);
+    // Keep secondary only when it reads crisply (bright enough on dark/mid kits, or dark on light kits)
+    const hueDiff = Math.min(Math.abs(sHsl.h - pHsl.h), 1 - Math.abs(sHsl.h - pHsl.h));
+    const brightAccent = sHsl.l >= 0.42 && (Math.abs(sHsl.l - pHsl.l) > 0.14 || hueDiff > 0.06);
+    const darkOnLight = pHsl.l > 0.65 && sHsl.l < 0.35;
+    if (brightAccent || darkOnLight) {
+      return target.copy(sec);
+    }
+  }
+
+  // Otherwise lift primary toward a vibrant cyan/pastel trim matching reference readability
+  const liftedL = Math.min(0.76, Math.max(0.58, pHsl.l + 0.24));
+  const shiftedH = pHsl.h > 0.56 && pHsl.h < 0.72 ? Math.max(0.52, pHsl.h - 0.06) : pHsl.h;
+  target.setHSL(shiftedH, Math.min(0.95, Math.max(0.65, pHsl.s)), liftedL);
+  return target;
+}
+
 function attachBattingHelmet(
   head: THREE.Group,
   assets: SharedPlayerAssets,
@@ -17,46 +52,57 @@ function attachBattingHelmet(
   helmetGroup.name = 'equipment_helmet';
 
   const shell = new THREE.Mesh(assets.helmetShellGeo, helmetMat);
-  shell.position.set(0, 0.038, -0.008);
+  shell.position.set(0, 0.042, -0.008);
   shell.castShadow = true;
   helmetGroup.add(shell);
 
+  // Dark rubber comfort rim along lower helmet edge
+  const trim = new THREE.Mesh(assets.helmetTrimGeo, assets.gripMat);
+  trim.position.set(0, 0.022, -0.008);
+  helmetGroup.add(trim);
+
   // Flared side ear guards
   const flapL = new THREE.Mesh(assets.helmetFlapGeo, helmetMat);
-  flapL.position.set(-0.114, -0.012, -0.012);
-  flapL.rotation.z = 0.14;
+  flapL.position.set(-0.118, -0.010, -0.010);
+  flapL.rotation.z = 0.12;
   const flapR = new THREE.Mesh(assets.helmetFlapGeo, helmetMat);
-  flapR.position.set(0.114, -0.012, -0.012);
-  flapR.rotation.z = -0.14;
+  flapR.position.set(0.118, -0.010, -0.010);
+  flapR.rotation.z = -0.12;
   helmetGroup.add(flapL, flapR);
 
   // Curved front peak visor
   const visor = new THREE.Mesh(assets.helmetVisorGeo, helmetMat);
-  visor.position.set(0, 0.056, 0.098);
+  visor.position.set(0, 0.056, 0.104);
   helmetGroup.add(visor);
 
   // Rear neck protector guard
   const neckGuard = new THREE.Mesh(assets.helmetNeckGuardGeo, assets.grilleMat);
-  neckGuard.position.set(0, -0.048, -0.022);
+  neckGuard.position.set(0, -0.046, -0.024);
   helmetGroup.add(neckGuard);
 
-  // Tubular steel face grille (3 horizontal curved bars + center vertical post)
-  const barHeights = [0.022, -0.008, -0.036];
+  // Curved tubular steel face grille (3 horizontal bars + center & side vertical struts)
+  const barHeights = [0.024, -0.006, -0.036];
   for (let i = 0; i < barHeights.length; i++) {
     const bar = new THREE.Mesh(assets.grilleBarGeo, assets.grilleMat);
-    bar.position.set(0, barHeights[i], 0.032 + i * 0.002);
-    bar.scale.set(0.95 - i * 0.04, 1.0, 0.94 + i * 0.03);
+    bar.position.set(0, barHeights[i], 0.036 + i * 0.002);
+    bar.scale.set(0.98 - i * 0.04, 1.0, 0.96 + i * 0.03);
     helmetGroup.add(bar);
   }
   const postC = new THREE.Mesh(assets.grillePostGeo, assets.grilleMat);
-  postC.position.set(0, -0.005, 0.146);
-  postC.rotation.x = -0.18;
-  helmetGroup.add(postC);
+  postC.position.set(0, -0.006, 0.156);
+  postC.rotation.x = -0.16;
+  const postL = new THREE.Mesh(assets.grillePostGeo, assets.grilleMat);
+  postL.position.set(-0.072, -0.006, 0.132);
+  postL.rotation.set(-0.14, -0.35, -0.10);
+  const postR = new THREE.Mesh(assets.grillePostGeo, assets.grilleMat);
+  postR.position.set(0.072, -0.006, 0.132);
+  postR.rotation.set(-0.14, 0.35, 0.10);
+  helmetGroup.add(postC, postL, postR);
 
   // Chinstrap under jaw
   const strap = new THREE.Mesh(assets.chinStrapGeo, assets.gripMat);
-  strap.position.set(0, -0.024, 0.018);
-  strap.rotation.x = 0.42;
+  strap.position.set(0, -0.022, 0.024);
+  strap.rotation.x = 0.44;
   helmetGroup.add(strap);
 
   head.add(helmetGroup);
@@ -65,19 +111,27 @@ function attachBattingHelmet(
 function attachTeamCap(
   head: THREE.Group,
   assets: SharedPlayerAssets,
-  capMat: THREE.MeshStandardMaterial
+  capMat: THREE.MeshStandardMaterial,
+  accentMat: THREE.MeshStandardMaterial
 ): void {
   const capGroup = new THREE.Group();
   capGroup.name = 'equipment_cap';
 
   const crown = new THREE.Mesh(assets.capCrownGeo, capMat);
-  crown.position.set(0, 0.042, -0.004);
+  crown.position.set(0, 0.046, -0.005);
+  crown.castShadow = true;
   capGroup.add(crown);
 
   const brim = new THREE.Mesh(assets.capBrimGeo, capMat);
-  brim.position.set(0, 0.052, 0.095);
-  brim.scale.set(0.96, 0.9, 1.1);
+  brim.position.set(0, 0.056, 0.098);
+  brim.scale.set(0.96, 0.9, 1.12);
   capGroup.add(brim);
+
+  // Crisp front crest badge matching reference fielder & keeper caps
+  const badge = new THREE.Mesh(assets.capBadgeGeo, accentMat);
+  badge.position.set(0, 0.102, 0.122);
+  badge.rotation.x = -0.36;
+  capGroup.add(badge);
 
   head.add(capGroup);
 }
@@ -107,38 +161,58 @@ function attachLegPads(
   knee: THREE.Group,
   shin: THREE.Group,
   assets: SharedPlayerAssets,
+  padMat: THREE.MeshStandardMaterial,
   isKeeper: boolean
 ): void {
   const padGroup = new THREE.Group();
   padGroup.name = isKeeper ? 'equipment_keeper_pad' : 'equipment_batting_pad';
 
   const shieldGeo = isKeeper ? assets.keeperPadShinGeo : assets.padShinGeo;
-  const shield = new THREE.Mesh(shieldGeo, assets.padMat);
+  const shield = new THREE.Mesh(shieldGeo, padMat);
   shield.position.set(0, -0.215, 0.036);
   shield.castShadow = true;
   padGroup.add(shield);
+
+  // 3 sculpted vertical rounded shin bolsters (exact reference silhouette!)
+  const bolsterScaleX = isKeeper ? 1.18 : 1.0;
+  const bolsterOffsets: [number, number][] = [
+    [-0.048 * bolsterScaleX, 0.056],
+    [0, 0.068],
+    [0.048 * bolsterScaleX, 0.056],
+  ];
+  for (const [bx, bz] of bolsterOffsets) {
+    const bolster = new THREE.Mesh(assets.padBolsterGeo, padMat);
+    bolster.position.set(bx, -0.215, bz);
+    bolster.scale.set(isKeeper ? 1.12 : 1.0, 1.0, 0.72);
+    bolster.castShadow = true;
+    padGroup.add(bolster);
+  }
 
   // Rear calf straps holding pad securely to shin
   const strapHeights = [-0.09, -0.22, -0.35];
   for (const sy of strapHeights) {
     const strap = new THREE.Mesh(assets.padStrapGeo, assets.padStrapMat);
-    strap.position.set(0, sy, -0.006);
+    strap.position.set(0, sy, -0.008);
     padGroup.add(strap);
   }
   shin.add(padGroup);
 
-  // Sculpted knee roll + protective thigh wing attached at knee joint so bending stays natural
+  // 3 stacked horizontal curved knee rolls + protective thigh wing attached at knee joint
   const kneeGroup = new THREE.Group();
   kneeGroup.name = isKeeper ? 'equipment_keeper_knee_roll' : 'equipment_batting_knee_roll';
-  const roll = new THREE.Mesh(assets.padKneeRollGeo, assets.padMat);
-  roll.position.set(0, 0.015, 0.058);
-  roll.scale.set(isKeeper ? 1.15 : 1.0, 1.0, 1.0);
-  roll.castShadow = true;
-  kneeGroup.add(roll);
+  const rollHeights = [-0.022, 0.016, 0.054];
+  const rollScaleX = isKeeper ? 1.18 : 1.0;
+  for (let i = 0; i < rollHeights.length; i++) {
+    const roll = new THREE.Mesh(assets.padKneeRollGeo, padMat);
+    roll.position.set(0, rollHeights[i], 0.064 + (i === 1 ? 0.006 : 0));
+    roll.scale.set(rollScaleX * (i === 1 ? 1.04 : 0.96), 0.94, 0.85);
+    roll.castShadow = true;
+    kneeGroup.add(roll);
+  }
 
   if (!isKeeper) {
-    const wing = new THREE.Mesh(assets.padTopWingGeo, assets.padMat);
-    wing.position.set(0, 0.12, 0.048);
+    const wing = new THREE.Mesh(assets.padTopWingGeo, padMat);
+    wing.position.set(0, 0.132, 0.050);
     wing.rotation.x = -0.10;
     wing.castShadow = true;
     kneeGroup.add(wing);
@@ -155,25 +229,40 @@ function attachBattingGlove(
   g.name = 'equipment_batting_glove';
 
   const cuff = new THREE.Mesh(assets.gloveCuffGeo, assets.gloveMat);
-  cuff.position.set(0, 0.025, 0);
+  cuff.position.set(0, 0.024, 0);
   g.add(cuff);
+
+  const cuffBand = new THREE.Mesh(assets.cuffTrimGeo, assets.gloveAccentMat);
+  cuffBand.scale.set(1.26, 0.72, 1.16);
+  cuffBand.position.set(0, 0.048, 0);
+  g.add(cuffBand);
 
   const palm = new THREE.Mesh(assets.glovePalmGeo, assets.gloveMat);
   g.add(palm);
 
-  // Armored knuckle/finger rolls
-  const roll1 = new THREE.Mesh(assets.gloveRollGeo, assets.gloveAccentMat);
-  roll1.position.set(0, -0.026, 0.022);
-  const roll2 = new THREE.Mesh(assets.gloveRollGeo, assets.gloveMat);
-  roll2.position.set(0, -0.054, 0.026);
-  const roll3 = new THREE.Mesh(assets.gloveRollGeo, assets.gloveMat);
-  roll3.position.set(0, -0.078, 0.022);
-  g.add(roll1, roll2, roll3);
+  // Armored knuckle/finger protective bars
+  const barTop = new THREE.Mesh(assets.gloveBarGeo, assets.gloveAccentMat);
+  barTop.position.set(0, -0.022, 0.026);
+  const barMid = new THREE.Mesh(assets.gloveBarGeo, assets.gloveMat);
+  barMid.position.set(0, -0.048, 0.030);
+  g.add(barTop, barMid);
+
+  // 4 sculpted rounded padded fingers curled naturally
+  const fingerX = [-0.029, -0.010, 0.010, 0.029];
+  const fingerLen = [0.88, 1.0, 0.96, 0.80];
+  for (let i = 0; i < 4; i++) {
+    const f = new THREE.Mesh(assets.gloveFingerGeo, assets.gloveMat);
+    f.position.set(fingerX[i], -0.088 - (fingerLen[i] - 0.8) * 0.018, 0.016);
+    f.scale.set(0.88, fingerLen[i] * 0.82, 0.88);
+    f.rotation.x = 0.24;
+    g.add(f);
+  }
 
   // Side padded thumb guard
-  const thumb = new THREE.Mesh(assets.fingerGeo, assets.gloveMat);
-  thumb.position.set(-sideSign * 0.042, -0.022, 0.014);
-  thumb.rotation.z = sideSign * 0.42;
+  const thumb = new THREE.Mesh(assets.gloveFingerGeo, assets.gloveMat);
+  thumb.position.set(-sideSign * 0.042, -0.028, 0.018);
+  thumb.rotation.set(0.18, 0, sideSign * 0.48);
+  thumb.scale.set(0.95, 0.86, 0.95);
   g.add(thumb);
 
   hand.add(g);
@@ -188,20 +277,43 @@ function attachKeeperGlove(
   g.name = 'equipment_keeper_glove';
 
   const cuff = new THREE.Mesh(assets.gloveCuffGeo, assets.keeperGloveMat);
-  cuff.scale.set(1.32, 1.15, 1.25);
+  cuff.scale.set(1.36, 1.18, 1.28);
   cuff.position.set(0, 0.032, 0);
   g.add(cuff);
+
+  const cuffBand = new THREE.Mesh(assets.cuffTrimGeo, assets.gloveAccentMat);
+  cuffBand.scale.set(1.52, 0.78, 1.38);
+  cuffBand.position.set(0, 0.064, 0);
+  g.add(cuffBand);
 
   const mitt = new THREE.Mesh(assets.keeperMittGeo, assets.keeperGloveMat);
   mitt.position.set(0, -0.068, 0.012);
   mitt.castShadow = true;
   g.add(mitt);
 
+  // 4 wide padded cupped keeper fingers
+  const fingerX = [-0.046, -0.016, 0.016, 0.046];
+  const fingerLen = [0.92, 1.04, 1.0, 0.84];
+  for (let i = 0; i < 4; i++) {
+    const f = new THREE.Mesh(assets.gloveFingerGeo, assets.keeperGloveMat);
+    f.position.set(fingerX[i], -0.140 - (fingerLen[i] - 0.84) * 0.02, 0.018);
+    f.scale.set(1.22, fingerLen[i] * 0.98, 1.18);
+    f.rotation.x = 0.22;
+    g.add(f);
+  }
+
   // Reinforced palm webbing gusset between thumb & index finger
   const web = new THREE.Mesh(assets.keeperWebGeo, assets.gloveAccentMat);
-  web.position.set(-sideSign * 0.046, -0.058, 0.028);
+  web.position.set(-sideSign * 0.052, -0.058, 0.030);
   web.rotation.z = sideSign * 0.30;
   g.add(web);
+
+  // Thick padded keeper thumb
+  const thumb = new THREE.Mesh(assets.gloveFingerGeo, assets.keeperGloveMat);
+  thumb.position.set(-sideSign * 0.072, -0.048, 0.026);
+  thumb.scale.set(1.28, 1.05, 1.24);
+  thumb.rotation.set(0.18, 0, sideSign * 0.56);
+  g.add(thumb);
 
   hand.add(g);
 }
@@ -217,6 +329,13 @@ function createBatGroup(
   const blade = new THREE.Mesh(assets.batBladeGeo, assets.getWillowMaterial(willowTex));
   blade.castShadow = true;
   batGroup.add(handle, blade);
+
+  // Crisp vertical blue NG brand badge mounted flush on the flat +Z striking face
+  if (assets.batNgTex) {
+    const decal = new THREE.Mesh(assets.batDecalGeo, assets.batNgMat);
+    decal.position.set(0, -0.45, 0.023);
+    batGroup.add(decal);
+  }
 
   return batGroup;
 }
@@ -253,50 +372,74 @@ export function buildCricketPlayer(
   const body = new THREE.Group();
   body.name = 'player_body';
 
-  const defaultJersey =
-    role === 'umpire' ? '#E11D48' : role === 'wicketkeeper' ? '#1E40AF' : '#1D4ED8';
-  const defaultPants =
-    role === 'umpire' ? '#111827' : role === 'bowler' ? '#0F172A' : '#E2E8F0';
-  const defaultAccent = role === 'umpire' ? '#F8FAFC' : '#F1F5F9';
+  // Exact reference default palettes: matching royal blue kits + magenta/charcoal umpire
+  const defaultJersey = role === 'umpire' ? '#E91E76' : '#1D4ED8';
+  const defaultPants = role === 'umpire' ? '#2B3038' : '#1D4ED8';
   const defaultHelmet = '#1E3A8A';
+  const defaultPad = opts.jerseyColor ?? defaultJersey;
 
   const jerseyColor = opts.jerseyColor ?? defaultJersey;
+  const pantsColor = opts.pantsColor ?? defaultPants;
+  const padColor = opts.padColor ?? defaultPad;
+  const accentColorObj = opts.accentColor
+    ? new THREE.Color(opts.accentColor)
+    : role === 'umpire'
+      ? new THREE.Color('#2B3038')
+      : deriveAccentColor(jerseyColor, '#38BDF8');
+
   const jerseyMat = new THREE.MeshStandardMaterial({
     color: jerseyColor,
-    roughness: 0.56,
+    roughness: 0.50,
     metalness: 0.02,
     normalMap: assets.fabricNormalTex,
-    normalScale: new THREE.Vector2(0.32, 0.32),
-    roughnessMap: assets.fabricRoughnessTex,
+    normalScale: new THREE.Vector2(0.18, 0.18),
     ...(opts.fieldEmissiveLift
       ? { emissive: jerseyColor, emissiveIntensity: 0.22 }
       : {}),
   });
 
   const pantsMat = new THREE.MeshStandardMaterial({
-    color: opts.pantsColor ?? defaultPants,
-    roughness: 0.62,
+    color: pantsColor,
+    roughness: 0.54,
     metalness: 0.01,
     normalMap: assets.fabricNormalTex,
-    normalScale: new THREE.Vector2(0.24, 0.24),
+    normalScale: new THREE.Vector2(0.14, 0.14),
+    ...(opts.fieldEmissiveLift
+      ? { emissive: pantsColor, emissiveIntensity: 0.16 }
+      : {}),
   });
 
   const accentMat = new THREE.MeshStandardMaterial({
-    color: opts.accentColor ?? defaultAccent,
-    roughness: 0.48,
+    color: accentColorObj,
+    roughness: 0.42,
+    ...(opts.fieldEmissiveLift
+      ? { emissive: accentColorObj, emissiveIntensity: 0.14 }
+      : {}),
   });
 
   const helmetMat = new THREE.MeshStandardMaterial({
     color: opts.helmetColor ?? defaultHelmet,
-    roughness: 0.32,
-    metalness: 0.26,
+    roughness: 0.26,
+    metalness: 0.24,
   });
 
   const capMat = new THREE.MeshStandardMaterial({
-    color: opts.jerseyColor ?? defaultJersey,
-    roughness: 0.54,
+    color: jerseyColor,
+    roughness: 0.48,
     ...(opts.fieldEmissiveLift
       ? { emissive: jerseyColor, emissiveIntensity: 0.16 }
+      : {}),
+  });
+
+  // Per-instance pad material so batting & keeper pads match the player's team jersey color!
+  const padMat = new THREE.MeshStandardMaterial({
+    color: padColor,
+    roughness: 0.36,
+    metalness: 0.04,
+    normalMap: assets.padNormalTex,
+    normalScale: new THREE.Vector2(0.36, 0.36),
+    ...(opts.fieldEmissiveLift
+      ? { emissive: padColor, emissiveIntensity: 0.14 }
       : {}),
   });
 
@@ -304,7 +447,7 @@ export function buildCricketPlayer(
     opts.skinTone ??
       SKIN_TONES[role === 'umpire' ? 1 : role === 'wicketkeeper' ? 2 : 0]
   );
-  const hairMat = assets.getHairMaterial(opts.hairColor ?? '#1C1917');
+  const hairMat = assets.getHairMaterial(opts.hairColor ?? '#201814');
 
   const materials: PlayerMaterials = {
     jerseyMat,
@@ -312,7 +455,15 @@ export function buildCricketPlayer(
     accentMat,
     helmetMat,
     capMat,
+    padMat,
   };
+
+  const hasLongSleeves =
+    opts.longSleeves ?? (role === 'wicketkeeper' || role === 'umpire');
+  const hasBeard =
+    opts.facialHair === 'beard' ||
+    (opts.facialHair === undefined &&
+      (role === 'striker' || role === 'non_striker'));
 
   // Optional soft contact shadow grounded just above turf (no z-fighting)
   let shadowDisc: THREE.Mesh | undefined;
@@ -327,7 +478,7 @@ export function buildCricketPlayer(
     root.add(shadowDisc);
   }
 
-  // --- Full articulated skeletal hierarchy ---
+  // --- Full articulated 21-bone skeletal hierarchy ---
   const pelvis = new THREE.Group();
   pelvis.name = 'bone_pelvis';
   pelvis.position.y = M.pelvisY;
@@ -337,9 +488,18 @@ export function buildCricketPlayer(
   pelvisMesh.castShadow = true;
   pelvis.add(pelvisMesh);
 
-  const beltMesh = new THREE.Mesh(assets.beltGeo, assets.beltMat);
+  const beltMesh = new THREE.Mesh(
+    assets.beltGeo,
+    role === 'umpire' ? assets.beltMat : pantsMat
+  );
   beltMesh.position.y = 0.072;
   pelvis.add(beltMesh);
+
+  if (role === 'umpire') {
+    const buckle = new THREE.Mesh(assets.beltBuckleGeo, assets.buckleMat);
+    buckle.position.set(0, 0.072, 0.120);
+    pelvis.add(buckle);
+  }
 
   const spine = new THREE.Group();
   spine.name = 'bone_spine';
@@ -351,14 +511,50 @@ export function buildCricketPlayer(
   torsoMesh.castShadow = true;
   spine.add(torsoMesh);
 
+  // Side flank athletic accent stripes tilted outward along torso V-taper
+  if (role !== 'umpire') {
+    const stripeL = new THREE.Mesh(assets.torsoStripeGeo, accentMat);
+    stripeL.position.set(-0.208, 0.215, 0.008);
+    stripeL.rotation.z = 0.165;
+    const stripeR = new THREE.Mesh(assets.torsoStripeGeo, accentMat);
+    stripeR.position.set(0.208, 0.215, 0.008);
+    stripeR.rotation.z = -0.165;
+    spine.add(stripeL, stripeR);
+  }
+
+  // Front chest NEXTGEN wordmark + left-chest NG crest (or umpire NC crest)
+  const frontTex = role === 'umpire' ? assets.umpireFrontTex : assets.jerseyFrontTex;
+  if (frontTex) {
+    const chestDecal = new THREE.Mesh(
+      assets.chestDecalGeo,
+      role === 'umpire' ? assets.umpireFrontMat : assets.jerseyFrontMat
+    );
+    chestDecal.position.set(0, 0.305, 0.152);
+    chestDecal.rotation.x = -0.05;
+    spine.add(chestDecal);
+  }
+
   const chest = new THREE.Group();
   chest.name = 'bone_chest';
   chest.position.y = M.chestOffsetY;
   spine.add(chest);
 
-  const collarMesh = new THREE.Mesh(assets.collarRingGeo, accentMat);
-  collarMesh.position.y = 0.228;
-  chest.add(collarMesh);
+  // Folded polo collar base + left/right collar flaps + front button placket
+  const collarBase = new THREE.Mesh(assets.collarBaseGeo, jerseyMat);
+  collarBase.position.y = 0.236;
+  const collarFlapL = new THREE.Mesh(assets.collarFlapGeo, jerseyMat);
+  collarFlapL.position.set(-0.056, 0.228, 0.058);
+  collarFlapL.rotation.set(-0.34, 0.38, -0.26);
+  const collarFlapR = new THREE.Mesh(assets.collarFlapGeo, jerseyMat);
+  collarFlapR.position.set(0.056, 0.228, 0.058);
+  collarFlapR.rotation.set(-0.34, -0.38, 0.26);
+  const placket = new THREE.Mesh(
+    assets.placketGeo,
+    role === 'umpire' ? jerseyMat : accentMat
+  );
+  placket.position.set(0, 0.172, 0.132);
+  placket.rotation.x = -0.18;
+  chest.add(collarBase, collarFlapL, collarFlapR, placket);
 
   const neck = new THREE.Group();
   neck.name = 'bone_neck';
@@ -374,25 +570,46 @@ export function buildCricketPlayer(
   head.position.y = M.headOffsetY;
   neck.add(head);
 
-  // Sculpted natural head + jaw + nose + ears + hair + facial decal
+  // Smooth stylized head + jaw + cheeks + nose + ears + layered 3D hair + expressive face decal
   const cranium = new THREE.Mesh(assets.headGeo, skinMat);
   cranium.position.y = 0.032;
   cranium.castShadow = true;
   const jaw = new THREE.Mesh(assets.jawGeo, skinMat);
   jaw.position.set(0, -0.024, 0.026);
+  const cheekL = new THREE.Mesh(assets.cheekGeo, skinMat);
+  cheekL.position.set(-0.058, 0.002, 0.068);
+  const cheekR = new THREE.Mesh(assets.cheekGeo, skinMat);
+  cheekR.position.set(0.058, 0.002, 0.068);
   const nose = new THREE.Mesh(assets.noseGeo, skinMat);
-  nose.position.set(0, 0.014, 0.104);
+  nose.position.set(0, 0.012, 0.106);
   const earL = new THREE.Mesh(assets.earGeo, skinMat);
-  earL.position.set(-0.094, 0.022, -0.008);
+  earL.position.set(-0.098, 0.022, -0.008);
   const earR = new THREE.Mesh(assets.earGeo, skinMat);
-  earR.position.set(0.094, 0.022, -0.008);
-  const hair = new THREE.Mesh(assets.hairCapGeo, hairMat);
-  hair.position.set(0, 0.044, -0.008);
-  head.add(cranium, jaw, nose, earL, earR, hair);
+  earR.position.set(0.098, 0.022, -0.008);
+  const hairCap = new THREE.Mesh(assets.hairCapGeo, hairMat);
+  hairCap.position.set(0, 0.044, -0.010);
+  const hairSideL = new THREE.Mesh(assets.hairSideGeo, hairMat);
+  hairSideL.position.set(-0.088, 0.020, 0.018);
+  const hairSideR = new THREE.Mesh(assets.hairSideGeo, hairMat);
+  hairSideR.position.set(0.088, 0.020, 0.018);
+  head.add(cranium, jaw, cheekL, cheekR, nose, earL, earR, hairCap, hairSideL, hairSideR);
 
-  if (assets.faceTex) {
-    const faceDecal = new THREE.Mesh(assets.faceDecalGeo, assets.faceDecalMat);
-    faceDecal.position.set(0, 0.014, 0.008);
+  // Swept pompadour quiff prominently visible on bare-headed bowler (tucked under headwear otherwise)
+  if (role === 'bowler') {
+    const quiff = new THREE.Mesh(assets.hairQuiffGeo, hairMat);
+    quiff.position.set(0.006, 0.138, 0.044);
+    quiff.rotation.set(-0.28, -0.10, -0.12);
+    quiff.castShadow = true;
+    head.add(quiff);
+  }
+
+  const faceTex = hasBeard ? assets.faceBeardTex : assets.faceCleanTex;
+  if (faceTex) {
+    const faceDecal = new THREE.Mesh(
+      assets.faceDecalGeo,
+      hasBeard ? assets.faceBeardMat : assets.faceCleanMat
+    );
+    faceDecal.position.set(0, 0.014, 0.009);
     head.add(faceDecal);
   }
 
@@ -408,10 +625,12 @@ export function buildCricketPlayer(
     upperArm.name = `bone_upperArm${tag}`;
     shoulder.add(upperArm);
 
-    const upperArmMesh = new THREE.Mesh(assets.upperArmGeo, skinMat);
+    const upperArmMesh = new THREE.Mesh(
+      assets.upperArmGeo,
+      hasLongSleeves ? jerseyMat : skinMat
+    );
     upperArmMesh.castShadow = true;
-    const sleeveMesh = new THREE.Mesh(assets.sleeveGeo, jerseyMat);
-    sleeveMesh.scale.set(1.0, role === 'umpire' ? 1.18 : 1.0, 1.0);
+    const sleeveMesh = new THREE.Mesh(assets.sleeveShortGeo, jerseyMat);
     sleeveMesh.castShadow = true;
     upperArm.add(upperArmMesh, sleeveMesh);
 
@@ -420,14 +639,34 @@ export function buildCricketPlayer(
     forearm.position.y = -M.upperArmLen;
     upperArm.add(forearm);
 
-    const forearmMesh = new THREE.Mesh(assets.forearmGeo, skinMat);
-    forearmMesh.castShadow = true;
-    forearm.add(forearmMesh);
+    if (hasLongSleeves) {
+      const longSleeve = new THREE.Mesh(assets.sleeveLongGeo, jerseyMat);
+      longSleeve.castShadow = true;
+      forearm.add(longSleeve);
+      if (role === 'wicketkeeper') {
+        const cuffTrim = new THREE.Mesh(assets.cuffTrimGeo, accentMat);
+        cuffTrim.position.y = -M.forearmLen + 0.022;
+        forearm.add(cuffTrim);
+      }
+    } else {
+      const forearmMesh = new THREE.Mesh(assets.forearmGeo, skinMat);
+      forearmMesh.castShadow = true;
+      forearm.add(forearmMesh);
+    }
 
-    if (role === 'bowler' && side === 1) {
-      const wristBand = new THREE.Mesh(assets.wristBandGeo, accentMat);
-      wristBand.position.y = -M.forearmLen + 0.032;
-      forearm.add(wristBand);
+    // Reference bowler arm accessories: navy right forearm sweatband + accent left wristband
+    if (role === 'bowler') {
+      if (side === 1) {
+        const sweatBand = new THREE.Mesh(assets.wristBandGeo, assets.navyBandMat);
+        sweatBand.scale.set(1.08, 1.35, 1.08);
+        sweatBand.position.y = -M.forearmLen + 0.068;
+        forearm.add(sweatBand);
+      } else {
+        const wristBand = new THREE.Mesh(assets.wristBandGeo, accentMat);
+        wristBand.scale.set(1.0, 0.85, 1.0);
+        wristBand.position.y = -M.forearmLen + 0.024;
+        forearm.add(wristBand);
+      }
     }
 
     const hand = new THREE.Group();
@@ -440,7 +679,7 @@ export function buildCricketPlayer(
     } else if (role === 'wicketkeeper') {
       attachKeeperGlove(hand, assets, side);
     } else {
-      const handMesh = new THREE.Mesh(assets.handGeo, skinMat);
+      const handMesh = new THREE.Mesh(assets.handPalmGeo, skinMat);
       hand.add(handMesh);
       if (role === 'umpire' && side === 1) {
         const indexFinger = new THREE.Mesh(assets.fingerGeo, skinMat);
@@ -467,6 +706,13 @@ export function buildCricketPlayer(
     thighMesh.castShadow = true;
     thigh.add(thighMesh);
 
+    if (role !== 'umpire') {
+      const outerStripe = new THREE.Mesh(assets.thighStripeGeo, accentMat);
+      outerStripe.position.set(side * 0.088, -0.20, 0.004);
+      outerStripe.rotation.z = -side * 0.075;
+      thigh.add(outerStripe);
+    }
+
     const knee = new THREE.Group();
     knee.name = `bone_knee${tag}`;
     knee.position.y = -M.thighLen;
@@ -484,9 +730,9 @@ export function buildCricketPlayer(
     shin.add(shinMesh);
 
     if (role === 'striker' || role === 'non_striker') {
-      attachLegPads(knee, shin, assets, false);
+      attachLegPads(knee, shin, assets, padMat, false);
     } else if (role === 'wicketkeeper') {
-      attachLegPads(knee, shin, assets, true);
+      attachLegPads(knee, shin, assets, padMat, true);
     }
 
     const foot = new THREE.Group();
@@ -497,7 +743,7 @@ export function buildCricketPlayer(
     const shoeSole = new THREE.Mesh(assets.shoeSoleGeo, assets.soleMat);
     const shoeUpper = new THREE.Mesh(
       assets.shoeUpperGeo,
-      role === 'umpire' ? assets.soleMat : assets.shoeMat
+      role === 'umpire' ? assets.umpireShoeMat : assets.shoeMat
     );
     shoeUpper.castShadow = true;
     foot.add(shoeSole, shoeUpper);
@@ -566,7 +812,7 @@ export function buildCricketPlayer(
     handBall.position.set(0, -0.045, 0.032);
     armR.hand.add(handBall);
   } else if (role === 'wicketkeeper') {
-    attachTeamCap(head, assets, capMat);
+    attachTeamCap(head, assets, capMat, accentMat);
     // Athletic wicketkeeper ready crouch (auto-grounded so soles sit flush at y = 0.000m)
     spine.rotation.x = 0.44;
     head.rotation.x = -0.34;
@@ -585,7 +831,7 @@ export function buildCricketPlayer(
     footBox.expandByObject(legR.foot);
     pelvis.position.y -= footBox.min.y;
   } else if (role === 'fielder') {
-    attachTeamCap(head, assets, capMat);
+    attachTeamCap(head, assets, capMat, accentMat);
     // Ready athletic fielding stance
     spine.rotation.x = 0.08;
     armL.upperArm.rotation.set(-0.24, 0, 0.20);
@@ -593,8 +839,8 @@ export function buildCricketPlayer(
     armR.upperArm.rotation.set(-0.24, 0, -0.20);
     armR.forearm.rotation.set(-0.38, 0, 0);
   } else if (role === 'umpire') {
-    const hatMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.54 });
-    attachUmpireHat(head, assets, hatMat, jerseyMat);
+    const hatMat = new THREE.MeshStandardMaterial({ color: '#27272A', roughness: 0.56 });
+    attachUmpireHat(head, assets, hatMat, assets.beltMat);
   }
 
   if (role === 'fielder') {
@@ -614,12 +860,13 @@ export function buildCricketPlayer(
     accentMat.dispose();
     helmetMat.dispose();
     capMat.dispose();
+    padMat.dispose();
     if (role === 'umpire') {
       const hat = head.getObjectByName('equipment_umpire_hat');
       hat?.traverse((obj) => {
-        if (obj instanceof THREE.Mesh && obj.material !== jerseyMat) {
+        if (obj instanceof THREE.Mesh) {
           const mat = obj.material as THREE.Material;
-          if (mat !== assets.grilleMat && mat !== assets.soleMat) {
+          if (mat !== assets.beltMat && mat !== jerseyMat && mat !== assets.soleMat) {
             mat.dispose();
           }
         }

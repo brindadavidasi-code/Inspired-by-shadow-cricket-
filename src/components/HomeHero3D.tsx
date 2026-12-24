@@ -211,30 +211,80 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
       depthWrite: false,
     });
 
-    // Reuse the upgraded rigged 3D cricket player model (helmet, grille, pads, gloves, bat)
+    // Reuse the approved GLB striker with instant procedural fallback (helmet, grille, pads, gloves, bat)
     const willowTex = ownTex(createWillowTexture());
-    const striker = createStrikerBatterRig(willowTex, actorShadowMat);
+    let backPrint: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
 
-    // Heroic upright stance facing the floodlit stadium bowl (matching Home Screen visual reference)
-    striker.skeleton.spine.rotation.x = 0.04;
-    striker.skeleton.head.rotation.x = -0.04;
-    striker.skeleton.upperArmL.rotation.set(-0.08, 0, 0.14);
-    striker.skeleton.forearmL.rotation.set(-0.22, 0, -0.08);
-    striker.skeleton.upperArmR.rotation.set(-0.06, 0, -0.16);
-    striker.skeleton.forearmR.rotation.set(-0.18, 0, 0.06);
-    striker.skeleton.thighL.rotation.z = 0.06;
-    striker.skeleton.thighR.rotation.z = -0.06;
-    striker.skeleton.kneeL.rotation.x = 0.03;
-    striker.skeleton.kneeR.rotation.x = 0.03;
-    striker.skeleton.pelvis.position.y += 0.007;
+    const applyHeroPose = () => {
+      if (striker.isGlbActive && striker.glbRestPose) {
+        const rest = striker.glbRestPose;
+        if (backPrint) backPrint.visible = false; // GLB jersey texture already has NEXTGEN 18 baked in
+        striker.skeleton.pelvis.position.y = rest.pelvisY;
+        striker.skeleton.spine.rotation.set(0.03, 0, 0);
+        striker.skeleton.head.rotation.set(-0.02, 0, 0);
+        striker.skeleton.upperArmL.rotation.copy(rest.upperArmL);
+        striker.skeleton.forearmL.rotation.copy(rest.forearmL);
+        striker.skeleton.upperArmR.rotation.copy(rest.upperArmR);
+        striker.skeleton.forearmR.rotation.copy(rest.forearmR);
+        striker.skeleton.thighL.rotation.copy(rest.thighL);
+        striker.skeleton.thighR.rotation.copy(rest.thighR);
+        striker.skeleton.footL.rotation.copy(rest.footL);
+        striker.skeleton.footR.rotation.copy(rest.footR);
+        striker.skeleton.kneeL.rotation.set(0, 0, 0);
+        striker.skeleton.kneeR.rotation.set(0, 0, 0);
+        // Natural resting bat held alongside right leg (handle clears handR, toe clears turf)
+        striker.batPivot.position.set(0.32, 0.805, 0.04);
+        striker.batPivot.rotation.set(0.06, 0.18, -0.06);
+      } else {
+        if (backPrint) backPrint.visible = true;
+        // Heroic upright stance facing the floodlit stadium bowl (matching Home Screen visual reference)
+        striker.skeleton.spine.rotation.x = 0.04;
+        striker.skeleton.head.rotation.x = -0.04;
+        striker.skeleton.upperArmL.rotation.set(-0.08, 0, 0.14);
+        striker.skeleton.forearmL.rotation.set(-0.22, 0, -0.08);
+        striker.skeleton.upperArmR.rotation.set(-0.06, 0, -0.16);
+        striker.skeleton.forearmR.rotation.set(-0.18, 0, 0.06);
+        striker.skeleton.thighL.rotation.z = 0.06;
+        striker.skeleton.thighR.rotation.z = -0.06;
+        striker.skeleton.kneeL.rotation.x = 0.03;
+        striker.skeleton.kneeR.rotation.x = 0.03;
+        striker.skeleton.pelvis.position.y += 0.0074;
 
-    // Natural resting bat held alongside right leg matching the reference silhouette
-    striker.batPivot.position.set(0.28, 0.79, 0.06);
-    striker.batPivot.rotation.set(0.08, 0.22, 0.18);
+        // Natural resting bat held alongside right leg matching the reference silhouette
+        striker.batPivot.position.set(0.28, 0.798, 0.06);
+        striker.batPivot.rotation.set(0.08, 0.22, 0.18);
+      }
+    };
 
-    // Rear jersey print decal (NEXTGEN / 18) mounted directly to the spine bone so it tracks breathing/posture
+    let fallbackRevealTimer: ReturnType<typeof setTimeout> | null = null;
+    const striker = createStrikerBatterRig(willowTex, actorShadowMat, undefined, {
+      onGlbLoaded: () => {
+        if (disposed) return;
+        if (fallbackRevealTimer) {
+          clearTimeout(fallbackRevealTimer);
+          fallbackRevealTimer = null;
+        }
+        applyHeroPose();
+        striker.root.visible = true;
+        if (reducedMotion) {
+          renderer.render(scene, camera);
+        }
+      },
+    });
+    // Hide the procedural placeholder while the approved GLB loads so the Home screen never flashes/swaps models
+    striker.root.visible = false;
+    fallbackRevealTimer = setTimeout(() => {
+      if (!disposed && !striker.isGlbActive) {
+        striker.root.visible = true;
+        if (reducedMotion) {
+          renderer.render(scene, camera);
+        }
+      }
+    }, 4000);
+
+    // Rear jersey print decal (NEXTGEN / 18) for procedural fallback ONLY (hidden once GLB loads)
     const jerseyBackTex = ownTex(createJerseyBackTexture());
-    const backPrint = new THREE.Mesh(
+    backPrint = new THREE.Mesh(
       new THREE.PlaneGeometry(0.28, 0.28),
       new THREE.MeshBasicMaterial({
         map: jerseyBackTex,
@@ -244,10 +294,12 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
         polygonOffsetFactor: -1,
       })
     );
-    // Upper-back torso surface in spine local space measures z = -0.1395; offset slightly to -0.145
-    backPrint.position.set(0, 0.28, -0.145);
+    // Upper-back torso surface in spine local space measures z = -0.1482; offset cleanly to -0.153
+    backPrint.position.set(0, 0.28, -0.153);
     backPrint.rotation.set(0, Math.PI, 0);
     striker.skeleton.spine.add(backPrint);
+
+    applyHeroPose();
 
     // Hero rear 3/4 stance facing the floodlit stadium bowl
     striker.root.rotation.y = Math.PI + 0.28;
@@ -351,8 +403,10 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
       if (!reducedMotion) {
         // Gentle stadium life: subtle breathing + chest rise + micro parallax sway + GPU crowd wave
         const breath = Math.sin(elapsed * 1.45);
-        striker.skeleton.spine.rotation.x = 0.04 + breath * 0.015;
-        striker.batPivot.rotation.z = 0.18 + Math.sin(elapsed * 1.1) * 0.022;
+        const baseSpineX = striker.isGlbActive ? 0.03 : 0.04;
+        const baseBatZ = striker.isGlbActive ? -0.06 : 0.18;
+        striker.skeleton.spine.rotation.x = baseSpineX + breath * 0.015;
+        striker.batPivot.rotation.z = baseBatZ + Math.sin(elapsed * 1.1) * 0.022;
         camera.position.x = camBasePos.x + Math.sin(elapsed * 0.42) * 0.07;
         camera.position.y = camBasePos.y + Math.sin(elapsed * 0.6) * 0.025;
         camera.lookAt(camTarget);
@@ -387,8 +441,14 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
       if (rafId) cancelAnimationFrame(rafId);
       if (fenceTimer) clearTimeout(fenceTimer);
       if (pauseTimer) clearTimeout(pauseTimer);
+      if (fallbackRevealTimer) clearTimeout(fallbackRevealTimer);
 
       stadiumEnv.dispose();
+      if (backPrint) {
+        backPrint.parent?.remove(backPrint);
+        backPrint.geometry.dispose();
+        backPrint.material.dispose();
+      }
       striker.dispose();
       actorShadowMat.dispose();
       envTarget?.dispose();
