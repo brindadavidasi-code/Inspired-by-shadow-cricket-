@@ -104,7 +104,7 @@ interface TonePalette {
   envIntensity: number;
 }
 
-function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
+export function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
   switch (tone) {
     case 'warm':
       return {
@@ -205,7 +205,7 @@ function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
   }
 }
 
-function detectSoftwareGL(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+export function detectSoftwareGL(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
   try {
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     if (ext) {
@@ -221,7 +221,7 @@ function detectSoftwareGL(gl: WebGLRenderingContext | WebGL2RenderingContext): b
   }
 }
 
-function createSkyTexture(
+export function createSkyTexture(
   palette: TonePalette,
   tone: StadiumDef['ambientTone']
 ): THREE.CanvasTexture {
@@ -291,7 +291,7 @@ function createSkyTexture(
   return tex;
 }
 
-function createOutfieldTexture(outfieldTint: string, maxAniso: number): THREE.CanvasTexture {
+export function createOutfieldTexture(outfieldTint: string, maxAniso: number): THREE.CanvasTexture {
   const size = 1024;
   const c = document.createElement('canvas');
   c.width = size;
@@ -483,7 +483,7 @@ function createPitchTexture(baseHex: string, shadeHex: string, maxAniso: number)
   return tex;
 }
 
-function createCrowdTexture(): THREE.CanvasTexture {
+export function createCrowdTexture(): THREE.CanvasTexture {
   const w = 1024;
   const h = 256;
   const c = document.createElement('canvas');
@@ -601,7 +601,7 @@ function createBallHaloTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createWillowTexture(): THREE.CanvasTexture {
+export function createWillowTexture(): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 512;
@@ -648,7 +648,7 @@ function createWillowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createBoardTexture(
+export function createBoardTexture(
   accentA = '#38BDF8',
   accentB = '#FFC20F'
 ): THREE.CanvasTexture {
@@ -1055,14 +1055,14 @@ function createFielderActor(id: string, name: string): FielderActor {
   };
 }
 
-interface StrikerBatterRig {
+export interface StrikerBatterRig {
   root: THREE.Group;
   jerseyMat: THREE.MeshStandardMaterial;
   helmetMat: THREE.MeshStandardMaterial;
   batPivot: THREE.Group;
 }
 
-function createStrikerBatterRig(willowTex: THREE.CanvasTexture): StrikerBatterRig {
+export function createStrikerBatterRig(willowTex: THREE.CanvasTexture): StrikerBatterRig {
   const root = new THREE.Group();
   const jerseyMat = new THREE.MeshStandardMaterial({ color: '#1D4ED8', roughness: 0.52 });
   const helmetMat = new THREE.MeshStandardMaterial({ color: '#1E3A8A', roughness: 0.35, metalness: 0.25 });
@@ -1326,7 +1326,7 @@ function drawBowlingOverlayTexture(
   tex.needsUpdate = true;
 }
 
-function createFloodlightTower(
+export function createFloodlightTower(
   x: number,
   z: number,
   glowMat: THREE.MeshBasicMaterial,

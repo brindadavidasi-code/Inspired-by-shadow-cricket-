@@ -61,6 +61,79 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ng-glass {
+  background: linear-gradient(
+    135deg,
+    rgba(22, 46, 86, 0.56) 0%,
+    rgba(9, 22, 48, 0.66) 100%
+  );
+  border: 1px solid rgba(148, 197, 255, 0.28);
+  box-shadow:
+    0 8px 24px rgba(2, 8, 22, 0.42),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.ng-glass-strong {
+  background: linear-gradient(
+    180deg,
+    rgba(16, 36, 68, 0.78) 0%,
+    rgba(7, 17, 36, 0.88) 100%
+  );
+  border: 1px solid rgba(148, 197, 255, 0.26);
+  box-shadow:
+    0 -8px 28px rgba(2, 8, 22, 0.5),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.ng-menu-btn {
+  position: relative;
+  overflow: hidden;
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease, box-shadow 180ms ease;
+}
+
+.ng-menu-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.24) 0%,
+    rgba(255, 255, 255, 0.04) 45%,
+    rgba(0, 0, 0, 0.14) 100%
+  );
+  pointer-events: none;
+}
+
+.ng-menu-btn:active {
+  transform: scale(0.975);
+}
+
+.pt-safe-home {
+  padding-top: max(0.75rem, env(safe-area-inset-top, 0px));
+}
+
+.pb-safe-home {
+  padding-bottom: max(0.5rem, env(safe-area-inset-bottom, 0px));
+}
+
+.px-safe-home {
+  padding-left: max(0.75rem, env(safe-area-inset-left, 0px));
+  padding-right: max(0.75rem, env(safe-area-inset-right, 0px));
+}
+
+@media (min-width: 640px) {
+  .px-safe-home {
+    padding-left: max(1.5rem, env(safe-area-inset-left, 0px));
+    padding-right: max(1.5rem, env(safe-area-inset-right, 0px));
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

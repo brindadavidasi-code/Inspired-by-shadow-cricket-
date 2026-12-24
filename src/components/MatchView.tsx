@@ -2498,19 +2498,24 @@ export function MatchView({
                   overBalls.slice(-6).map((b, i) => (
                     <span
                       key={i}
-                      className={`w-[18px] h-[18px] sm:w-6 sm:h-6 rounded-full text-[9px] sm:text-[11px] font-bold font-mono-num flex items-center justify-center shrink-0 ${
-                        b.dismissal
-                          ? 'bg-red-500/90 text-white'
-                          : b.isSix
-                            ? 'bg-[#FFC20F] text-[#090F1B]'
-                            : b.isFour
-                              ? 'bg-[#78FF06] text-[#090F1B]'
-                              : b.isWide || b.isNoBall
-                                ? 'bg-rose-500/85 text-white'
-                                : 'bg-white/12 text-slate-200'
+                      title={b.isWide ? 'Wide Ball' : b.isNoBall ? 'No Ball' : b.dismissal ? `OUT (${b.dismissal})` : `${b.runs} run${b.runs === 1 ? '' : 's'}`}
+                      className={`h-[18px] sm:h-6 rounded-full text-[9px] sm:text-[10px] font-bold font-mono-num flex items-center justify-center shrink-0 ${
+                        b.isWide || b.isNoBall ? 'min-w-[22px] sm:min-w-[26px] px-1' : 'w-[18px] sm:w-6'
+                      } ${
+                        b.isWide
+                          ? 'bg-sky-400 text-[#061224]'
+                          : b.isNoBall
+                            ? 'bg-purple-500 text-white'
+                            : b.dismissal
+                              ? 'bg-red-600 text-white'
+                              : b.isSix
+                                ? 'bg-[#FFC20F] text-[#090F1B]'
+                                : b.isFour
+                                  ? 'bg-[#78FF06] text-[#090F1B]'
+                                  : 'bg-white/12 text-slate-200'
                       }`}
                     >
-                      {b.dismissal ? 'W' : b.isWide ? 'Wd' : b.isNoBall ? 'Nb' : b.runs}
+                      {b.isWide ? 'WD' : b.isNoBall ? 'NB' : b.dismissal ? 'W' : b.runs}
                     </span>
                   ))
                 )}
@@ -3857,19 +3862,24 @@ export function MatchView({
                 {overSummary.balls.map((b, i) => (
                   <span
                     key={i}
-                    className={`w-7 h-7 rounded-full text-[11px] font-bold font-mono-num flex items-center justify-center ${
-                      b.dismissal
-                        ? 'bg-red-500 text-white'
-                        : b.isSix
-                          ? 'bg-[#FFC20F] text-[#090F1B]'
-                          : b.isFour
-                            ? 'bg-[#78FF06] text-[#090F1B]'
-                            : b.isWide || b.isNoBall
-                              ? 'bg-rose-500/90 text-white'
-                              : 'bg-white/12 text-slate-200'
+                    title={b.isWide ? 'Wide Ball' : b.isNoBall ? 'No Ball' : b.dismissal ? `OUT (${b.dismissal})` : `${b.runs} run${b.runs === 1 ? '' : 's'}`}
+                    className={`h-7 rounded-full text-[11px] font-bold font-mono-num flex items-center justify-center ${
+                      b.isWide || b.isNoBall ? 'min-w-[30px] px-1.5' : 'w-7'
+                    } ${
+                      b.isWide
+                        ? 'bg-sky-400 text-[#061224]'
+                        : b.isNoBall
+                          ? 'bg-purple-500 text-white'
+                          : b.dismissal
+                            ? 'bg-red-600 text-white'
+                            : b.isSix
+                              ? 'bg-[#FFC20F] text-[#090F1B]'
+                              : b.isFour
+                                ? 'bg-[#78FF06] text-[#090F1B]'
+                                : 'bg-white/12 text-slate-200'
                     }`}
                   >
-                    {b.dismissal ? 'W' : b.isWide ? 'Wd' : b.isNoBall ? 'Nb' : b.runs}
+                    {b.isWide ? 'WD' : b.isNoBall ? 'NB' : b.dismissal ? 'W' : b.runs}
                   </span>
                 ))}
               </div>

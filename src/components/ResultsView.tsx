@@ -150,19 +150,21 @@ export function ResultsView({
                       {b.over}.{b.ballInOver}
                     </span>
                     <span
-                      className={`font-display text-lg w-8 text-center shrink-0 ${
-                        b.dismissal
-                          ? 'text-red-400'
-                          : b.isSix
-                            ? 'text-[#FFC20F]'
-                            : b.isFour
-                              ? 'text-[#78FF06]'
-                              : b.isWide || b.isNoBall
-                                ? 'text-rose-300'
-                                : 'text-slate-200'
+                      className={`font-display text-lg w-9 text-center shrink-0 ${
+                        b.isWide
+                          ? 'text-sky-400'
+                          : b.isNoBall
+                            ? 'text-purple-400'
+                            : b.dismissal
+                              ? 'text-red-400'
+                              : b.isSix
+                                ? 'text-[#FFC20F]'
+                                : b.isFour
+                                  ? 'text-[#78FF06]'
+                                  : 'text-slate-200'
                       }`}
                     >
-                      {b.dismissal ? 'W' : b.isWide ? 'Wd' : b.isNoBall ? 'Nb' : b.runs}
+                      {b.isWide ? 'WD' : b.isNoBall ? 'NB' : b.dismissal ? 'W' : b.runs}
                     </span>
                     <div className="min-w-0">
                       <div className="text-slate-100 truncate">
