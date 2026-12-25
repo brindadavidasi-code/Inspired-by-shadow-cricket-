@@ -1,4 +1,5 @@
 import { getCachedBowlerSprites, selectBowlerFrame } from './bowlerSprites';
+import { getCatchTrajectoryPlan } from './catchTrajectory';
 import { getStadium } from './data';
 import {
   getWorldXViewSign,
@@ -200,11 +201,17 @@ function computeShotEndpoint(
 ): { endX: number; endY: number; startX: number; startY: number; liftPeak: number; groundEndY: number } {
   const rad = (o.radarAngle * Math.PI) / 180;
   const viewSign = getWorldXViewSign(role);
+  const catchPlan = getCatchTrajectoryPlan(o, delivery);
 
   if (role === 'bowling') {
     // Ball is hit FROM the far-end batsman (z = 0.08) OUT into the field / past the bowler!
     const farImpactX = worldPitchXToViewX(delivery ? delivery.bounceX * 0.5 : 0, 'bowling');
     const startP = projectPitch(g, farImpactX, 0.08, 0.25);
+    if (catchPlan && catchPlan.kind === 'keeper') {
+      const keeperX = worldPitchXToViewX(Math.max(-0.85, Math.min(0.85, catchPlan.targetX * 0.55)), 'bowling');
+      const kp = projectPitch(g, keeperX, 0.03, 0.16);
+      return { endX: kp.px, endY: kp.py, groundEndY: kp.py + 8, startX: startP.px, startY: startP.py, liftPeak: 22 };
+    }
     const horizReach = (o.isSix ? 0.44 : o.isFour ? 0.40 : Math.max(0.18, o.radarDistFrac * 0.34)) * g.w;
     const forwardPush = Math.cos(rad); // +1 = straight back past bowler toward bottom camera
     const endX = Math.max(g.w * 0.06, Math.min(g.w * 0.94, g.cx + Math.sin(rad) * viewSign * horizReach));
@@ -220,6 +227,12 @@ function computeShotEndpoint(
   const startP = projectPitch(g, impactX, 0.92, 0.28);
   const startX = startP.px;
   const startY = startP.py;
+
+  if (catchPlan && catchPlan.kind === 'keeper') {
+    const keeperX = Math.max(-0.75, Math.min(0.75, catchPlan.targetX * 0.52));
+    const kp = projectPitch(g, keeperX, 0.99, 0.22);
+    return { endX: kp.px, endY: kp.py, groundEndY: g.botY - 64, startX, startY, liftPeak: 24 };
+  }
 
   const horizReach = (o.isSix ? 0.45 : o.isFour ? 0.41 : Math.max(0.16, o.radarDistFrac * 0.35)) * g.w;
   const endX = Math.max(g.w * 0.06, Math.min(g.w * 0.94, g.cx + Math.sin(rad) * viewSign * horizReach));
@@ -904,7 +917,11 @@ function drawFielders(ctx: CanvasRenderingContext2D, g: PitchGeom, state: Render
     role: state.role,
     phase: state.phase,
   });
-  const chaseActive = state.phase === 'result' && Boolean(state.outcome && state.outcome.distanceM > 4);
+  const activeCatchPlan = state.phase === 'result' ? getCatchTrajectoryPlan(state.outcome, state.delivery) : null;
+  const chaseActive =
+    state.phase === 'result' &&
+    !(activeCatchPlan && activeCatchPlan.kind === 'keeper') &&
+    Boolean(state.outcome && (state.outcome.distanceM > 4 || activeCatchPlan));
   const shotEnd =
     chaseActive && state.outcome
       ? computeShotEndpoint(g, state.outcome, state.role, state.delivery)
@@ -947,7 +964,8 @@ function drawFielders(ctx: CanvasRenderingContext2D, g: PitchGeom, state: Render
     const targetYClamped = Math.max(g.topY + 12, Math.min(g.botY - 56, shotEnd.groundEndY));
     for (const b of baseCoords) {
       if (!b.visible) continue;
-      const dist = Math.hypot(shotEnd.endX - b.fx, targetYClamped - b.fy);
+      const rawDist = Math.hypot(shotEnd.endX - b.fx, targetYClamped - b.fy);
+      const dist = activeCatchPlan && state.outcome?.caughtBy === b.name ? rawDist * 0.65 : rawDist;
       if (dist < bestDist) {
         bestDist = dist;
         chaserIdx = b.idx;
@@ -1006,27 +1024,27 @@ function drawFielders(ctx: CanvasRenderingContext2D, g: PitchGeom, state: Render
             flipX = dx < 0;
             bob = 0;
           }
-        } else if (o.dismissal === 'CAUGHT') {
-          // Sprint to catch point, dive/grab at t = 0.46..0.72, then stand holding the catch
-          const moveT = Math.min(1, t / 0.54);
+        } else if (o.dismissal === 'CAUGHT' && activeCatchPlan) {
+          const cm = activeCatchPlan.catchMomentFrac;
+          const moveT = Math.min(1, t / Math.max(0.2, cm - 0.04));
           const easeMove = 1 - Math.pow(1 - moveT, 1.5);
           fx = base.fx + dx * easeMove;
           fy = base.fy + dy * easeMove;
           useRearPose = false;
 
-          if (t >= 0.46 && t <= 0.72) {
+          if (t >= Math.max(0.12, cm - 0.12) && t <= cm + 0.10) {
             sprite = diveSprite ?? runSprite ?? readySprite;
             flipX = dx < 0; // diveSprite natively faces right
-            bob = -Math.sin(((t - 0.46) / 0.26) * Math.PI) * 11;
-            isDiving = true;
-          } else if (t < 0.46) {
+            bob = -Math.sin(((t - Math.max(0.12, cm - 0.12)) / 0.22) * Math.PI) * (activeCatchPlan.kind === 'close' ? 11 : 6);
+            isDiving = activeCatchPlan.kind === 'close';
+          } else if (t < Math.max(0.12, cm - 0.12)) {
             sprite = runSprite ?? readySprite;
             flipX = dx >= 0;
             bob = -Math.abs(Math.sin(t * Math.PI * 7)) * 4.5;
           } else {
             sprite = readySprite;
             flipX = batterScreenPos.px < fx;
-            bob = -Math.abs(Math.sin((t - 0.72) * Math.PI * 4)) * 2.5;
+            bob = -Math.abs(Math.sin((t - cm) * Math.PI * 4)) * 2.5;
           }
         } else if (o.isFour) {
           // Sprint toward boundary intercept and dive just short as the ball races past
@@ -2150,8 +2168,10 @@ function drawBall(ctx: CanvasRenderingContext2D, g: PitchGeom, state: RenderStat
     const o = state.outcome;
     const ep = computeShotEndpoint(g, o, state.role, state.delivery);
     const rawP = Math.max(0, Math.min(1, state.phaseProgress));
+    const catchPlan = getCatchTrajectoryPlan(o, state.delivery);
+    const catchMoment = catchPlan?.catchMomentFrac ?? 0.58;
 
-    const isCaughtHeld = o.dismissal === 'CAUGHT' && rawP >= 0.58;
+    const isCaughtHeld = Boolean(catchPlan && rawP >= catchMoment);
     const isReturnThrow = !o.isSix && !o.isFour && !o.dismissal && rawP > 0.66;
     let bx: number;
     let by: number;
@@ -2162,8 +2182,8 @@ function drawBall(ctx: CanvasRenderingContext2D, g: PitchGeom, state: RenderStat
       // Ball stays held safely in the catcher's hands once intercepted
       bx = ep.endX;
       groundY = Math.max(g.topY + 14, Math.min(g.botY - 58, ep.groundEndY));
-      by = groundY - 12;
-      r = state.role === 'batting' ? 4.2 : 8.5;
+      by = groundY - (catchPlan?.kind === 'keeper' ? 18 : 22);
+      r = state.role === 'batting' ? (catchPlan?.kind === 'keeper' ? 7.0 : 4.6) : 8.5;
     } else if (isReturnThrow) {
       const rt = Math.min(1, (rawP - 0.66) / 0.24);
       const clampedEndY = Math.max(g.topY + 14, Math.min(g.botY - 58, ep.groundEndY));
@@ -2173,10 +2193,12 @@ function drawBall(ctx: CanvasRenderingContext2D, g: PitchGeom, state: RenderStat
       by = groundY - Math.sin(rt * Math.PI) * 36;
       r = 4.2 + rt * (state.role === 'batting' ? 3.5 : 0.8);
     } else {
-      const durFrac = o.isSix || o.isFour ? 0.86 : o.dismissal === 'CAUGHT' ? 0.58 : 0.54;
+      const durFrac = o.isSix || o.isFour ? 0.86 : catchPlan ? catchMoment : 0.54;
       const linT = Math.min(1, rawP / durFrac);
       // Fast exit burst off the bat followed by realistic aerodynamic drag / grass friction!
-      const travelT = 1 - Math.pow(1 - linT, o.isFour ? 1.55 : o.isSix ? 1.25 : 1.75);
+      const travelT = catchPlan
+        ? linT
+        : 1 - Math.pow(1 - linT, o.isFour ? 1.55 : o.isSix ? 1.25 : 1.75);
 
       const samplePos = (u: number) => {
         const px = ep.startX + (ep.endX - ep.startX) * u;

@@ -37,7 +37,6 @@ import { FIELD_DIMENSIONS, buildSharedFieldState } from '../game/field/fieldStat
 import type { SceneDebugSnapshot } from '../game/field/fieldValidation';
 import {
   FIELD_PRESETS,
-  SHOTS,
   formatOvers,
   getShotDef,
   getStadium,
@@ -83,6 +82,11 @@ import {
   type CalibrationBaseline,
   type TrackingDiagnosticsSnapshot,
 } from '../game/poseTracker';
+import {
+  ACTIVE_MATCH_SCHEMA_VERSION,
+  hasMatchMeaningfulProgress,
+  saveInProgressMatch,
+} from '../game/matchPersistence';
 import type {
   BallRecord,
   BowlerProfile,
@@ -93,9 +97,12 @@ import type {
   DeliverySpec,
   FieldPresetId,
   Handedness,
+  InningsBreakSnapshot,
   InningsRole,
   MatchConfig,
   MatchResultSummary,
+  OverSummarySnapshot,
+  SavedInProgressMatch,
   SettingsState,
   ShotOutcome,
   ShotZone,
@@ -109,6 +116,10 @@ interface MatchViewProps {
   config: MatchConfig;
   settings: SettingsState;
   cameraEnabled: boolean;
+  tournamentId?: string;
+  fixtureId?: string;
+  initialSavedMatch?: SavedInProgressMatch | null;
+  onPersistSnapshot?: (snapshot: SavedInProgressMatch) => void;
   onUpdateSettings: (patch: Partial<SettingsState>) => void;
   onComplete: (result: MatchResultSummary) => void;
   onExit: () => void;
@@ -170,11 +181,24 @@ export function MatchView({
   config,
   settings,
   cameraEnabled,
+  tournamentId,
+  fixtureId,
+  initialSavedMatch,
+  onPersistSnapshot,
   onUpdateSettings,
   onComplete,
   onExit,
   onRestart,
 }: MatchViewProps) {
+  const resumeSnap =
+    initialSavedMatch &&
+    config.mode !== 'nets' &&
+    (!tournamentId || initialSavedMatch.tournamentId === tournamentId) &&
+    (!fixtureId || initialSavedMatch.fixtureId === fixtureId) &&
+    hasMatchMeaningfulProgress(initialSavedMatch)
+      ? initialSavedMatch
+      : null;
+
   const stadium = getStadium(config.stadiumId);
   const playerTeam = getTeam(config.playerTeamId);
   const opponentTeam = getTeam(config.opponentTeamId);
@@ -212,14 +236,14 @@ export function MatchView({
   const lostTrackingMsRef = useRef<number>(0);
   const recoverInFrameMsRef = useRef<number>(0);
   const outPausedUiRef = useRef<boolean>(false);
-  const ballSeqRef = useRef<number>(1);
-  const resolvedBallSeqRef = useRef<number>(0);
+  const ballSeqRef = useRef<number>(resumeSnap ? Math.max(1, resumeSnap.ballSeq) : 1);
+  const resolvedBallSeqRef = useRef<number>(resumeSnap ? resumeSnap.resolvedBallSeq : 0);
   const showDebugOverlayRef = useRef<boolean>(false);
   const cameraInvertXRef = useRef<boolean>(Boolean(settings.cameraInvertX));
   const lastSwingDxRef = useRef<number | null>(null);
   const flightStartMsRef = useRef<number>(0);
   const predictedContactTimeMsRef = useRef<number>(0);
-  const shotDebugRef = useRef<ShotExecutionDebugInfo>(createEmptyShotDebugInfo(1));
+  const shotDebugRef = useRef<ShotExecutionDebugInfo>(createEmptyShotDebugInfo(ballSeqRef.current));
 
   // Touch Swipe Batting & Pitch Drag-to-Aim refs
   const swipeRef = useRef<{ pointerId: number; x: number; y: number; fired: boolean } | null>(null);
@@ -232,11 +256,7 @@ export function MatchView({
     speedSec: number;
   } | null>(null);
 
-  const initialControlMode: ControlMode = cameraEnabled
-    ? 'camera'
-    : settings.controlMode === 'buttons'
-      ? 'buttons'
-      : 'swipe';
+  const initialControlMode: ControlMode = cameraEnabled ? 'camera' : 'swipe';
 
   const [controlMode, setControlMode] = useState<ControlMode>(initialControlMode);
   const [showCalibration, setShowCalibration] = useState(initialControlMode === 'camera');
@@ -268,98 +288,119 @@ export function MatchView({
   }>({ active: false, command: '' });
 
   // Unified cricket innings engine state (single source of truth)
+  const initialRole: InningsRole = resumeSnap ? resumeSnap.role : config.role;
   const inningsStateRef = useRef<InningsState>(
-    createInningsState(config.role === 'batting' ? playerTeam.short : opponentTeam.short)
+    resumeSnap
+      ? {
+          ...resumeSnap.inningsState,
+          striker: { ...resumeSnap.inningsState.striker },
+          nonStriker: { ...resumeSnap.inningsState.nonStriker },
+        }
+      : createInningsState(initialRole === 'batting' ? playerTeam.short : opponentTeam.short)
   );
   const [strikerUi, setStrikerUi] = useState<BatterStats>(() => inningsStateRef.current.striker);
   const [nonStrikerUi, setNonStrikerUi] = useState<BatterStats>(() => inningsStateRef.current.nonStriker);
-  const [extrasUi, setExtrasUi] = useState(0);
-  const [freeHitUi, setFreeHitUi] = useState(false);
+  const [extrasUi, setExtrasUi] = useState(() => inningsStateRef.current.extras);
+  const [freeHitUi, setFreeHitUi] = useState(() => inningsStateRef.current.freeHitNext);
   const [readyCountdownUi, setReadyCountdownUi] = useState<number>(0);
   const lastReadySecRef = useRef<number>(-1);
-  const [inningsEndReason, setInningsEndReason] = useState<InningsState['endReason']>(null);
-
-  const initialBowler = getBowlerForOver(
-    config.role === 'batting' ? opponentTeam.short : playerTeam.short,
-    0,
-    config.mode === 'nets'
-      ? config.netsFilter ?? 'mixed'
-      : config.scenarioId === 'yorker_test'
-        ? 'yorker'
-        : config.scenarioId === 'spin_web'
-          ? 'spin'
-          : config.scenarioId === 'last_over_18'
-            ? 'fast'
-            : 'mixed'
+  const [inningsEndReason, setInningsEndReason] = useState<InningsState['endReason']>(
+    () => inningsStateRef.current.endReason
   );
+
+  const initialBowler: BowlerProfile = resumeSnap
+    ? { ...resumeSnap.currentBowler }
+    : getBowlerForOver(
+        initialRole === 'batting' ? opponentTeam.short : playerTeam.short,
+        Math.floor(inningsStateRef.current.legalBalls / 6),
+        config.mode === 'nets'
+          ? config.netsFilter ?? 'mixed'
+          : config.scenarioId === 'yorker_test'
+            ? 'yorker'
+            : config.scenarioId === 'spin_web'
+              ? 'spin'
+              : config.scenarioId === 'last_over_18'
+                ? 'fast'
+                : 'mixed'
+      );
   const [currentBowlerUi, setCurrentBowlerUi] = useState<BowlerProfile>(initialBowler);
   const currentBowlerRef = useRef<BowlerProfile>(initialBowler);
-  const [overSummary, setOverSummary] = useState<{
-    overNumber: number;
-    bowlerName: string;
-    bowlerStyle: 'fast' | 'spin';
-    bowlerStyleLabel: string;
-    runsConceded: number;
-    wickets: number;
-    balls: BallRecord[];
-    nextBowlerName: string;
-    nextBowlerStyle: 'fast' | 'spin';
-    nextBowlerStyleLabel: string;
-    nextBowlerRole: string;
-    nextBowlerMatches: number;
-    nextBowlerWickets: number;
-    nextBowlerEconomy: number;
-    isNextPowerplay: boolean;
-    powerplayJustEnded: boolean;
-  } | null>(null);
-  const pendingOverSummaryRef = useRef<boolean>(false);
-  const [incomingBatterCard, setIncomingBatterCard] = useState<SquadPlayer | null>(null);
+  const [overSummary, setOverSummary] = useState<OverSummarySnapshot | null>(
+    () => resumeSnap?.overSummary ?? null
+  );
+  const overSummaryRef = useRef<OverSummarySnapshot | null>(resumeSnap?.overSummary ?? null);
+  overSummaryRef.current = overSummary;
+  const pendingOverSummaryRef = useRef<boolean>(Boolean(resumeSnap?.pendingOverSummary));
+
+  const resumedIncomingTeamShort =
+    initialRole === 'batting' ? playerTeam.short : opponentTeam.short;
+  const [incomingBatterCard, setIncomingBatterCard] = useState<SquadPlayer | null>(() =>
+    resumeSnap?.incomingBatterOrder !== null && resumeSnap?.incomingBatterOrder !== undefined
+      ? getSquadBatter(resumedIncomingTeamShort, resumeSnap.incomingBatterOrder)
+      : null
+  );
+  const incomingBatterCardRef = useRef<SquadPlayer | null>(incomingBatterCard);
+  incomingBatterCardRef.current = incomingBatterCard;
   const pendingIncomingBatterRef = useRef<SquadPlayer | null>(null);
   const [cardBarDraining, setCardBarDraining] = useState(false);
 
   // React UI state
-  const [role, setRole] = useState<InningsRole>(config.role);
-  const [inningsNum, setInningsNum] = useState<1 | 2>(1);
-  const [inningsBreak, setInningsBreak] = useState<{
-    title: string;
-    firstScore: string;
-    endLabel: string;
-    target: number;
-    nextRole: InningsRole;
-  } | null>(null);
+  const [role, setRole] = useState<InningsRole>(initialRole);
+  const [inningsNum, setInningsNum] = useState<1 | 2>(resumeSnap ? resumeSnap.inningsNum : 1);
+  const [inningsBreak, setInningsBreak] = useState<InningsBreakSnapshot | null>(
+    () => resumeSnap?.inningsBreak ?? null
+  );
+  const inningsBreakRef = useRef<InningsBreakSnapshot | null>(resumeSnap?.inningsBreak ?? null);
+  inningsBreakRef.current = inningsBreak;
   const [paused, setPaused] = useState(false);
 
-  const [playerRuns, setPlayerRuns] = useState(0);
-  const [playerWickets, setPlayerWickets] = useState(0);
-  const [playerBalls, setPlayerBalls] = useState(0);
+  const [playerRuns, setPlayerRuns] = useState(() => (resumeSnap ? resumeSnap.playerRuns : 0));
+  const [playerWickets, setPlayerWickets] = useState(() => (resumeSnap ? resumeSnap.playerWickets : 0));
+  const [playerBalls, setPlayerBalls] = useState(() => (resumeSnap ? resumeSnap.playerBalls : 0));
 
-  const [opponentRuns, setOpponentRuns] = useState(0);
-  const [opponentWickets, setOpponentWickets] = useState(0);
-  const [opponentBalls, setOpponentBalls] = useState(0);
+  const [opponentRuns, setOpponentRuns] = useState(() => (resumeSnap ? resumeSnap.opponentRuns : 0));
+  const [opponentWickets, setOpponentWickets] = useState(() => (resumeSnap ? resumeSnap.opponentWickets : 0));
+  const [opponentBalls, setOpponentBalls] = useState(() => (resumeSnap ? resumeSnap.opponentBalls : 0));
 
-  const [targetRuns, setTargetRuns] = useState<number | null>(config.targetRuns ?? null);
-  const [ballLog, setBallLog] = useState<BallRecord[]>([]);
-  const [fieldPreset, setFieldPreset] = useState<FieldPresetId>(config.fieldPreset);
+  const [targetRuns, setTargetRuns] = useState<number | null>(
+    () => (resumeSnap ? resumeSnap.targetRuns : config.targetRuns ?? null)
+  );
+  const [ballLog, setBallLog] = useState<BallRecord[]>(() => (resumeSnap ? [...resumeSnap.ballLog] : []));
+  const [fieldPreset, setFieldPreset] = useState<FieldPresetId>(
+    () => (resumeSnap ? resumeSnap.fieldPreset : config.fieldPreset)
+  );
   const [lofted, setLofted] = useState(false);
-  const [netsFilter, setNetsFilter] = useState<'mixed' | 'fast' | 'spin'>(config.netsFilter ?? 'mixed');
+  const [netsFilter, setNetsFilter] = useState<'mixed' | 'fast' | 'spin'>(
+    () => (resumeSnap ? resumeSnap.netsFilter : config.netsFilter ?? 'mixed')
+  );
 
   const [currentDelivery, setCurrentDelivery] = useState<DeliverySpec | null>(null);
   const [lastOutcome, setLastOutcome] = useState<ShotOutcome | null>(null);
-  const [commentary, setCommentary] = useState<string>(
-    config.mode === 'nets'
-      ? 'Nets session ready. Swing, swipe on pitch, or tap shot buttons!'
-      : `${stadium.name} · ${stadium.pitchLabel}. Match underway!`
+  const [commentary, setCommentary] = useState<string>(() =>
+    resumeSnap
+      ? resumeSnap.commentary || `Resumed at ${Math.floor(inningsStateRef.current.legalBalls / 6)}.${inningsStateRef.current.legalBalls % 6} overs.`
+      : config.mode === 'nets'
+        ? 'Nets session ready. Swing with camera or swipe on screen!'
+        : `${stadium.name} · ${stadium.pitchLabel}. Match underway!`
   );
+  const commentaryRef = useRef<string>(commentary);
+  commentaryRef.current = commentary;
   const timingMarkerRef = useRef<HTMLDivElement | null>(null);
   const releaseNeedleRef = useRef<HTMLDivElement | null>(null);
   const [phaseUi, setPhaseUi] = useState<RenderState['phase']>(
-    config.role === 'batting' ? 'ready' : 'bowling_target'
+    initialRole === 'batting' ? 'ready' : 'bowling_target'
   );
 
   // Bowling UI state
-  const [bowlingSide, setBowlingSide] = useState<BowlingSide>('over');
+  const [bowlingSide, setBowlingSide] = useState<BowlingSide>(
+    () => (resumeSnap ? resumeSnap.bowlingSide : 'over')
+  );
   const [selectedBowlKind, setSelectedBowlKind] = useState<DeliveryKind>(() =>
-    initialBowler.style === 'spin' ? 'off_spin' : 'yorker'
+    resumeSnap
+      ? resumeSnap.selectedBowlKind
+      : initialBowler.style === 'spin'
+        ? 'off_spin'
+        : 'yorker'
   );
   const [bowlReleaseSweetSpot, setBowlReleaseSweetSpot] = useState(false);
   const [bowlCueText, setBowlCueText] = useState<'RUN UP!' | 'BOWL!' | null>(null);
@@ -423,7 +464,7 @@ export function MatchView({
     difficulty: SettingsState['difficulty'];
     showBounceRing: boolean;
   }>({
-    phase: config.role === 'batting' ? 'ready' : 'bowling_target',
+    phase: initialRole === 'batting' ? 'ready' : 'bowling_target',
     phaseTimer: 0,
     phaseDuration: 0.9,
     ballFinishSec: 0.9,
@@ -431,7 +472,7 @@ export function MatchView({
     outcome: null,
     shotTriggered: false,
     ballResolved: false,
-    inningsLocked: false,
+    inningsLocked: Boolean(resumeSnap?.inningsBreak || resumeSnap?.inningsState.inningsEnded),
     inningsTransitioned: false,
     activeShotZone: null,
     activeLofted: false,
@@ -450,25 +491,29 @@ export function MatchView({
     hoverX: null,
     hoverZ: null,
     pendingFinish: false,
-    playerRuns: 0,
-    playerWickets: 0,
-    playerBalls: 0,
-    opponentRuns: 0,
-    opponentWickets: 0,
-    opponentBalls: 0,
-    targetRuns: config.targetRuns ?? null,
-    role: config.role,
-    inningsNum: 1,
-    ballLog: [],
-    bowlingSide: 'over',
-    selectedBowlKind: initialBowler.style === 'spin' ? 'off_spin' : 'yorker',
-    netsFilter: config.netsFilter ?? 'mixed',
-    fieldPreset: config.fieldPreset,
+    playerRuns: resumeSnap ? resumeSnap.playerRuns : 0,
+    playerWickets: resumeSnap ? resumeSnap.playerWickets : 0,
+    playerBalls: resumeSnap ? resumeSnap.playerBalls : 0,
+    opponentRuns: resumeSnap ? resumeSnap.opponentRuns : 0,
+    opponentWickets: resumeSnap ? resumeSnap.opponentWickets : 0,
+    opponentBalls: resumeSnap ? resumeSnap.opponentBalls : 0,
+    targetRuns: resumeSnap ? resumeSnap.targetRuns : config.targetRuns ?? null,
+    role: initialRole,
+    inningsNum: resumeSnap ? resumeSnap.inningsNum : 1,
+    ballLog: resumeSnap ? [...resumeSnap.ballLog] : [],
+    bowlingSide: resumeSnap ? resumeSnap.bowlingSide : 'over',
+    selectedBowlKind: resumeSnap
+      ? resumeSnap.selectedBowlKind
+      : initialBowler.style === 'spin'
+        ? 'off_spin'
+        : 'yorker',
+    netsFilter: resumeSnap ? resumeSnap.netsFilter : config.netsFilter ?? 'mixed',
+    fieldPreset: resumeSnap ? resumeSnap.fieldPreset : config.fieldPreset,
     lofted: false,
     paused: false,
     calibrating: initialControlMode === 'camera',
-    inningsBreak: false,
-    overBreak: false,
+    inningsBreak: Boolean(resumeSnap?.inningsBreak),
+    overBreak: Boolean(resumeSnap?.overSummary || resumeSnap?.incomingBatterOrder !== null),
     outOfPosition: false,
     handedness: settings.handedness,
     opponentHandedness: inningsStateRef.current.striker.handedness,
@@ -568,16 +613,92 @@ export function MatchView({
     return () => window.clearInterval(timer);
   }, [showDebugOverlay]);
 
-  // Ambient stadium crowd audio + cleanup camera tracks & animations on unmount / pagehide
+  const buildMatchSnapshot = useCallback((): SavedInProgressMatch | null => {
+    const s = simRef.current;
+    if (config.mode === 'nets' || s.pendingFinish) return null;
+    const ist = inningsStateRef.current;
+    const incomingOrder =
+      incomingBatterCardRef.current?.battingOrder ??
+      pendingIncomingBatterRef.current?.battingOrder ??
+      null;
+
+    const snap: SavedInProgressMatch = {
+      version: ACTIVE_MATCH_SCHEMA_VERSION,
+      savedAt: Date.now(),
+      tournamentId,
+      fixtureId,
+      config,
+      inningsNum: s.inningsNum,
+      role: s.role,
+      targetRuns: s.targetRuns,
+      playerRuns: s.playerRuns,
+      playerWickets: s.playerWickets,
+      playerBalls: s.playerBalls,
+      opponentRuns: s.opponentRuns,
+      opponentWickets: s.opponentWickets,
+      opponentBalls: s.opponentBalls,
+      inningsState: {
+        ...ist,
+        striker: { ...ist.striker },
+        nonStriker: { ...ist.nonStriker },
+      },
+      ballLog: [...s.ballLog],
+      fieldPreset: s.fieldPreset,
+      bowlingSide: s.bowlingSide,
+      selectedBowlKind: s.selectedBowlKind,
+      netsFilter: s.netsFilter,
+      currentBowler: { ...currentBowlerRef.current },
+      ballSeq: ballSeqRef.current,
+      resolvedBallSeq: resolvedBallSeqRef.current,
+      pendingOverSummary: pendingOverSummaryRef.current,
+      overSummary: overSummaryRef.current,
+      incomingBatterOrder: incomingOrder,
+      inningsBreak: inningsBreakRef.current,
+      commentary: commentaryRef.current,
+    };
+
+    if (!hasMatchMeaningfulProgress(snap)) return null;
+    return snap;
+  }, [config, fixtureId, tournamentId]);
+
+  const persistCurrentMatch = useCallback(() => {
+    const snap = buildMatchSnapshot();
+    if (!snap) return;
+    saveInProgressMatch(snap);
+    onPersistSnapshot?.(snap);
+  }, [buildMatchSnapshot, onPersistSnapshot]);
+
+  const persistRef = useRef(persistCurrentMatch);
+  persistRef.current = persistCurrentMatch;
+
+  // Autosave whenever player pauses the match
+  useEffect(() => {
+    if (paused) {
+      persistRef.current();
+    }
+  }, [paused]);
+
+  // Ambient stadium crowd audio + lifecycle autosave + cleanup camera tracks & animations
   useEffect(() => {
     soundEngine.configure(settings.soundEnabled, settings.crowdEnabled);
     soundEngine.startAmbientCrowd();
     const handlePageHide = () => {
+      persistRef.current();
       stopCameraResources();
     };
+    const handleVisibility = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        persistRef.current();
+      }
+    };
     window.addEventListener('pagehide', handlePageHide);
+    window.addEventListener('beforeunload', handlePageHide);
+    document.addEventListener('visibilitychange', handleVisibility);
     return () => {
       window.removeEventListener('pagehide', handlePageHide);
+      window.removeEventListener('beforeunload', handlePageHide);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      persistRef.current();
       simRef.current.inningsLocked = true;
       simRef.current.umpireSignal = 'idle';
       simRef.current.umpireAnim = 0;
@@ -828,14 +949,18 @@ export function MatchView({
       setLastOutcome(normalizedOutcome);
       const nextIsPp = isPowerplayOver(res.next.legalBalls, activeMaxOvers, config.mode);
       const ppEndedNote = wasPowerplay && !nextIsPp && isOverComplete ? ' Powerplay ends next over!' : '';
-      setCommentary(
+      const nextComment =
         res.next.endReason === 'all_out'
           ? `ALL OUT for ${res.next.runs}! ${normalizedOutcome.commentary}`
           : res.next.endReason === 'target_chased'
             ? `TARGET CHASED! ${normalizedOutcome.commentary}`
-            : `${normalizedOutcome.commentary}${ppEndedNote}`
-      );
+            : `${normalizedOutcome.commentary}${ppEndedNote}`;
+      commentaryRef.current = nextComment;
+      setCommentary(nextComment);
       setPhaseUi('result');
+
+      // Critical Task 2 requirement: Autosave synchronously after every committed delivery
+      persistRef.current();
     },
     [config.mode, config.overs, config.wicketsLimit, opponentTeam.short, playerTeam.short, shatterStumps, spawnBurst]
   );
@@ -849,7 +974,7 @@ export function MatchView({
       source: 'camera' | 'swipe' | 'button' | 'keyboard' = 'button',
       swingTimestampMs?: number,
       estimatedContactAtMs?: number
-    ) => {
+    ): boolean => {
       const s = simRef.current;
       if (
         s.role !== 'batting' ||
@@ -862,13 +987,13 @@ export function MatchView({
         s.shotTriggered ||
         !s.delivery
       ) {
-        return;
+        return false;
       }
 
-      // CRITICAL: Never allow a swing before the ball is released and visibly in flight!
-      // Executing during runup or immediate release frame teleports the ball straight to result.
+      // Camera keeps 0.24 flight gate to avoid stance jitter; human swipe/keyboard fires any time in flight.
       const curFlightProg = s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
-      if (s.phase !== 'flight' || curFlightProg < 0.24) return;
+      const minFlightProg = source === 'camera' ? 0.24 : 0.0;
+      if (s.phase !== 'flight' || curFlightProg < minFlightProg) return false;
 
       const isLoft = overrideLofted ?? s.lofted;
       s.shotTriggered = true;
@@ -931,17 +1056,18 @@ export function MatchView({
       setShotDebugSnap(shotDebugRef.current);
 
       commitOutcome(outcome, s.delivery);
+      return true;
     },
     [commitOutcome, config.stadiumId]
   );
 
-  // Unified batting command entrypoint for Camera, Swipe, Buttons, and Keyboard
+  // Unified batting command entrypoint for Camera, Swipe, and Keyboard
   const executeBattingCommand = useCallback(
-    (cmd: BattingCommand) => {
+    (cmd: BattingCommand): boolean => {
       if (typeof cmd.deliveryId === 'number' && cmd.deliveryId !== ballSeqRef.current) {
-        return;
+        return false;
       }
-      triggerShot(
+      return triggerShot(
         cmd.zone,
         cmd.lofted,
         cmd.powerScale ?? 1.0,
@@ -1009,13 +1135,16 @@ export function MatchView({
           setTargetRuns(target);
           setInningsNum(2);
           setRole(nextRole);
-          setInningsBreak({
+          const breakSnapshot: InningsBreakSnapshot = {
             title: cur.endReason === 'all_out' ? 'All Out — Innings Complete' : 'Innings Complete',
             firstScore: `${finishedRole === 'batting' ? playerTeam.name : opponentTeam.name} ${firstRuns}/${firstWkts}`,
             endLabel: cur.endReason === 'all_out' ? 'All out' : `${config.overs} overs completed`,
             target,
             nextRole,
-          });
+          };
+          inningsBreakRef.current = breakSnapshot;
+          setInningsBreak(breakSnapshot);
+          persistRef.current();
           return;
         }
 
@@ -1081,7 +1210,7 @@ export function MatchView({
         s.umpireSignal = 'idle';
         s.umpireAnim = 0;
         s.overBreak = true;
-        setOverSummary({
+        const summarySnap: OverSummarySnapshot = {
           overNumber: completedOverIdx + 1,
           bowlerName: completedBowler.name,
           bowlerStyle: completedBowler.style,
@@ -1098,12 +1227,17 @@ export function MatchView({
           nextBowlerEconomy: nextBowlerSquad?.career.economy ?? 0,
           isNextPowerplay: isNextPP,
           powerplayJustEnded: wasPP && !isNextPP,
-        });
+        };
+        overSummaryRef.current = summarySnap;
+        setOverSummary(summarySnap);
+        persistRef.current();
         return;
       }
 
       // Reset umpire & advance ball sequence cleanly BEFORE next delivery begins
       s.overBreak = false;
+      overSummaryRef.current = null;
+      incomingBatterCardRef.current = null;
       setOverSummary(null);
       setIncomingBatterCard(null);
       ballSeqRef.current += 1;
@@ -1185,8 +1319,11 @@ export function MatchView({
         s.phaseTimer = 0;
         setCurrentDelivery(null);
         setPhaseUi('bowling_target');
-        setCommentary(`Bowling to ${cur.striker.name} (${cur.striker.handedness}) — aim pitch & release.`);
+        const msg = `Bowling to ${cur.striker.name} (${cur.striker.handedness}) — aim pitch & release.`;
+        commentaryRef.current = msg;
+        setCommentary(msg);
       }
+      persistRef.current();
     },
     [config, controlMode, finishMatch, opponentTeam.name, opponentTeam.short, playerTeam.name, playerTeam.short]
   );
@@ -1216,24 +1353,48 @@ export function MatchView({
     };
   }, [incomingBatterCard, inningsBreak, overSummary, paused, startNextBallOrTransition]);
 
-  // First delivery setup on mount
+  // First delivery / resumed delivery setup on mount (resume-safe!)
   useEffect(() => {
-    if (config.role === 'batting') {
-      const filter =
-        config.mode === 'nets'
-          ? config.netsFilter ?? 'mixed'
-          : config.scenarioId === 'yorker_test'
-            ? 'yorker'
-            : config.scenarioId === 'spin_web'
-              ? 'spin'
-              : config.scenarioId === 'last_over_18'
-                ? 'fast'
-                : 'mixed';
-      const bowlerProfile = getBowlerForOver(opponentTeam.short, 0, filter);
-      currentBowlerRef.current = bowlerProfile;
-      setCurrentBowlerUi(bowlerProfile);
-      if (config.mode !== 'nets' && isPowerplayOver(0, config.overs, config.mode)) {
-        simRef.current.fieldPreset = 'aggressive';
+    const s = simRef.current;
+    const curState = inningsStateRef.current;
+
+    // If user quit during the result cutscene of an ended innings/match, complete that transition cleanly
+    if (curState.inningsEnded && !inningsBreakRef.current && !s.pendingFinish) {
+      startNextBallOrTransition();
+      return;
+    }
+
+    // If paused during an over summary or incoming batter transition, leave modal open
+    if (inningsBreakRef.current || overSummaryRef.current || incomingBatterCardRef.current) {
+      return;
+    }
+
+    // If exited right after final ball of over before Over Summary card popped up, advance cleanly
+    if (pendingOverSummaryRef.current || pendingIncomingBatterRef.current) {
+      startNextBallOrTransition();
+      return;
+    }
+
+    const activeRole = s.role;
+    const curOverIdx = Math.floor(curState.legalBalls / 6);
+    const filter =
+      config.mode === 'nets'
+        ? config.netsFilter ?? 'mixed'
+        : config.scenarioId === 'yorker_test'
+          ? 'yorker'
+          : config.scenarioId === 'spin_web'
+            ? 'spin'
+            : config.scenarioId === 'last_over_18'
+              ? 'fast'
+              : 'mixed';
+    const bowlingTeamShort = activeRole === 'batting' ? opponentTeam.short : playerTeam.short;
+    const bowlerProfile = getBowlerForOver(bowlingTeamShort, curOverIdx, filter);
+    currentBowlerRef.current = bowlerProfile;
+    setCurrentBowlerUi(bowlerProfile);
+
+    if (activeRole === 'batting') {
+      if (!resumeSnap && config.mode !== 'nets' && isPowerplayOver(0, config.overs, config.mode)) {
+        s.fieldPreset = 'aggressive';
         setFieldPreset('aggressive');
       }
       const first = generateDelivery(
@@ -1243,17 +1404,35 @@ export function MatchView({
         config.mode !== 'nets',
         config.mode === 'nets' && filter !== 'mixed' ? undefined : bowlerProfile.archetype
       );
-      simRef.current.delivery = first;
-      simRef.current.phase = 'ready';
-      simRef.current.phaseTimer = 0;
-      simRef.current.phaseDuration = 1.8;
-      simRef.current.ballResolved = false;
+      s.delivery = first;
+      s.phase = 'ready';
+      s.phaseTimer = 0;
+      s.phaseDuration = 1.8;
+      s.ballResolved = false;
       lastReadySecRef.current = 2;
       setReadyCountdownUi(2);
       setCurrentDelivery(first);
       setPhaseUi('ready');
+    } else {
+      const kindMeta = BOWL_DELIVERIES.find((d) => d.kind === s.selectedBowlKind);
+      if (!kindMeta || kindMeta.style !== bowlerProfile.style) {
+        const nextKind: DeliveryKind = bowlerProfile.style === 'spin' ? 'off_spin' : 'yorker';
+        s.selectedBowlKind = nextKind;
+        setSelectedBowlKind(nextKind);
+        s.targetZ = nextKind === 'yorker' ? 0.88 : 0.66;
+      }
+      const len = classifyLength(s.targetZ).toUpperCase();
+      const handedX = s.opponentHandedness === 'LHB' ? -s.targetX : s.targetX;
+      const line = classifyLine(handedX).replace('_', ' ').toUpperCase();
+      setBowlAimTag(`${len} · ${line}`);
+      s.delivery = null;
+      s.phase = 'bowling_target';
+      s.phaseTimer = 0;
+      setCurrentDelivery(null);
+      setPhaseUi('bowling_target');
     }
-  }, [config, opponentTeam.short, settings.difficulty]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [config, opponentTeam.short, playerTeam.short]);
 
   // Start live in-match Pose Tracking loop once calibration locks
   const startLivePoseLoop = useCallback(
@@ -2397,7 +2576,7 @@ export function MatchView({
 
     if (
       s.role === 'batting' &&
-      s.phase === 'flight' &&
+      (s.phase === 'ready' || s.phase === 'runup' || s.phase === 'flight') &&
       !s.ballResolved &&
       !s.shotTriggered
     ) {
@@ -2407,6 +2586,11 @@ export function MatchView({
         y: e.clientY,
         fired: false,
       };
+      try {
+        e.currentTarget.setPointerCapture?.(e.pointerId);
+      } catch {
+        // ignore synthetic pointer events
+      }
     }
   };
 
@@ -2448,17 +2632,34 @@ export function MatchView({
     ) {
       const dx = e.clientX - swipeRef.current.x;
       const dy = e.clientY - swipeRef.current.y;
-      if (Math.hypot(dx, dy) >= 48) {
+      const dist = Math.hypot(dx, dy);
+      const curProg = s.phaseDuration > 0 ? s.phaseTimer / s.phaseDuration : 0;
+      const readyToFireOnMove =
+        dy > -26 ? dist >= 34 : dist >= 115 || (curProg >= 0.72 && dist >= 34);
+      if (readyToFireOnMove) {
         const mapped = mapSwipeToShot(dx, dy, s.handedness, s.lofted);
         if (mapped) {
-          swipeRef.current.fired = true;
-          executeBattingCommand({ zone: mapped.zone, lofted: mapped.lofted, source: 'swipe' });
+          const didFire = executeBattingCommand({
+            zone: mapped.zone,
+            lofted: mapped.lofted,
+            source: 'swipe',
+          });
+          if (didFire && swipeRef.current) {
+            swipeRef.current.fired = true;
+          }
         }
       }
     }
   };
 
   const handleCanvasPointerUp = (e: React.PointerEvent<HTMLElement>) => {
+    try {
+      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+        e.currentTarget.releasePointerCapture(e.pointerId);
+      }
+    } catch {
+      // ignore synthetic pointer events
+    }
     if (aimDragPointerRef.current === e.pointerId) {
       aimDragPointerRef.current = null;
     }
@@ -2479,8 +2680,14 @@ export function MatchView({
       const dy = e.clientY - swipeRef.current.y;
       const mapped = mapSwipeToShot(dx, dy, s.handedness, s.lofted);
       if (mapped) {
-        swipeRef.current.fired = true;
-        executeBattingCommand({ zone: mapped.zone, lofted: mapped.lofted, source: 'swipe' });
+        const didFire = executeBattingCommand({
+          zone: mapped.zone,
+          lofted: mapped.lofted,
+          source: 'swipe',
+        });
+        if (didFire && swipeRef.current) {
+          swipeRef.current.fired = true;
+        }
       }
     }
 
@@ -2500,27 +2707,19 @@ export function MatchView({
       ? null
       : Math.max(0, config.overs * 6 - (role === 'batting' ? playerBalls : opponentBalls));
 
-  const topRowShots =
-    settings.handedness === 'RHB' ? [SHOTS[0], SHOTS[1], SHOTS[2]] : [SHOTS[2], SHOTS[1], SHOTS[0]];
-  const botRowShots =
-    settings.handedness === 'RHB' ? [SHOTS[3], SHOTS[4], SHOTS[5]] : [SHOTS[5], SHOTS[4], SHOTS[3]];
-
   const activeTeamScore = role === 'batting' ? playerRuns : opponentRuns;
   const activeTeamWkts = Math.min(effectiveMaxWkts, role === 'batting' ? playerWickets : opponentWickets);
   const activeTeamBalls = role === 'batting' ? playerBalls : opponentBalls;
   const activeTeamObj = role === 'batting' ? playerTeam : opponentTeam;
-  const showShotButtons = role === 'batting' && controlMode === 'buttons';
 
   const pipBottomOffsetClass =
     role === 'bowling'
       ? phaseUi === 'bowling_target'
         ? 'bottom-[190px] sm:bottom-28'
         : 'bottom-[138px] sm:bottom-28'
-      : controlMode === 'buttons'
-        ? 'bottom-[216px] sm:bottom-28'
-        : controlMode === 'swipe'
-          ? 'bottom-[138px] sm:bottom-28'
-          : 'bottom-[104px] sm:bottom-4';
+      : controlMode === 'swipe'
+        ? 'bottom-[138px] sm:bottom-28'
+        : 'bottom-[104px] sm:bottom-4';
 
   return (
     <div className="relative w-full h-[var(--app-height,100dvh)] overflow-hidden bg-[#090F1B] select-none">
@@ -2538,11 +2737,11 @@ export function MatchView({
         }`}
       >
         {threeAvailable && (
-          <div ref={threeMountRef} className="absolute inset-0 w-full h-full" />
+          <div ref={threeMountRef} className="absolute inset-0 w-full h-full touch-none" />
         )}
         <canvas
           ref={canvasRef}
-          className={`w-full h-full block ${threeAvailable ? 'hidden' : ''}`}
+          className={`w-full h-full block touch-none ${threeAvailable ? 'hidden' : ''}`}
         />
       </div>
 
@@ -2664,7 +2863,7 @@ export function MatchView({
             </div>
           </div>
 
-          {/* ROW 2 ON MOBILE: Powerplay / Free Hit / Bowler badges (left) + Cam/Swipe/Btns (right) */}
+          {/* ROW 2 ON MOBILE: Powerplay / Free Hit / Bowler badges (left) + Cam/Swipe (right) */}
           <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto">
             {!outOfPositionBanner.active && !inningsBreak ? (
               <div className="pointer-events-none flex items-center gap-1 sm:gap-1.5 flex-wrap text-[10px] font-mono-num min-w-0">
@@ -2711,12 +2910,11 @@ export function MatchView({
               <div />
             )}
 
-            {/* Mobile-only Control Mode Switcher right-aligned on row 2 */}
+            {/* Mobile-only Control Mode Switcher right-aligned on row 2 (Cam / Swipe) */}
             <div className="pointer-events-auto flex sm:hidden items-center rounded-lg bg-[#090F1B]/92 border border-white/12 p-0.5 text-[10px] shrink-0">
               {([
                 { id: 'camera' as ControlMode, label: 'Cam' },
                 { id: 'swipe' as ControlMode, label: 'Swipe' },
-                { id: 'buttons' as ControlMode, label: 'Btns' },
               ]).map((m) => (
                 <button
                   key={m.id}
@@ -2756,18 +2954,17 @@ export function MatchView({
             </div>
           )}
 
-          {/* Seamless Control Mode Switcher (Cam / Swipe / Buttons) */}
+          {/* Seamless Control Mode Switcher (Cam / Swipe) */}
           <div className="flex items-center rounded-lg bg-[#090F1B]/92 border border-white/12 p-0.5 text-[11px]">
             {([
               { id: 'camera' as ControlMode, label: 'Cam' },
               { id: 'swipe' as ControlMode, label: 'Swipe' },
-              { id: 'buttons' as ControlMode, label: 'Btns' },
             ]).map((m) => (
               <button
                 key={m.id}
                 type="button"
                 {...fastTap(() => switchControlMode(m.id), { immediate: true })}
-                className={`px-2 py-1.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${
+                className={`px-2.5 py-1.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${
                   controlMode === m.id
                     ? 'bg-[#78FF06] text-[#090F1B]'
                     : 'text-slate-300 hover:text-white'
@@ -3533,9 +3730,9 @@ export function MatchView({
           {commentary}
         </div>
 
-        {/* BATTING HUD: Timing Bar + Swipe Strip OR 6-Zone Shot Pad */}
+        {/* BATTING HUD: Timing Bar + Swipe Strip (pointer-events-none so swipes anywhere in thumb zone hit the stage) */}
         {role === 'batting' && (
-          <div className="pointer-events-auto w-full max-w-2xl flex flex-col gap-2">
+          <div className="pointer-events-none w-full max-w-2xl flex flex-col gap-2">
             {/* Sweet-Spot Timing Meter */}
             <div className="relative h-3 rounded-full bg-[#090F1B]/85 border border-white/15 overflow-hidden">
               <div
@@ -3555,17 +3752,18 @@ export function MatchView({
             {controlMode === 'swipe' && (
               <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#090F1B]/86 border border-white/12">
                 <div className="text-xs text-slate-300 leading-tight">
-                  <span className="font-semibold text-[#78FF06]">Swipe on screen</span> to play shot
+                  <span className="font-semibold text-[#78FF06]">Swipe anywhere</span> to play shot
                   <span className="hidden sm:inline text-slate-400"> · Short flick: ground · Long up swipe: loft</span>
                 </div>
                 <button
                   type="button"
                   onPointerDown={(e) => {
                     e.preventDefault();
+                    e.stopPropagation();
                     setLofted((v) => !v);
                     soundEngine.playClick();
                   }}
-                  className={`inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-lg border text-xs font-bold shrink-0 cursor-pointer touch-manipulation ${
+                  className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-lg border text-xs font-bold shrink-0 cursor-pointer touch-manipulation ${
                     lofted
                       ? 'bg-[#FFC20F] border-[#FFC20F] text-[#090F1B]'
                       : 'bg-white/5 border-white/15 text-slate-200 hover:bg-white/10'
@@ -3573,86 +3771,6 @@ export function MatchView({
                 >
                   <Flame className="w-4 h-4" />
                   <span>{lofted ? 'LOFT ON' : 'LOFT'}</span>
-                </button>
-              </div>
-            )}
-
-            {showShotButtons && (
-              <div className="flex items-stretch gap-2">
-                <div className="grid grid-cols-3 gap-1.5 flex-1">
-                  {[...topRowShots, ...botRowShots].map((shot) => {
-                    const isIdeal =
-                      settings.difficulty === 'club' &&
-                      currentDelivery &&
-                      (phaseUi === 'flight' || phaseUi === 'runup') &&
-                      shot.idealLengths.includes(currentDelivery.lengthBand);
-                    const active = simRef.current.activeShotZone === shot.id && phaseUi === 'result';
-                    const ballLive = phaseUi === 'flight' && !simRef.current.inningsLocked;
-
-                    return (
-                      <button
-                        key={shot.id}
-                        type="button"
-                        onPointerDown={(e) => {
-                          e.preventDefault();
-                          executeBattingCommand({ zone: shot.id, source: 'button' });
-                        }}
-                        className={`min-h-[48px] sm:min-h-[52px] px-2 sm:px-3 py-1.5 rounded-lg border text-left transition-all cursor-pointer flex flex-col justify-center touch-manipulation ${
-                          active
-                            ? 'bg-[#78FF06] border-[#78FF06] text-[#090F1B]'
-                            : ballLive && isIdeal
-                              ? 'bg-[#10221A]/94 border-[#78FF06]/80 text-white hover:bg-[#163125]'
-                              : ballLive
-                                ? 'bg-[#0D1A30]/92 border-white/25 text-white hover:bg-[#152238]'
-                                : 'bg-[#090F1B]/82 border-white/12 text-slate-300'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-1">
-                          <span className="text-xs sm:text-sm font-semibold leading-tight truncate">
-                            {shot.label}
-                          </span>
-                          <span
-                            className={`hidden sm:inline font-mono-num text-[10px] px-1 rounded ${
-                              active ? 'bg-[#090F1B]/20 text-[#090F1B]' : 'bg-white/10 text-slate-300'
-                            }`}
-                          >
-                            {shot.keyHint}
-                          </span>
-                        </div>
-                        <span
-                          className={`text-[10px] font-mono-num ${
-                            active ? 'text-[#090F1B]/75' : 'text-slate-400'
-                          }`}
-                        >
-                          {shot.foot} · {shot.side}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    setLofted((v) => !v);
-                    soundEngine.playClick();
-                  }}
-                  className={`w-20 sm:w-24 rounded-lg border flex flex-col items-center justify-center gap-1 transition-all cursor-pointer touch-manipulation ${
-                    lofted
-                      ? 'bg-[#FFC20F] border-[#FFC20F] text-[#090F1B]'
-                      : 'bg-[#090F1B]/86 border-white/15 text-slate-200 hover:bg-[#152238]'
-                  }`}
-                >
-                  <Flame className="w-5 h-5" />
-                  <span className="text-xs font-bold leading-none">LOFT</span>
-                  <span
-                    className={`text-[10px] font-mono-num ${
-                      lofted ? 'text-[#090F1B]/75' : 'text-slate-400'
-                    }`}
-                  >
-                    {lofted ? 'ON' : 'SPACE'}
-                  </span>
                 </button>
               </div>
             )}
@@ -3842,6 +3960,7 @@ export function MatchView({
                 s.opponentHandedness = inningsStateRef.current.striker.handedness;
                 swipeRef.current = null;
 
+                inningsBreakRef.current = null;
                 setInningsBreak(null);
                 setLastOutcome(null);
                 setInningsEndReason(null);
@@ -3856,7 +3975,9 @@ export function MatchView({
                   setReadyCountdownUi(2);
                   setCurrentDelivery(first);
                   setPhaseUi('ready');
-                  setCommentary(`2nd Innings underway — Need ${inningsBreak.target} to win!`);
+                  const msg = `2nd Innings underway — Need ${inningsBreak.target} to win!`;
+                  commentaryRef.current = msg;
+                  setCommentary(msg);
                 } else {
                   const firstBowler = getBowlerForOver(playerTeam.short, 0, 'mixed');
                   const firstKind: DeliveryKind = firstBowler.style === 'spin' ? 'off_spin' : 'yorker';
@@ -3882,8 +4003,11 @@ export function MatchView({
                   setBowlReleaseSweetSpot(false);
                   setShowBowlTelemetry(false);
                   setPhaseUi('bowling_target');
-                  setCommentary(`Defend ${inningsBreak.target - 1} runs! Aim on the pitch grid.`);
+                  const msg = `Defend ${inningsBreak.target - 1} runs! Aim on the pitch grid.`;
+                  commentaryRef.current = msg;
+                  setCommentary(msg);
                 }
+                persistRef.current();
 
                 // Preserve existing successful calibration; only prompt if Camera mode selected without active stream
                 if (controlMode === 'camera' && !cameraActive) {
@@ -4083,11 +4207,10 @@ export function MatchView({
             <div className="space-y-4 mb-6">
               <div>
                 <div className="text-xs text-slate-400 mb-2">Control Mode</div>
-                <div className="grid grid-cols-3 gap-1.5">
+                <div className="grid grid-cols-2 gap-1.5">
                   {([
                     { id: 'camera' as ControlMode, label: 'Camera' },
                     { id: 'swipe' as ControlMode, label: 'Swipe' },
-                    { id: 'buttons' as ControlMode, label: 'Buttons' },
                   ]).map((m) => (
                     <button
                       key={m.id}
@@ -4214,13 +4337,18 @@ export function MatchView({
                       simRef.current.ballLog
                     );
                   } else {
+                    persistRef.current();
                     onExit();
                   }
                 })}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 min-h-[46px] rounded-lg border border-white/12 text-slate-300 hover:text-white font-medium text-sm cursor-pointer"
               >
                 <Home className="w-4 h-4" />
-                {config.mode === 'nets' ? 'Finish Nets & View Radar' : 'Exit to Menu'}
+                {config.mode === 'nets'
+                  ? 'Finish Nets & View Radar'
+                  : config.mode === 'tournament'
+                    ? 'Save & Exit to Tournament'
+                    : 'Exit to Menu'}
               </button>
             </div>
           </div>

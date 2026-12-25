@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import type { RenderState } from './canvasRenderer';
+import { getCatchTrajectoryPlan, sampleCatchFlightPosition } from './catchTrajectory';
 import {
   buildSharedFieldState,
   FIELD_DIMENSIONS,
@@ -619,6 +620,7 @@ interface FielderActor {
   side: 'OFF' | 'LEG' | 'STRAIGHT';
   readonly legL: THREE.Object3D;
   readonly legR: THREE.Object3D;
+  readonly basePelvisY: number;
   name: string;
   applyTeamColors: (primaryHex: string, secondaryHex?: string) => void;
   dispose: () => void;
@@ -704,6 +706,9 @@ function createFielderActor(
     },
     get legR() {
       return hybrid.skeleton.thighR;
+    },
+    get basePelvisY() {
+      return hybrid.basePelvisY;
     },
     name,
     applyTeamColors: (p, s) => hybrid.applyTeamColors(p, s, true),
@@ -996,6 +1001,12 @@ function sampleResultBallWorldPos(
   const impactX = d ? Math.max(-0.85, Math.min(0.85, d.bounceX * 0.72)) : 0;
   const impactZ = CREASE_Z - 0.25;
   const impactY = o.dismissal === 'BOWLED' ? 0.42 : 0.78;
+
+  const catchPlan = getCatchTrajectoryPlan(o, d);
+  if (catchPlan) {
+    const pos = sampleCatchFlightPosition(catchPlan, t);
+    return out.set(pos.x, pos.y, pos.z);
+  }
 
   if (o.distanceM <= 2) {
     // Dot ball, bowled, wide, or wicketkeeper take
@@ -1700,7 +1711,10 @@ export function createCricket3DScene(
       const p = Math.min(1, state.phaseProgress);
       const settleZ = isSpin ? -8.75 : -7.15;
       const settleX = isSpin ? sideX - 0.12 : sideX - 0.28;
-      const isWicket = Boolean(state.outcome?.dismissal);
+      const catchPlan = getCatchTrajectoryPlan(state.outcome, state.delivery);
+      // For caught-out dismissals, bowler watches the flight/catch first and only celebrates after catch completion
+      const isWicket =
+        Boolean(state.outcome?.dismissal) && (!catchPlan || p >= catchPlan.catchMomentFrac);
       const lp = state.outcome && isFieldedReturnBall(state.outcome) ? getResultBallLandingPoint(state.outcome) : null;
       const isCatchingThrow = Boolean(
         throwTarget &&
@@ -2298,14 +2312,94 @@ export function createCricket3DScene(
     nowS: number,
     throwTarget: THREE.Vector3 | null
   ) => {
-    if (state.role !== 'bowling') {
+    const catchPlan = state.phase === 'result' ? getCatchTrajectoryPlan(state.outcome, state.delivery) : null;
+    const isKeeperCatch = Boolean(catchPlan && catchPlan.kind === 'keeper');
+    if (state.role !== 'bowling' && !isKeeperCatch) {
       wicketkeeper.root.visible = false;
       return;
     }
     wicketkeeper.root.visible = true;
     const isSpin = state.delivery?.style === 'spin';
-    const mirror = state.opponentHandedness === 'RHB' ? 1 : -1;
+    const activeHand = state.role === 'batting' ? state.handedness : state.opponentHandedness;
+    const mirror = activeHand === 'RHB' ? 1 : -1;
     const baseZ = isSpin ? PITCH_HALF_LEN + 1.55 : PITCH_HALF_LEN + 3.45;
+    const defaultStartX = -0.18 * mirror;
+
+    if (isKeeperCatch && catchPlan) {
+      const p = Math.min(1, Math.max(0, state.phaseProgress));
+      const cm = catchPlan.catchMomentFrac;
+      const reachT = THREE.MathUtils.smoothstep(p, 0.04, cm);
+      const cushion = THREE.MathUtils.smoothstep(p, cm, cm + 0.14);
+      const celebrateT = THREE.MathUtils.smoothstep(p, cm + 0.14, cm + 0.26);
+
+      const kx = THREE.MathUtils.lerp(defaultStartX, catchPlan.targetX, reachT);
+      const diveDx = catchPlan.targetX - defaultStartX;
+      const diveSign = diveDx === 0 ? 0 : Math.sign(diveDx);
+      const diveMag = Math.min(1, Math.abs(diveDx) / 0.85);
+      const leanAngle = -diveSign * diveMag * 0.34 * reachT * (1 - celebrateT);
+
+      wicketkeeper.root.position.set(kx, 0, catchPlan.targetZ);
+      wicketkeeper.root.rotation.set(0, Math.PI, 0);
+
+      if (p < cm) {
+        // Lateral lunge/dive with gloves open toward the edge trajectory
+        wicketkeeper.skeleton.pelvis.position.y =
+          wicketkeeper.basePelvisY - 0.08 * diveMag * reachT;
+        wicketkeeper.skeleton.spine.rotation.set(0.18 * (1 - reachT * 0.4), 0, leanAngle);
+        wicketkeeper.skeleton.head.rotation.set(-0.08, THREE.MathUtils.clamp(-diveDx * 0.25, -0.35, 0.35), 0);
+        const reachArmX = THREE.MathUtils.lerp(-0.42, -1.36, reachT);
+        const reachForeX = THREE.MathUtils.lerp(-0.45, -0.58, reachT);
+        wicketkeeper.skeleton.upperArmL.rotation.set(reachArmX, 0, THREE.MathUtils.lerp(0.16, 0.08, reachT));
+        wicketkeeper.skeleton.upperArmR.rotation.set(reachArmX, 0, THREE.MathUtils.lerp(-0.16, -0.08, reachT));
+        wicketkeeper.skeleton.forearmL.rotation.set(reachForeX, 0, 0);
+        wicketkeeper.skeleton.forearmR.rotation.set(reachForeX, 0, 0);
+        wicketkeeper.skeleton.kneeL.rotation.x = 0.22 + diveMag * 0.18 * reachT;
+        wicketkeeper.skeleton.kneeR.rotation.x = 0.22 + diveMag * 0.18 * reachT;
+      } else if (p < cm + 0.14) {
+        // Soft-hands catch cushion: snap gloves shut and pull safely into chest
+        const absorb = Math.sin(cushion * Math.PI);
+        wicketkeeper.skeleton.pelvis.position.y =
+          wicketkeeper.basePelvisY - 0.12 * absorb - 0.05 * diveMag * (1 - cushion);
+        wicketkeeper.skeleton.spine.rotation.set(0.14 - cushion * 0.10, 0, leanAngle);
+        wicketkeeper.skeleton.head.rotation.set(0.06, 0, 0);
+        wicketkeeper.skeleton.upperArmL.rotation.set(
+          THREE.MathUtils.lerp(-1.36, -0.84, cushion),
+          0,
+          THREE.MathUtils.lerp(0.08, 0.03, cushion)
+        );
+        wicketkeeper.skeleton.upperArmR.rotation.set(
+          THREE.MathUtils.lerp(-1.36, -0.84, cushion),
+          0,
+          THREE.MathUtils.lerp(-0.08, -0.03, cushion)
+        );
+        wicketkeeper.skeleton.forearmL.rotation.set(THREE.MathUtils.lerp(-0.58, -1.38, cushion), 0, 0);
+        wicketkeeper.skeleton.forearmR.rotation.set(THREE.MathUtils.lerp(-0.58, -1.38, cushion), 0, 0);
+        wicketkeeper.skeleton.kneeL.rotation.x = 0.24 + absorb * 0.24;
+        wicketkeeper.skeleton.kneeR.rotation.x = 0.24 + absorb * 0.24;
+      } else {
+        // Rise & hold ball aloft in celebration
+        const pump = Math.sin(nowS * 6.0);
+        wicketkeeper.skeleton.pelvis.position.y = wicketkeeper.basePelvisY + Math.abs(pump) * 0.018 * celebrateT;
+        wicketkeeper.skeleton.spine.rotation.set(-0.05 * celebrateT, 0, 0);
+        wicketkeeper.skeleton.head.rotation.set(-0.12 * celebrateT, 0, 0);
+        wicketkeeper.skeleton.upperArmL.rotation.set(
+          THREE.MathUtils.lerp(-0.84, -0.42, celebrateT),
+          0,
+          0.16
+        );
+        wicketkeeper.skeleton.upperArmR.rotation.set(
+          THREE.MathUtils.lerp(-0.84, -2.28 + pump * 0.12, celebrateT),
+          0,
+          THREE.MathUtils.lerp(-0.03, -0.18, celebrateT)
+        );
+        wicketkeeper.skeleton.forearmL.rotation.set(-0.72, 0, 0);
+        wicketkeeper.skeleton.forearmR.rotation.set(THREE.MathUtils.lerp(-1.38, -0.34, celebrateT), 0, 0);
+        wicketkeeper.skeleton.kneeL.rotation.x = 0.08;
+        wicketkeeper.skeleton.kneeR.rotation.x = 0.08;
+      }
+      return;
+    }
+
     const lp = state.outcome && isFieldedReturnBall(state.outcome) ? getResultBallLandingPoint(state.outcome) : null;
     const isCatchingThrow = Boolean(
       state.phase === 'result' &&
@@ -2319,7 +2413,7 @@ export function createCricket3DScene(
       ? 0
       : ballActive
         ? THREE.MathUtils.clamp(ballPos.x * 0.62, -1.75, 1.75)
-        : -0.18 * mirror;
+        : defaultStartX;
     wicketkeeper.root.position.set(trackX, 0, baseZ);
     if (isCatchingThrow && lp) {
       const p = Math.min(1, Math.max(0, state.phaseProgress));
@@ -2328,8 +2422,8 @@ export function createCricket3DScene(
       const recoil = Math.sin(Math.min(1, Math.max(0, (p - 0.91) / 0.09)) * Math.PI);
       wicketkeeper.root.lookAt(lp.x, 0, lp.z);
       wicketkeeper.skeleton.pelvis.position.y = wicketkeeper.basePelvisY - 0.04 * readyT - recoil * 0.05;
-      wicketkeeper.skeleton.spine.rotation.x = 0.16 * readyT - 0.14 * catchT;
-      wicketkeeper.skeleton.head.rotation.y = 0;
+      wicketkeeper.skeleton.spine.rotation.set(0.16 * readyT - 0.14 * catchT, 0, 0);
+      wicketkeeper.skeleton.head.rotation.set(0, 0, 0);
       const armX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.34, -1.20, readyT), -0.76, catchT);
       const foreX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(-0.42, -0.60, readyT), -1.10, catchT);
       wicketkeeper.skeleton.upperArmL.rotation.set(armX, 0, THREE.MathUtils.lerp(0.16, 0.06, catchT));
@@ -2338,17 +2432,19 @@ export function createCricket3DScene(
       wicketkeeper.skeleton.forearmR.rotation.set(foreX, 0, 0);
       return;
     }
-    wicketkeeper.root.rotation.y = Math.PI;
+    wicketkeeper.root.rotation.set(0, Math.PI, 0);
     const isGatheringMiss =
       state.phase === 'result' && Boolean(state.outcome && state.outcome.distanceM <= 2 && state.outcome.dismissal !== 'BOWLED');
     const gather = isGatheringMiss ? Math.sin(Math.min(1, state.phaseProgress * 2.4) * Math.PI) : 0;
     const readyBob = Math.sin(nowS * 4.2) * 0.015;
     const readySway = Math.sin(nowS * 2.1) * 0.03;
     wicketkeeper.skeleton.pelvis.position.y = wicketkeeper.basePelvisY + readyBob - gather * 0.06;
-    wicketkeeper.skeleton.spine.rotation.x = 0.14 + gather * 0.16 + Math.sin(nowS * 2.6) * 0.025;
-    wicketkeeper.skeleton.head.rotation.y = ballActive
-      ? THREE.MathUtils.clamp((ballPos.x - trackX) * 0.35, -0.35, 0.35)
-      : readySway * 2.0;
+    wicketkeeper.skeleton.spine.rotation.set(0.14 + gather * 0.16 + Math.sin(nowS * 2.6) * 0.025, 0, 0);
+    wicketkeeper.skeleton.head.rotation.set(
+      0,
+      ballActive ? THREE.MathUtils.clamp((ballPos.x - trackX) * 0.35, -0.35, 0.35) : readySway * 2.0,
+      0
+    );
     wicketkeeper.skeleton.upperArmL.rotation.set(-0.34 - gather * 0.42 - Math.abs(readyBob) * 1.4, 0, 0.14 - gather * 0.06);
     wicketkeeper.skeleton.upperArmR.rotation.set(-0.34 - gather * 0.42 - Math.abs(readyBob) * 1.4, 0, -0.14 + gather * 0.06);
     wicketkeeper.skeleton.forearmL.rotation.set(-0.42 - gather * 0.25 + readySway, 0, 0);
@@ -2397,6 +2493,9 @@ export function createCricket3DScene(
   };
 
   const _tmpThrowTarget = new THREE.Vector3();
+  const _catchHandL = new THREE.Vector3();
+  const _catchHandR = new THREE.Vector3();
+  const _catchHandMid = new THREE.Vector3();
 
   const updateFielders = (
     state: RenderState,
@@ -2404,18 +2503,26 @@ export function createCricket3DScene(
     ballPos: THREE.Vector3,
     nowS: number,
     throwTarget: THREE.Vector3 | null
-  ) => {
+  ): FielderActor | null => {
     const isSix = Boolean(state.outcome?.isSix);
     const isFour = Boolean(state.outcome?.isFour);
+    const catchPlan = state.phase === 'result' ? getCatchTrajectoryPlan(state.outcome, state.delivery) : null;
+    const isOutfieldCatch = Boolean(catchPlan && catchPlan.kind !== 'keeper');
+    const isKeeperCatch = Boolean(catchPlan && catchPlan.kind === 'keeper');
     const isChase =
       state.phase === 'result' &&
       !isSix &&
-      Boolean(state.outcome && state.outcome.distanceM > 4);
+      !isKeeperCatch &&
+      Boolean(state.outcome && (state.outcome.distanceM > 4 || isOutfieldCatch));
     const isReturnThrow = Boolean(throwTarget && state.outcome && isFieldedReturnBall(state.outcome));
-    const isWicketCelebrate = state.phase === 'result' && Boolean(state.outcome?.dismissal);
+    // Stagger celebration until catch is actually completed!
+    const isWicketCelebrate =
+      state.phase === 'result' &&
+      Boolean(state.outcome?.dismissal) &&
+      (!catchPlan || state.phaseProgress >= catchPlan.catchMomentFrac);
     const isBoundaryReact =
       state.phase === 'result' &&
-      !isWicketCelebrate &&
+      !state.outcome?.dismissal &&
       (isSix || isFour);
     let nearestIdx = -1;
     let nearestDistSq = Infinity;
@@ -2423,7 +2530,10 @@ export function createCricket3DScene(
     let landZ = ballPos.z;
 
     if (isChase && state.outcome) {
-      if (isReturnThrow || isFour) {
+      if (isOutfieldCatch && catchPlan) {
+        landX = catchPlan.targetX;
+        landZ = catchPlan.targetZ;
+      } else if (isReturnThrow || isFour) {
         const lp = getResultBallLandingPoint(state.outcome);
         landX = lp.x;
         landZ = lp.z;
@@ -2434,23 +2544,133 @@ export function createCricket3DScene(
         const dx = f.baseX - landX;
         const dz = f.baseZ - landZ;
         const dSq = dx * dx + dz * dz;
-        if (dSq < nearestDistSq) {
-          nearestDistSq = dSq;
+        const nameMatchBoost = isOutfieldCatch && state.outcome.caughtBy === f.name && dSq < 256 ? 0.45 : 1.0;
+        const score = dSq * nameMatchBoost;
+        if (score < nearestDistSq) {
+          nearestDistSq = score;
           nearestIdx = i;
         }
       }
     }
 
     const showDebugLabels = Boolean(state.showFieldDebug);
+    let caughtFielderActor: FielderActor | null = null;
     for (let i = 0; i < fielderActors.length; i++) {
       const f = fielderActors[i];
       if (!f.root.visible) continue;
       f.debugSprite.visible = showDebugLabels;
       const phase = i * 1.37;
+      f.skeleton.pelvis.position.y = f.basePelvisY;
+      f.skeleton.head.rotation.x = 0;
 
       if (isChase && i === nearestIdx && ballActive) {
         const p = Math.min(1, Math.max(0, state.phaseProgress));
-        if (isReturnThrow && throwTarget) {
+        if (isOutfieldCatch && catchPlan) {
+          caughtFielderActor = f;
+          const cm = catchPlan.catchMomentFrac;
+          const arriveFrac = Math.max(0.18, cm - 0.04);
+          const isCloseCatch = catchPlan.kind === 'close';
+          const reachArmX = isCloseCatch ? -1.24 : -1.82;
+          const reachForeX = isCloseCatch ? -0.78 : -0.68;
+
+          if (p < arriveFrac) {
+            // Stage 1: Sprint smoothly from fielding station to exact catch intercept
+            const u = THREE.MathUtils.smoothstep(p, 0, arriveFrac);
+            const fx = THREE.MathUtils.lerp(f.baseX, landX, u);
+            const fz = THREE.MathUtils.lerp(f.baseZ, landZ, u);
+            const moveDist = Math.hypot(landX - f.baseX, landZ - f.baseZ);
+            const stride = moveDist > 1.2 ? Math.sin(nowS * 16) * 0.54 : Math.sin(nowS * 10) * 0.22;
+            f.root.position.set(fx, Math.abs(stride) * 0.07, fz);
+            if (moveDist > 1.0) {
+              f.root.lookAt(landX, 0, landZ);
+            } else {
+              f.root.lookAt(0, 0, CREASE_Z);
+            }
+            f.legL.rotation.x = stride;
+            f.legR.rotation.x = -stride;
+            f.skeleton.kneeL.rotation.x = Math.max(0.08, -stride * 0.68);
+            f.skeleton.kneeR.rotation.x = Math.max(0.08, stride * 0.68);
+            // Begin lifting arms early if near intercept
+            const prepArms = THREE.MathUtils.smoothstep(p, Math.max(0, arriveFrac - 0.14), arriveFrac);
+            f.skeleton.upperArmL.rotation.set(
+              THREE.MathUtils.lerp(-stride * 0.62, reachArmX * 0.72, prepArms),
+              0,
+              0.12 * prepArms
+            );
+            f.skeleton.upperArmR.rotation.set(
+              THREE.MathUtils.lerp(stride * 0.62, reachArmX * 0.72, prepArms),
+              0,
+              -0.12 * prepArms
+            );
+            f.skeleton.forearmL.rotation.set(-0.68, 0, 0);
+            f.skeleton.forearmR.rotation.set(-0.68, 0, 0);
+            f.skeleton.spine.rotation.set(0.18 * (1 - prepArms), 0, 0);
+            f.skeleton.head.rotation.set(-0.26, 0, 0);
+          } else if (p < cm) {
+            // Stage 2: Settle squarely under the descending ball & extend cupped hands
+            const setT = THREE.MathUtils.smoothstep(p, arriveFrac, cm);
+            const diveTilt = isCloseCatch ? Math.sin(setT * Math.PI * 0.5) * 0.16 * Math.sign(landX - f.baseX || 1) : 0;
+            f.root.position.set(landX, 0, landZ);
+            f.root.lookAt(0, 0, CREASE_Z);
+            f.skeleton.pelvis.position.y = f.basePelvisY - (isCloseCatch ? 0.14 * setT : 0.04 * setT);
+            f.legL.rotation.x = -0.10;
+            f.legR.rotation.x = 0.10;
+            f.skeleton.kneeL.rotation.x = isCloseCatch ? 0.36 : 0.24;
+            f.skeleton.kneeR.rotation.x = isCloseCatch ? 0.36 : 0.24;
+            f.skeleton.spine.rotation.set(isCloseCatch ? 0.12 : -0.10, 0, diveTilt);
+            f.skeleton.head.rotation.set(isCloseCatch ? -0.18 : -0.36, 0, 0);
+            f.skeleton.upperArmL.rotation.set(reachArmX, 0, 0.12);
+            f.skeleton.upperArmR.rotation.set(reachArmX, 0, -0.12);
+            f.skeleton.forearmL.rotation.set(reachForeX, 0, 0);
+            f.skeleton.forearmR.rotation.set(reachForeX, 0, 0);
+          } else if (p < cm + 0.14) {
+            // Stage 3: Soft-hands catch impact cushion — knees flex & both hands cradle ball into chest
+            const c = THREE.MathUtils.smoothstep(p, cm, cm + 0.14);
+            const absorb = Math.sin(c * Math.PI);
+            f.root.position.set(landX, 0, landZ);
+            f.root.lookAt(0, 0, CREASE_Z);
+            f.skeleton.pelvis.position.y = f.basePelvisY - 0.14 * absorb - (isCloseCatch ? 0.08 * (1 - c) : 0);
+            f.legL.rotation.x = -0.08 * (1 - c);
+            f.legR.rotation.x = 0.08 * (1 - c);
+            f.skeleton.kneeL.rotation.x = 0.24 + absorb * 0.30;
+            f.skeleton.kneeR.rotation.x = 0.24 + absorb * 0.30;
+            f.skeleton.spine.rotation.set(THREE.MathUtils.lerp(-0.08, 0.14, absorb), 0, 0);
+            f.skeleton.head.rotation.set(0.08 * absorb, 0, 0);
+            f.skeleton.upperArmL.rotation.set(
+              THREE.MathUtils.lerp(reachArmX, -0.88, c),
+              0,
+              THREE.MathUtils.lerp(0.12, 0.04, c)
+            );
+            f.skeleton.upperArmR.rotation.set(
+              THREE.MathUtils.lerp(reachArmX, -0.88, c),
+              0,
+              THREE.MathUtils.lerp(-0.12, -0.04, c)
+            );
+            f.skeleton.forearmL.rotation.set(THREE.MathUtils.lerp(reachForeX, -1.42, c), 0, 0);
+            f.skeleton.forearmR.rotation.set(THREE.MathUtils.lerp(reachForeX, -1.42, c), 0, 0);
+          } else {
+            // Stage 4: Stand tall & raise right arm holding the match ball aloft in celebration
+            const celT = THREE.MathUtils.smoothstep(p, cm + 0.14, cm + 0.26);
+            const pump = Math.sin(nowS * 6.0);
+            f.root.position.set(landX, Math.abs(pump) * 0.02 * celT, landZ);
+            f.root.lookAt(0, 0, CREASE_Z);
+            f.skeleton.pelvis.position.y = f.basePelvisY;
+            f.legL.rotation.x = 0.05;
+            f.legR.rotation.x = -0.05;
+            f.skeleton.kneeL.rotation.x = 0.08;
+            f.skeleton.kneeR.rotation.x = 0.08;
+            f.skeleton.spine.rotation.set(-0.04 * celT, 0, 0);
+            f.skeleton.head.rotation.set(-0.12 * celT, 0, 0);
+            f.skeleton.upperArmL.rotation.set(THREE.MathUtils.lerp(-0.88, -0.45, celT), 0, 0.16);
+            f.skeleton.upperArmR.rotation.set(
+              THREE.MathUtils.lerp(-0.88, -2.32 + pump * 0.10, celT),
+              0,
+              THREE.MathUtils.lerp(-0.04, -0.18, celT)
+            );
+            f.skeleton.forearmL.rotation.set(-0.72, 0, 0);
+            f.skeleton.forearmR.rotation.set(THREE.MathUtils.lerp(-1.42, -0.35, celT), 0, 0);
+          }
+        } else if (isReturnThrow && throwTarget) {
           if (p <= 0.44) {
             // Sprint athletically to intercept the ball at its landing point
             const u = p / 0.44;
@@ -2568,7 +2788,7 @@ export function createCricket3DScene(
             f.skeleton.head.rotation.y = sigh * 0.04;
           }
         } else {
-          // Caught ball sprint
+          // Non-catch chase sprint fallback
           const chaseFrac = Math.min(0.82, p * 0.92);
           const fx = THREE.MathUtils.lerp(f.baseX, ballPos.x, chaseFrac);
           const fz = THREE.MathUtils.lerp(f.baseZ, ballPos.z, chaseFrac);
@@ -2623,12 +2843,20 @@ export function createCricket3DScene(
         f.skeleton.spine.rotation.set(0.05 + sigh * 0.012, 0, 0);
         f.skeleton.head.rotation.y = sigh * 0.07;
       } else {
-        // Athletic idle breathing, weight shift & subtle ball tracking
+        // Athletic idle breathing, weight shift & subtle ball tracking (also used while watching a high catch pre-completion)
         const breath = Math.sin(nowS * 2.1 + phase);
         const shift = Math.sin(nowS * 1.15 + phase * 0.8);
         const readyCrouch = 0.06 + Math.abs(shift) * 0.035;
         f.root.position.set(f.baseX + shift * 0.025, 0, f.baseZ);
-        f.root.lookAt(0, 0, CREASE_Z);
+        if (catchPlan && ballActive) {
+          f.root.lookAt(catchPlan.targetX, 0, catchPlan.targetZ);
+          f.skeleton.head.rotation.set(-0.18, 0, 0);
+        } else {
+          f.root.lookAt(0, 0, CREASE_Z);
+          f.skeleton.head.rotation.y = ballActive
+            ? THREE.MathUtils.clamp((ballPos.x - f.baseX) * 0.04, -0.28, 0.28)
+            : shift * 0.06;
+        }
         f.legL.rotation.x = shift * 0.03;
         f.legR.rotation.x = -shift * 0.03;
         f.skeleton.kneeL.rotation.x = readyCrouch;
@@ -2638,9 +2866,6 @@ export function createCricket3DScene(
         f.skeleton.forearmL.rotation.set(-0.22 + breath * 0.02, 0, 0);
         f.skeleton.forearmR.rotation.set(-0.22 + breath * 0.02, 0, 0);
         f.skeleton.spine.rotation.set(0.08 + breath * 0.024, shift * 0.04, 0);
-        f.skeleton.head.rotation.y = ballActive
-          ? THREE.MathUtils.clamp((ballPos.x - f.baseX) * 0.04, -0.28, 0.28)
-          : shift * 0.06;
       }
 
       // Modest distance-compensated scaling keeps distant boundary/behind-wicket fielders legible on portrait mobile
@@ -2648,6 +2873,7 @@ export function createCricket3DScene(
       const readScale = THREE.MathUtils.clamp(1.0 + Math.max(0, camDist - 16) * 0.0125, 1.0, 1.58);
       f.root.scale.setScalar(readScale);
     }
+    return caughtFielderActor;
   };
 
   const renderTick = () => {
@@ -2797,14 +3023,18 @@ export function createCricket3DScene(
         0.46 - tmpBallPos.y * 0.03
       );
 
-      if (state.outcome.distanceM > 4) {
+      const activeCatchPlan = getCatchTrajectoryPlan(state.outcome, state.delivery);
+      if (state.outcome.distanceM > 4 || activeCatchPlan) {
         const isReturning = activeThrowTarget !== null && state.phaseProgress >= 0.58;
         const segStart = isReturning ? 0.58 : 0;
         const segEnd = activeThrowTarget !== null && !isReturning
           ? Math.min(0.44, state.phaseProgress)
-          : state.phaseProgress;
+          : activeCatchPlan
+            ? Math.min(activeCatchPlan.catchMomentFrac, state.phaseProgress)
+            : state.phaseProgress;
         const span = Math.max(0.01, segEnd - segStart);
-        const count = Math.max(2, Math.floor((span / Math.max(0.01, activeThrowTarget ? 0.44 : 1)) * TRAIL_MAX_POINTS));
+        const denom = activeThrowTarget ? 0.44 : activeCatchPlan ? activeCatchPlan.catchMomentFrac : 1;
+        const count = Math.max(2, Math.floor((span / Math.max(0.01, denom)) * TRAIL_MAX_POINTS));
         const clampedCount = Math.min(TRAIL_MAX_POINTS, count);
         for (let i = 0; i < clampedCount; i++) {
           const tt = segStart + (i / Math.max(1, clampedCount - 1)) * span;
@@ -2818,13 +3048,18 @@ export function createCricket3DScene(
         trailMat.color.set(
           isReturning
             ? '#FFFFFF'
-            : state.outcome.isSix
-              ? '#FFC20F'
-              : state.outcome.isFour
-                ? '#78FF06'
-                : '#38BDF8'
+            : activeCatchPlan
+              ? '#EF4444'
+              : state.outcome.isSix
+                ? '#FFC20F'
+                : state.outcome.isFour
+                  ? '#78FF06'
+                  : '#38BDF8'
         );
-        trailLine.visible = activeThrowTarget === null || state.phaseProgress < 0.48 || state.phaseProgress >= 0.58;
+        trailLine.visible =
+          activeCatchPlan !== null
+            ? state.phaseProgress < activeCatchPlan.catchMomentFrac
+            : activeThrowTarget === null || state.phaseProgress < 0.48 || state.phaseProgress >= 0.58;
       } else {
         trailLine.visible = false;
       }
@@ -2841,7 +3076,41 @@ export function createCricket3DScene(
     updateStrikerBatter(state, nowS);
     updateWicketkeeper(state, ballActive, tmpBallPos, nowS, activeThrowTarget);
     updateUmpire(state.umpireSignal, state.umpireAnim, nowS);
-    updateFielders(state, ballActive, tmpBallPos, nowS, activeThrowTarget);
+    const caughtFielderActor = updateFielders(state, ballActive, tmpBallPos, nowS, activeThrowTarget);
+
+    // Hand-lock caught ball directly inside catcher's gloves/hands once catchMomentFrac is reached (strictly when dismissal === 'CAUGHT')
+    const postRigCatchPlan = state.phase === 'result' ? getCatchTrajectoryPlan(state.outcome, state.delivery) : null;
+    if (ballActive && postRigCatchPlan && state.phaseProgress >= postRigCatchPlan.catchMomentFrac) {
+      const catcherSkeleton =
+        postRigCatchPlan.kind === 'keeper'
+          ? wicketkeeper.skeleton
+          : caughtFielderActor?.skeleton ?? null;
+      const catcherRoot =
+        postRigCatchPlan.kind === 'keeper'
+          ? wicketkeeper.root
+          : caughtFielderActor?.root ?? null;
+      if (catcherSkeleton && catcherRoot) {
+        catcherRoot.updateMatrixWorld(true);
+        catcherSkeleton.handR.getWorldPosition(_catchHandR);
+        if (state.phaseProgress < postRigCatchPlan.catchMomentFrac + 0.14) {
+          catcherSkeleton.handL.getWorldPosition(_catchHandL);
+          _catchHandMid.copy(_catchHandL).add(_catchHandR).multiplyScalar(0.5);
+        } else {
+          _catchHandMid.copy(_catchHandR);
+        }
+        tmpBallPos.copy(_catchHandMid);
+        ballMesh.visible = true;
+        ballMesh.position.copy(_catchHandMid);
+        ballHalo.visible = true;
+        ballHalo.position.copy(_catchHandMid);
+        ballShadow.visible = true;
+        ballShadow.position.set(_catchHandMid.x, 0.022, _catchHandMid.z);
+        const catchCamDist = camera.position.distanceTo(_catchHandMid);
+        const catchScale = THREE.MathUtils.clamp(0.95 + (catchCamDist - 4) / 26, 0.95, 2.2);
+        ballMesh.scale.setScalar(catchScale);
+        ballHalo.scale.setScalar(catchScale * 0.36);
+      }
+    }
 
     // Update FOV smoothly for innings role OR broadcast umpire signal cutscene
     const cutsceneActive =
@@ -2917,8 +3186,11 @@ export function createCricket3DScene(
             !state.outcome.isWide &&
             state.outcome.dismissal === null
         );
+      const camCatchPlan =
+        state.phase === 'result' ? getCatchTrajectoryPlan(state.outcome, state.delivery) : null;
       const isFollow =
-        state.phase === 'result' && Boolean(state.outcome && state.outcome.distanceM > 8);
+        state.phase === 'result' &&
+        Boolean((state.outcome && state.outcome.distanceM > 8) || camCatchPlan);
 
       if (isRunningRuns && state.outcome) {
         const p = Math.min(1, state.phaseProgress);
@@ -2946,16 +3218,23 @@ export function createCricket3DScene(
           1.12 + bobY * 0.35,
           goingToBowler ? z - 8.2 : z + 8.2
         );
+      } else if (camCatchPlan && camCatchPlan.kind === 'keeper') {
+        // Side-quarter broadcast angle looking back behind stumps at the diving wicketkeeper catch
+        const camSide = camCatchPlan.targetX >= 0 ? -3.1 : 3.1;
+        tmpCamTargetPos.set(camSide, 2.08, CREASE_Z - 1.1);
+        tmpCamTargetLook.set(camCatchPlan.targetX * 0.78, 1.12, camCatchPlan.targetZ);
       } else if (isFollow && ballActive) {
         tmpCamTargetPos.set(
           eyeX + tmpBallPos.x * 0.08,
-          povConfig.eyeY + 0.19 + Math.min(1.4, tmpBallPos.y * 0.12),
+          povConfig.eyeY + (camCatchPlan ? 0.42 : 0.19) + Math.min(1.4, tmpBallPos.y * 0.12),
           povConfig.eyeZ + 0.45
         );
         tmpCamTargetLook.set(
-          THREE.MathUtils.clamp(tmpBallPos.x * 0.85, -36, 36),
-          Math.max(1.2, Math.min(14, tmpBallPos.y * 0.65 + 0.8)),
-          Math.min(4, tmpBallPos.z * 0.85)
+          THREE.MathUtils.clamp(tmpBallPos.x * 0.85, -54, 54),
+          Math.max(0.95, Math.min(14, tmpBallPos.y * 0.65 + 0.8)),
+          camCatchPlan
+            ? THREE.MathUtils.clamp(tmpBallPos.z * 0.90, -60, 56)
+            : Math.min(4, tmpBallPos.z * 0.85)
         );
       } else {
         const breathY = Math.sin(nowS * 2.1) * 0.015;

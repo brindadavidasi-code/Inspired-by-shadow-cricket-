@@ -15,55 +15,39 @@ import {
   saveSettings,
   saveStats,
 } from './game/data';
+import {
+  clearInProgressMatch,
+  isSavedMatchForFixture,
+  isSavedMatchForTournament,
+  loadInProgressMatch,
+  saveInProgressMatch,
+} from './game/matchPersistence';
+import {
+  clearSavedTournament,
+  convertMatchResultToPayload,
+  createNewTournament,
+  loadSavedTournament,
+  recordMatchResult,
+  saveTournament,
+  simulateFixtureById,
+  simulateUntilUserMatch,
+} from './game/tournamentEngine';
 import type {
   ControlMode,
   FieldPresetId,
   InningsRole,
   MatchConfig,
   MatchResultSummary,
+  SavedInProgressMatch,
   SavedStats,
   ScenarioDef,
   ScreenState,
   SettingsState,
   StadiumId,
-  TournamentBracketMatch,
+  TournamentFixture,
+  TournamentFormatId,
   TournamentState,
 } from './game/types';
-
-function createTournament(playerTeamId: string): TournamentState {
-  const others = TEAMS.filter((t) => t.id !== playerTeamId)
-    .sort(() => Math.random() - 0.5)
-    .slice(0, 7)
-    .map((t) => t.id);
-  const participants = [playerTeamId, ...others];
-  const stadiumOrder: StadiumId[] = ['london', 'dubai', 'mumbai'];
-  return {
-    playerTeamId,
-    stadiumOrder,
-    currentRound: 'QF',
-    championId: null,
-    matches: [
-      { id: 'qf1', round: 'QF', teamAId: participants[0], teamBId: participants[1], winnerId: null },
-      { id: 'qf2', round: 'QF', teamAId: participants[2], teamBId: participants[3], winnerId: null },
-      { id: 'qf3', round: 'QF', teamAId: participants[4], teamBId: participants[5], winnerId: null },
-      { id: 'qf4', round: 'QF', teamAId: participants[6], teamBId: participants[7], winnerId: null },
-      { id: 'sf1', round: 'SF', teamAId: null, teamBId: null, winnerId: null },
-      { id: 'sf2', round: 'SF', teamAId: null, teamBId: null, winnerId: null },
-      { id: 'final', round: 'FINAL', teamAId: null, teamBId: null, winnerId: null },
-    ],
-  };
-}
-
-function simulateWinner(teamAId: string, teamBId: string): { winnerId: string; summary: string } {
-  const a = getTeam(teamAId);
-  const b = getTeam(teamBId);
-  const scoreA = a.rating + Math.random() * 18;
-  const scoreB = b.rating + Math.random() * 18;
-  const winner = scoreA >= scoreB ? a : b;
-  const runs = 20 + Math.floor(Math.random() * 16);
-  const margin = 2 + Math.floor(Math.random() * 9);
-  return { winnerId: winner.id, summary: `${winner.short} won (${runs} vs ${Math.max(8, runs - margin)})` };
-}
 
 export default function App() {
   const [screen, setScreen] = useState<ScreenState>('MENU');
@@ -84,13 +68,28 @@ export default function App() {
   const [matchKey, setMatchKey] = useState(0);
   const [lastResult, setLastResult] = useState<MatchResultSummary | null>(null);
 
-  const [tournament, setTournament] = useState<TournamentState>(() => createTournament('ind'));
+  const [savedTournament, setSavedTournament] = useState<TournamentState | null>(() =>
+    loadSavedTournament()
+  );
+  const [tournamentScreenMode, setTournamentScreenMode] = useState<'select' | 'dashboard'>(() =>
+    loadSavedTournament() ? 'dashboard' : 'select'
+  );
   const [activeTournamentMatchId, setActiveTournamentMatchId] = useState<string | null>(null);
+  const [savedActiveMatch, setSavedActiveMatch] = useState<SavedInProgressMatch | null>(() =>
+    loadInProgressMatch()
+  );
+  const [resumingSavedMatch, setResumingSavedMatch] = useState<SavedInProgressMatch | null>(null);
 
   useEffect(() => {
     soundEngine.configure(settings.soundEnabled, settings.crowdEnabled);
     saveSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    if (savedTournament) {
+      saveTournament(savedTournament);
+    }
+  }, [savedTournament]);
 
   useEffect(() => {
     preloadAllPlayerModels();
@@ -100,8 +99,13 @@ export default function App() {
     setSettings((prev) => ({ ...prev, ...patch }));
   };
 
-  const launchMatch = (cfg: MatchConfig) => {
+  const launchMatch = (cfg: MatchConfig, savedMatchToResume: SavedInProgressMatch | null = null) => {
     soundEngine.playClick();
+    if (!savedMatchToResume) {
+      clearInProgressMatch();
+      setSavedActiveMatch(null);
+    }
+    setResumingSavedMatch(savedMatchToResume);
     setMatchConfig(cfg);
     setMatchKey((k) => k + 1);
     setScreen('PLAYING');
@@ -153,106 +157,91 @@ export default function App() {
     });
   };
 
-  const handleTournamentMatchStart = (m: TournamentBracketMatch) => {
-    if (!m.teamAId || !m.teamBId) return;
-    const oppId = m.teamAId === tournament.playerTeamId ? m.teamBId : m.teamAId;
-    const stId =
-      m.round === 'QF'
-        ? tournament.stadiumOrder[0]
-        : m.round === 'SF'
-          ? tournament.stadiumOrder[1]
-          : tournament.stadiumOrder[2];
-    setActiveTournamentMatchId(m.id);
+  const handleStartNewTournament = (formatId: TournamentFormatId, chosenTeamId: string) => {
+    soundEngine.playClick();
+    clearInProgressMatch();
+    setSavedActiveMatch(null);
+    setResumingSavedMatch(null);
+    const fresh = createNewTournament(formatId, chosenTeamId);
+    setSavedTournament(fresh);
+    setActiveTournamentMatchId(null);
+    setTournamentScreenMode('dashboard');
+  };
+
+  const handleTournamentMatchStart = (fixture: TournamentFixture) => {
+    if (!savedTournament || !fixture.teamAId || !fixture.teamBId || fixture.status !== 'upcoming') {
+      return;
+    }
+    if (isSavedMatchForFixture(savedActiveMatch, savedTournament, fixture)) {
+      setActiveTournamentMatchId(fixture.id);
+      launchMatch(savedActiveMatch.config, savedActiveMatch);
+      return;
+    }
+    const oppId =
+      fixture.teamAId === savedTournament.playerTeamId ? fixture.teamBId : fixture.teamAId;
+    setActiveTournamentMatchId(fixture.id);
     launchMatch({
       mode: 'tournament',
-      stadiumId: stId,
-      playerTeamId: tournament.playerTeamId,
+      stadiumId: fixture.stadiumId,
+      playerTeamId: savedTournament.playerTeamId,
       opponentTeamId: oppId,
-      overs: 2,
+      overs: savedTournament.overs,
       role: 'batting',
       twoInnings: true,
-      wicketsLimit: 4,
+      wicketsLimit: savedTournament.wicketsLimit,
       fieldPreset: 'balanced',
     });
   };
 
-  const advanceTournament = (matchId: string, didWin: boolean, summaryText: string) => {
-    setTournament((prev) => {
-      const nextMatches = prev.matches.map((m) => ({ ...m }));
-      const cur = nextMatches.find((m) => m.id === matchId);
-      if (!cur || !cur.teamAId || !cur.teamBId) return prev;
-      const oppId = cur.teamAId === prev.playerTeamId ? cur.teamBId : cur.teamAId;
-      cur.winnerId = didWin ? prev.playerTeamId : oppId;
-      cur.scoreSummary = summaryText;
+  const handleContinueTournamentMatch = (fixture: TournamentFixture) => {
+    if (
+      !savedTournament ||
+      !isSavedMatchForTournament(savedActiveMatch, savedTournament) ||
+      savedActiveMatch.fixtureId !== fixture.id
+    ) {
+      handleTournamentMatchStart(fixture);
+      return;
+    }
+    setActiveTournamentMatchId(fixture.id);
+    launchMatch(savedActiveMatch.config, savedActiveMatch);
+  };
 
-      // Simulate sibling matches in the same round
-      for (const m of nextMatches) {
-        if (m.round === cur.round && m.id !== cur.id && !m.winnerId && m.teamAId && m.teamBId) {
-          const sim = simulateWinner(m.teamAId, m.teamBId);
-          m.winnerId = sim.winnerId;
-          m.scoreSummary = sim.summary;
-        }
-      }
+  const handleSimulateAIFixture = (fixtureId: string) => {
+    soundEngine.playClick();
+    setSavedTournament((prev) => (prev ? simulateFixtureById(prev, fixtureId) : prev));
+  };
 
-      // Populate next round slots
-      let nextRound: TournamentState['currentRound'] = prev.currentRound;
-      let championId: string | null = prev.championId;
-
-      if (cur.round === 'QF') {
-        const qf1 = nextMatches.find((m) => m.id === 'qf1')!;
-        const qf2 = nextMatches.find((m) => m.id === 'qf2')!;
-        const qf3 = nextMatches.find((m) => m.id === 'qf3')!;
-        const qf4 = nextMatches.find((m) => m.id === 'qf4')!;
-        const sf1 = nextMatches.find((m) => m.id === 'sf1')!;
-        const sf2 = nextMatches.find((m) => m.id === 'sf2')!;
-        sf1.teamAId = qf1.winnerId;
-        sf1.teamBId = qf2.winnerId;
-        sf2.teamAId = qf3.winnerId;
-        sf2.teamBId = qf4.winnerId;
-        nextRound = didWin ? 'SF' : 'DONE';
-        if (!didWin) {
-          // Simulate remaining to finish bracket
-          const s1 = simulateWinner(sf1.teamAId!, sf1.teamBId!);
-          const s2 = simulateWinner(sf2.teamAId!, sf2.teamBId!);
-          sf1.winnerId = s1.winnerId;
-          sf1.scoreSummary = s1.summary;
-          sf2.winnerId = s2.winnerId;
-          sf2.scoreSummary = s2.summary;
-          const fn = nextMatches.find((m) => m.id === 'final')!;
-          fn.teamAId = sf1.winnerId;
-          fn.teamBId = sf2.winnerId;
-          const fSim = simulateWinner(fn.teamAId, fn.teamBId);
-          fn.winnerId = fSim.winnerId;
-          fn.scoreSummary = fSim.summary;
-          championId = fSim.winnerId;
-        }
-      } else if (cur.round === 'SF') {
-        const sf1 = nextMatches.find((m) => m.id === 'sf1')!;
-        const sf2 = nextMatches.find((m) => m.id === 'sf2')!;
-        const fn = nextMatches.find((m) => m.id === 'final')!;
-        fn.teamAId = sf1.winnerId;
-        fn.teamBId = sf2.winnerId;
-        if (didWin) {
-          nextRound = 'FINAL';
-        } else {
-          const fSim = simulateWinner(fn.teamAId!, fn.teamBId!);
-          fn.winnerId = fSim.winnerId;
-          fn.scoreSummary = fSim.summary;
-          championId = fSim.winnerId;
-          nextRound = 'DONE';
-        }
-      } else if (cur.round === 'FINAL') {
-        championId = cur.winnerId;
-        nextRound = 'DONE';
-      }
-
-      return { ...prev, matches: nextMatches, currentRound: nextRound, championId };
-    });
+  const handleSimulateToNextUserMatch = () => {
+    soundEngine.playClick();
+    setSavedTournament((prev) => (prev ? simulateUntilUserMatch(prev) : prev));
   };
 
   const handleMatchComplete = (summary: MatchResultSummary) => {
     const newRecord = summary.config.mode !== 'nets' && summary.playerRuns > stats.highScore;
     summary.earnedNewRecord = newRecord;
+
+    clearInProgressMatch();
+    setSavedActiveMatch(null);
+    setResumingSavedMatch(null);
+
+    let wonFinalTournament = false;
+    if (
+      summary.config.mode === 'tournament' &&
+      savedTournament &&
+      activeTournamentMatchId
+    ) {
+      const targetFixture = savedTournament.fixtures.find(
+        (f) => f.id === activeTournamentMatchId
+      );
+      if (targetFixture && targetFixture.status !== 'completed') {
+        const payload = convertMatchResultToPayload(targetFixture, summary);
+        wonFinalTournament =
+          targetFixture.id === 'final' && payload.winnerId === savedTournament.playerTeamId;
+        const updated = recordMatchResult(savedTournament, activeTournamentMatchId, payload);
+        setSavedTournament(updated);
+      }
+      setActiveTournamentMatchId(null);
+    }
 
     const updatedStats: SavedStats = {
       ...stats,
@@ -269,24 +258,11 @@ export default function App() {
         summary.config.mode === 'scenario' && summary.didWin && summary.config.scenarioId
           ? Array.from(new Set([...stats.scenariosCompleted, summary.config.scenarioId]))
           : stats.scenariosCompleted,
-      tournamentsWon:
-        summary.config.mode === 'tournament' &&
-        summary.didWin &&
-        activeTournamentMatchId === 'final'
-          ? stats.tournamentsWon + 1
-          : stats.tournamentsWon,
+      tournamentsWon: wonFinalTournament ? stats.tournamentsWon + 1 : stats.tournamentsWon,
     };
 
     setStats(updatedStats);
     saveStats(updatedStats);
-
-    if (summary.config.mode === 'tournament' && activeTournamentMatchId) {
-      advanceTournament(
-        activeTournamentMatchId,
-        Boolean(summary.didWin),
-        `${summary.playerRuns}/${summary.playerWickets} vs ${summary.opponentRuns}/${summary.opponentWickets}`
-      );
-    }
 
     setLastResult(summary);
     setScreen('RESULTS');
@@ -300,29 +276,58 @@ export default function App() {
         config={matchConfig}
         settings={settings}
         cameraEnabled={settings.controlMode === 'camera'}
+        tournamentId={matchConfig.mode === 'tournament' ? savedTournament?.id : undefined}
+        fixtureId={
+          matchConfig.mode === 'tournament' ? activeTournamentMatchId ?? undefined : undefined
+        }
+        initialSavedMatch={resumingSavedMatch}
+        onPersistSnapshot={(snap) => {
+          saveInProgressMatch(snap);
+          setSavedActiveMatch(snap);
+        }}
         onUpdateSettings={updateSettings}
         onComplete={handleMatchComplete}
-        onRestart={() => setMatchKey((k) => k + 1)}
+        onRestart={() => {
+          clearInProgressMatch();
+          setSavedActiveMatch(null);
+          setResumingSavedMatch(null);
+          setMatchKey((k) => k + 1);
+        }}
         onExit={() => {
           soundEngine.stopAmbientCrowd();
+          const latest = loadInProgressMatch();
+          setSavedActiveMatch(latest);
           setScreen(matchConfig.mode === 'tournament' ? 'TOURNAMENT' : 'MENU');
         }}
       />
     );
   }
 
-  // TOURNAMENT BRACKET SCREEN
+  // TOURNAMENT SCREEN (Selection / Dashboard / Points / Fixtures / Knockouts / Champion)
   if (screen === 'TOURNAMENT') {
     return (
       <div className="min-h-screen bg-[#090F1B] text-slate-100">
         <TournamentView
-          tournament={tournament}
+          tournament={savedTournament}
+          savedActiveMatch={savedActiveMatch}
+          screenMode={tournamentScreenMode}
+          defaultTeamId={playerTeamId}
+          onChangeScreenMode={setTournamentScreenMode}
+          onStartTournament={handleStartNewTournament}
           onPlayMatch={handleTournamentMatchStart}
-          onBack={() => setScreen('MENU')}
-          onReset={() => {
-            setTournament(createTournament(playerTeamId));
+          onContinueMatch={handleContinueTournamentMatch}
+          onSimulateMatch={handleSimulateAIFixture}
+          onSimulateToNextUserMatch={handleSimulateToNextUserMatch}
+          onAbandonSaved={() => {
+            clearSavedTournament();
+            clearInProgressMatch();
+            setSavedTournament(null);
+            setSavedActiveMatch(null);
+            setResumingSavedMatch(null);
             setActiveTournamentMatchId(null);
+            setTournamentScreenMode('select');
           }}
+          onBackToMenu={() => setScreen('MENU')}
         />
       </div>
     );
@@ -342,7 +347,10 @@ export default function App() {
           onMenu={() => setScreen('MENU')}
           onReturnToTournament={
             lastResult.config.mode === 'tournament'
-              ? () => setScreen('TOURNAMENT')
+              ? () => {
+                  setTournamentScreenMode('dashboard');
+                  setScreen('TOURNAMENT');
+                }
               : undefined
           }
         />
@@ -364,10 +372,7 @@ export default function App() {
         twoInnings={twoInnings}
         fieldPreset={fieldPreset}
         onChangeStadium={setStadiumId}
-        onChangePlayerTeam={(id) => {
-          setPlayerTeamId(id);
-          setTournament(createTournament(id));
-        }}
+        onChangePlayerTeam={setPlayerTeamId}
         onChangeOpponentTeam={setOpponentTeamId}
         onChangeOvers={setOvers}
         onChangeStartRole={setStartRole}
@@ -423,7 +428,6 @@ export default function App() {
                   {([
                     { id: 'camera' as ControlMode, label: 'Camera' },
                     { id: 'swipe' as ControlMode, label: 'Swipe' },
-                    { id: 'buttons' as ControlMode, label: 'Buttons' },
                   ]).map((m) => (
                     <button
                       key={m.id}

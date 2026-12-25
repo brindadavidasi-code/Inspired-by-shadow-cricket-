@@ -346,10 +346,7 @@ export function loadSettings(): SettingsState {
     const raw = localStorage.getItem(SETTINGS_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SettingsState>;
-      const mode =
-        parsed.controlMode === 'camera' || parsed.controlMode === 'buttons' || parsed.controlMode === 'swipe'
-          ? parsed.controlMode
-          : 'swipe';
+      const mode = parsed.controlMode === 'camera' ? 'camera' : 'swipe';
       return { ...DEFAULT_SETTINGS, ...parsed, controlMode: mode };
     }
     // One-time migration from v1: preserve user preferences, reset controlMode to Touch ('swipe')

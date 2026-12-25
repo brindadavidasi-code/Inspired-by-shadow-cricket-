@@ -181,7 +181,7 @@ export function CalibrationOverlay({
         const withTimeout = <T,>(promise: Promise<T>, label: string): Promise<T> =>
           new Promise<T>((resolve, reject) => {
             loadTimeoutId = setTimeout(() => {
-              reject(new Error(`${label} timed out. Check camera permission or network, or skip to Swipe/Buttons.`));
+              reject(new Error(`${label} timed out. Check camera permission or network, or skip to Swipe.`));
             }, 14000);
             promise
               .then((val) => {
@@ -433,7 +433,7 @@ export function CalibrationOverlay({
             className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-lg border border-white/15 bg-white/5 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Keyboard className="w-3.5 h-3.5 shrink-0" />
-            <span className="hidden sm:inline">Skip Calibration (Swipe / Buttons)</span>
+            <span className="hidden sm:inline">Skip Calibration (Swipe)</span>
             <span className="sm:hidden">Skip</span>
           </button>
         </div>
@@ -523,7 +523,7 @@ export function CalibrationOverlay({
                 className="mt-1 inline-flex items-center gap-1.5 px-4 py-2 min-h-[44px] rounded-lg border border-white/15 bg-white/8 text-xs font-semibold text-white hover:bg-white/15 transition-colors cursor-pointer"
               >
                 <Keyboard className="w-3.5 h-3.5" />
-                Skip Calibration &amp; Use Swipe / Buttons
+                Skip Calibration &amp; Use Swipe
               </button>
             </div>
           )}
@@ -648,7 +648,7 @@ export function CalibrationOverlay({
                   className="inline-flex items-center justify-center gap-2 min-h-[48px] px-4 py-2.5 rounded-lg border border-white/12 text-slate-300 hover:text-white hover:bg-white/5 font-medium text-sm transition-colors cursor-pointer whitespace-nowrap sm:ml-auto"
                 >
                   <Keyboard className="w-4 h-4 shrink-0" />
-                  <span>Skip · Play With Swipe / Buttons</span>
+                  <span>Skip · Play With Swipe</span>
                 </button>
               </div>
             </div>

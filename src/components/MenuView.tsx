@@ -747,12 +747,11 @@ export function MenuView({
 
                 <div>
                   <span className="text-slate-300 font-semibold block mb-1">Controls</span>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {(
                       [
                         { id: 'camera' as ControlMode, label: 'Cam' },
                         { id: 'swipe' as ControlMode, label: 'Swipe' },
-                        { id: 'buttons' as ControlMode, label: 'Btns' },
                       ]
                     ).map((m) => (
                       <button

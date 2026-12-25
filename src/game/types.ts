@@ -8,7 +8,7 @@ export type Difficulty = 'club' | 'pro' | 'legend';
 
 export type InningsRole = 'batting' | 'bowling';
 
-export type ControlMode = 'camera' | 'swipe' | 'buttons';
+export type ControlMode = 'camera' | 'swipe';
 
 export type ShotZone =
   | 'front_off'
@@ -230,21 +230,135 @@ export interface SavedStats {
   perfectShots: number;
 }
 
-export interface TournamentBracketMatch {
+export type TournamentFormatId = 'odi_wc' | 't20_wc' | 'knockout_cup';
+
+export type TournamentStage = 'GROUP' | 'QF' | 'SF' | 'FINAL' | 'COMPLETED';
+
+export type TournamentGroupId = 'ALL' | 'A' | 'B' | 'KO';
+
+export interface TournamentFormatConfig {
+  id: TournamentFormatId;
+  name: string;
+  shortName: string;
+  subtitle: string;
+  badge: string;
+  overs: number;
+  wicketsLimit: number;
+  teamCount: number;
+  hasGroups: boolean;
+  groupLabels: ('ALL' | 'A' | 'B')[];
+  qualifyPerGroup: number;
+  totalMatches: number;
+  finalStadiumId: StadiumId;
+}
+
+export interface TournamentInningsScore {
+  teamId: string;
+  runs: number;
+  wickets: number;
+  balls: number; // legal deliveries faced
+}
+
+export interface TournamentPlayerMatchBatter {
+  name: string;
+  teamId: string;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+  out: boolean;
+}
+
+export interface TournamentPlayerMatchBowler {
+  name: string;
+  teamId: string;
+  wickets: number;
+  runsConceded: number;
+  balls: number;
+}
+
+export interface TournamentMatchDetails {
+  firstBattingTeamId: string;
+  secondBattingTeamId: string;
+  scoreA: TournamentInningsScore;
+  scoreB: TournamentInningsScore;
+  batters: TournamentPlayerMatchBatter[];
+  bowlers: TournamentPlayerMatchBowler[];
+  longestSixM: number;
+  manOfTheMatch?: string;
+}
+
+export interface TournamentFixture {
   id: string;
-  round: 'QF' | 'SF' | 'FINAL';
+  matchNumber: number;
+  stage: Exclude<TournamentStage, 'COMPLETED'>;
+  groupId: TournamentGroupId;
+  label: string; // e.g. "Match 1 · Group A" or "Semifinal 1"
+  stadiumId: StadiumId;
   teamAId: string | null;
   teamBId: string | null;
+  status: 'locked' | 'upcoming' | 'completed';
   winnerId: string | null;
-  scoreSummary?: string;
+  isTie: boolean;
+  scoreA: TournamentInningsScore | null;
+  scoreB: TournamentInningsScore | null;
+  summaryText?: string;
+  simulatedByAI?: boolean;
+  details?: TournamentMatchDetails;
+}
+
+export interface TournamentStandingRow {
+  teamId: string;
+  groupId: 'ALL' | 'A' | 'B';
+  played: number;
+  won: number;
+  lost: number;
+  tied: number;
+  points: number;
+  runsFor: number;
+  ballsFacedForNrr: number;
+  runsAgainst: number;
+  ballsBowledForNrr: number;
+  nrr: number;
+  qualified: boolean;
+}
+
+export interface TournamentPlayerAggregate {
+  name: string;
+  teamId: string;
+  matches: number;
+  runs: number;
+  ballsFaced: number;
+  fours: number;
+  sixes: number;
+  wickets: number;
+  runsConceded: number;
+  ballsBowled: number;
+  longestSixM: number;
+  bestBowlingWickets: number;
+  bestBowlingRuns: number;
 }
 
 export interface TournamentState {
+  id: string;
+  version: number;
+  formatId: TournamentFormatId;
+  name: string;
+  overs: number;
+  wicketsLimit: number;
   playerTeamId: string;
-  stadiumOrder: StadiumId[];
-  matches: TournamentBracketMatch[];
-  currentRound: 'QF' | 'SF' | 'FINAL' | 'DONE';
+  participantTeamIds: string[];
+  groups: Record<string, string[]>; // e.g. { ALL: [...] } or { A: [...], B: [...] }
+  fixtures: TournamentFixture[];
+  standings: TournamentStandingRow[];
+  playerLeaders: TournamentPlayerAggregate[];
+  stage: TournamentStage;
+  currentMatchNumber: number;
   championId: string | null;
+  runnerUpId: string | null;
+  finalMatchSummary: MatchResultSummary | null;
+  createdAt: number;
+  updatedAt: number;
 }
 
 export interface MatchResultSummary {
@@ -267,3 +381,86 @@ export interface MatchResultSummary {
   wicketsTaken: number;
   earnedNewRecord?: boolean;
 }
+
+export interface BatterStatsSnapshot {
+  name: string;
+  handedness: Handedness;
+  runs: number;
+  balls: number;
+  fours: number;
+  sixes: number;
+}
+
+export interface InningsStateSnapshot {
+  runs: number;
+  wickets: number;
+  legalBalls: number;
+  extras: number;
+  wides: number;
+  noBalls: number;
+  freeHitNext: boolean;
+  striker: BatterStatsSnapshot;
+  nonStriker: BatterStatsSnapshot;
+  nextBatterIdx: number;
+  inningsEnded: boolean;
+  endReason: 'all_out' | 'overs_complete' | 'target_chased' | null;
+}
+
+export interface OverSummarySnapshot {
+  overNumber: number;
+  bowlerName: string;
+  bowlerStyle: 'fast' | 'spin';
+  bowlerStyleLabel: string;
+  runsConceded: number;
+  wickets: number;
+  balls: BallRecord[];
+  nextBowlerName: string;
+  nextBowlerStyle: 'fast' | 'spin';
+  nextBowlerStyleLabel: string;
+  nextBowlerRole: string;
+  nextBowlerMatches: number;
+  nextBowlerWickets: number;
+  nextBowlerEconomy: number;
+  isNextPowerplay: boolean;
+  powerplayJustEnded: boolean;
+}
+
+export interface InningsBreakSnapshot {
+  title: string;
+  firstScore: string;
+  endLabel: string;
+  target: number;
+  nextRole: InningsRole;
+}
+
+export interface SavedInProgressMatch {
+  version: number;
+  savedAt: number;
+  tournamentId?: string;
+  fixtureId?: string;
+  config: MatchConfig;
+  inningsNum: 1 | 2;
+  role: InningsRole;
+  targetRuns: number | null;
+  playerRuns: number;
+  playerWickets: number;
+  playerBalls: number;
+  opponentRuns: number;
+  opponentWickets: number;
+  opponentBalls: number;
+  inningsState: InningsStateSnapshot;
+  ballLog: BallRecord[];
+  fieldPreset: FieldPresetId;
+  bowlingSide: BowlingSide;
+  selectedBowlKind: DeliveryKind;
+  netsFilter: 'mixed' | 'fast' | 'spin';
+  currentBowler: BowlerProfile;
+  ballSeq: number;
+  resolvedBallSeq: number;
+  pendingOverSummary: boolean;
+  overSummary: OverSummarySnapshot | null;
+  incomingBatterOrder: number | null;
+  inningsBreak: InningsBreakSnapshot | null;
+  commentary: string;
+}
+

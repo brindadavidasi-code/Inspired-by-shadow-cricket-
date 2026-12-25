@@ -1,0 +1,261 @@
+import { useState } from 'react';
+import { Award, Crown, FileText, Flame, Home, Lock, RotateCcw, Trophy } from 'lucide-react';
+import { formatOvers, getStadium, getTeam } from '../../game/data';
+import { formatScoreLine } from '../../game/tournamentEngine';
+import type { TournamentState } from '../../game/types';
+import { fastTap } from '../../utils/touchUtils';
+import { ScorecardModal, TeamCrest } from './TournamentShared';
+
+interface TournamentChampionViewProps {
+  tournament: TournamentState;
+  onGoToOverview: () => void;
+  onStartNewTournament: () => void;
+  onBackToMenu: () => void;
+}
+
+export function TournamentChampionView({
+  tournament,
+  onGoToOverview,
+  onStartNewTournament,
+  onBackToMenu,
+}: TournamentChampionViewProps) {
+  const [showFinalScorecard, setShowFinalScorecard] = useState(false);
+
+  const finalFixture = tournament.fixtures.find((f) => f.stage === 'FINAL');
+  const isCompleted = tournament.stage === 'COMPLETED' && Boolean(tournament.championId);
+
+  if (!isCompleted || !tournament.championId) {
+    return (
+      <div className="rounded-2xl border border-white/15 bg-[#0A152C] p-6 text-center space-y-4">
+        <div className="w-14 h-14 rounded-2xl bg-[#FFC20F]/10 border border-[#FFC20F]/35 flex items-center justify-center mx-auto">
+          <Lock className="w-7 h-7 text-[#FFC20F]" />
+        </div>
+        <div>
+          <h2 className="font-display text-3xl text-white uppercase">Champion Presentation Locked</h2>
+          <p className="text-xs text-slate-300 mt-1.5 max-w-sm mx-auto leading-relaxed">
+            The trophy ceremony unlocks after the Grand Final concludes. Progress through all
+            scheduled matches starting from Match {tournament.currentMatchNumber}.
+          </p>
+        </div>
+        <button
+          type="button"
+          {...fastTap(onGoToOverview)}
+          className="min-h-[44px] px-5 py-2.5 rounded-xl bg-gradient-to-b from-[#FFE066] via-[#FFC20F] to-[#D99B06] text-[#081021] font-display text-lg uppercase tracking-wider cursor-pointer"
+        >
+          Back to Overview
+        </button>
+      </div>
+    );
+  }
+
+  const champion = getTeam(tournament.championId);
+  const runnerUp = tournament.runnerUpId ? getTeam(tournament.runnerUpId) : null;
+  const finalStadium = finalFixture ? getStadium(finalFixture.stadiumId) : null;
+
+  // Semifinalists (losers of SF1 & SF2)
+  const sfLosers = tournament.fixtures
+    .filter((f) => f.stage === 'SF' && f.status === 'completed' && f.winnerId)
+    .map((f) => (f.teamAId === f.winnerId ? f.teamBId : f.teamAId))
+    .filter((id): id is string => Boolean(id))
+    .map((id) => getTeam(id).name);
+
+  const leaders = tournament.playerLeaders;
+  const pott = leaders[0] ?? null;
+  const topBowl =
+    [...leaders].sort(
+      (a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded
+    )[0] ?? null;
+  const longestSixPlayer =
+    [...leaders].sort((a, b) => b.longestSixM - a.longestSixM)[0] ?? null;
+
+  const pottStrikeRate =
+    pott && pott.ballsFaced > 0 ? ((pott.runs / pott.ballsFaced) * 100).toFixed(1) : '0.0';
+  const topBowlEcon =
+    topBowl && topBowl.ballsBowled > 0
+      ? ((topBowl.runsConceded / topBowl.ballsBowled) * 6).toFixed(1)
+      : '0.0';
+
+  return (
+    <div className="space-y-3.5 pb-4">
+      {/* Floodlit Stadium Champion Hero */}
+      <section className="rounded-3xl border border-[#FFC20F]/55 bg-[#081021] overflow-hidden relative shadow-2xl">
+        {finalStadium && (
+          <img
+            src={finalStadium.image}
+            alt={finalStadium.name}
+            referrerPolicy="no-referrer"
+            className="absolute inset-0 w-full h-full object-cover opacity-35"
+          />
+        )}
+        <div className="absolute inset-0 bg-gradient-to-b from-[#081021]/75 via-[#251B09]/70 to-[#070D19]" />
+
+        <div className="relative z-10 px-4 pt-4 pb-5 text-center">
+          <div className="font-display text-sm tracking-[0.14em] text-[#FFC20F] uppercase">
+            {tournament.name} · FINAL RESULTS
+          </div>
+
+          <div className="mt-3 flex justify-center relative">
+            <div className="relative inline-flex items-center justify-center">
+              <TeamCrest teamId={champion.id} size="xl" variant="circle" />
+              <div className="absolute inset-0 flex items-center justify-center drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]">
+                <Trophy className="w-16 h-16 text-[#FFE066] fill-[#FFC20F]/35 stroke-[1.75]" />
+              </div>
+            </div>
+          </div>
+
+          <h2 className="font-display text-4xl sm:text-[42px] tracking-wider leading-none mt-3 uppercase">
+            <span className="text-white">{champion.name.toUpperCase()} ARE </span>
+            <span className="text-[#FFC20F]">CHAMPIONS!</span>
+          </h2>
+        </div>
+      </section>
+
+      {/* Final Match Score Card */}
+      {finalFixture && (
+        <section className="rounded-2xl border border-white/15 bg-[#09142B] p-3.5 space-y-2.5">
+          <div className="flex items-center justify-between">
+            <span className="font-display text-base tracking-wider text-white uppercase mx-auto">
+              FINAL MATCH SCORE
+            </span>
+          </div>
+
+          <div className="space-y-2 border-t border-white/10 pt-2.5">
+            {[
+              { id: finalFixture.teamAId, score: finalFixture.scoreA },
+              { id: finalFixture.teamBId, score: finalFixture.scoreB },
+            ].map((side, i) => {
+              if (!side.id) return null;
+              const team = getTeam(side.id);
+              return (
+                <div key={i} className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <TeamCrest teamId={team.id} size="sm" />
+                    <span className="font-display text-xl text-white tracking-wide uppercase truncate">
+                      {team.name}
+                    </span>
+                  </div>
+                  <div className="font-mono-num text-base font-bold text-[#FFE066] shrink-0">
+                    {formatScoreLine(side.score)}{' '}
+                    {side.score && (
+                      <span className="text-xs text-slate-300 font-normal">
+                        ({formatOvers(side.score.balls)} ov)
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="rounded-lg bg-gradient-to-r from-[#D99B06] via-[#FFC20F] to-[#D99B06] py-1.5 px-3 text-center font-display text-base tracking-wider text-[#081021] uppercase shadow">
+            {finalFixture.summaryText ?? `${champion.name} won the final`}
+          </div>
+
+          <div className="flex justify-center">
+            <button
+              type="button"
+              {...fastTap(() => setShowFinalScorecard(true))}
+              className="text-[11px] font-semibold text-[#FFC20F] hover:text-amber-300 inline-flex items-center gap-1 cursor-pointer"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              View Full Final Scorecard
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Unified Tournament Leaders & Awards */}
+      <section className="rounded-2xl border border-white/15 bg-[#09142B] p-3.5 space-y-2.5">
+        <div className="font-display text-base tracking-wider text-white uppercase text-center border-b border-white/10 pb-1.5">
+          TOURNAMENT LEADERS & AWARDS
+        </div>
+
+        <div className="space-y-2.5 text-xs">
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-full border border-[#FFC20F]/70 bg-[#FFC20F]/12 flex items-center justify-center shrink-0">
+              <Award className="w-4 h-4 text-[#FFC20F]" />
+            </div>
+            <div className="text-slate-200 leading-snug">
+              <span className="font-semibold text-white">Player of the Tournament:</span>{' '}
+              {pott ? `${pott.name} (${pott.runs} Runs, SR ${pottStrikeRate})` : '—'}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-full border border-[#FFC20F]/70 bg-[#FFC20F]/12 flex items-center justify-center shrink-0">
+              <Crown className="w-4 h-4 text-[#FFC20F]" />
+            </div>
+            <div className="text-slate-200 leading-snug">
+              <span className="font-semibold text-white">Leading Wicket-Taker:</span>{' '}
+              {topBowl && topBowl.wickets > 0
+                ? `${topBowl.name} (${topBowl.wickets} Wkts, Econ ${topBowlEcon})`
+                : '—'}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-full border border-[#FFC20F]/70 bg-[#FFC20F]/12 flex items-center justify-center shrink-0">
+              <Flame className="w-4 h-4 text-[#FFC20F]" />
+            </div>
+            <div className="text-slate-200 leading-snug">
+              <span className="font-semibold text-white">Longest Six:</span>{' '}
+              {longestSixPlayer && longestSixPlayer.longestSixM > 0
+                ? `${longestSixPlayer.name} (${longestSixPlayer.longestSixM}m)`
+                : '—'}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Final Standings Summary Strip */}
+      <section className="rounded-xl border border-white/15 bg-[#09142B] px-3.5 py-2.5 text-center space-y-1">
+        <div className="font-display text-sm tracking-wider text-white uppercase">
+          FINAL STANDINGS
+        </div>
+        <div className="flex items-center justify-center gap-1.5 text-[11px] text-slate-200 flex-wrap">
+          <TeamCrest teamId={champion.id} size="xs" />
+          <span>
+            <strong className="text-[#FFE066]">1st:</strong> {champion.name}
+          </span>
+          {runnerUp && (
+            <span>
+              · <strong className="text-white">2nd:</strong> {runnerUp.name}
+            </span>
+          )}
+          {sfLosers.length > 0 && (
+            <span>
+              · <strong className="text-slate-300">Semifinalists:</strong> {sfLosers.join(', ')}
+            </span>
+          )}
+        </div>
+      </section>
+
+      {/* Stacked Broadcast CTAs */}
+      <div className="space-y-2.5 pt-1">
+        <button
+          type="button"
+          {...fastTap(onStartNewTournament)}
+          className="w-full min-h-[48px] rounded-xl bg-gradient-to-b from-[#FFE066] via-[#FFC20F] to-[#D99B06] text-[#081021] font-display text-xl tracking-wider uppercase inline-flex items-center justify-center gap-2 shadow-lg cursor-pointer"
+        >
+          <RotateCcw className="w-4 h-4 stroke-[2.5]" />
+          START NEW TOURNAMENT
+        </button>
+        <button
+          type="button"
+          {...fastTap(onBackToMenu)}
+          className="w-full min-h-[46px] rounded-xl border border-[#FFC20F]/55 bg-[#081021] text-white font-display text-lg tracking-wider uppercase inline-flex items-center justify-center gap-2 cursor-pointer"
+        >
+          <Home className="w-4 h-4 text-[#FFC20F]" />
+          MAIN MENU
+        </button>
+      </div>
+
+      {showFinalScorecard && finalFixture && (
+        <ScorecardModal
+          fixture={finalFixture}
+          onClose={() => setShowFinalScorecard(false)}
+        />
+      )}
+    </div>
+  );
+}
