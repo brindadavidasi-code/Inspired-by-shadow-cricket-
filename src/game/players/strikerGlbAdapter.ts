@@ -233,14 +233,10 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
   let lastPrimary = '#1D4ED8';
   let lastSecondary: string | undefined;
 
-  // Captured original GLB material/texture refs for non-destructive per-team recoloring
-  let glbHelmetMat: THREE.MeshStandardMaterial | null = null;
-  let glbPadMat: THREE.MeshStandardMaterial | null = null;
-  let glbGloveAccentMat: THREE.MeshStandardMaterial | null = null;
-  let glbJerseyTrimMat: THREE.MeshStandardMaterial | null = null;
-  let glbAccentCyanMat: THREE.MeshStandardMaterial | null = null;
-  let glbJerseyMat: THREE.MeshStandardMaterial | null = null;
-  let glbTrousersMat: THREE.MeshStandardMaterial | null = null;
+  // Captured original GLB material/texture refs for non-destructive per-team recoloring.
+  // One shared clone per material name ensures multi-primitive parts (e.g., all 4 pad meshes,
+  // 5 trouser meshes, 3 helmet shell meshes, trims, accents) recolor together cleanly.
+  const glbKitMatByName = new Map<string, THREE.MeshStandardMaterial>();
   let glbOrigJerseyTex: THREE.Texture | null = null;
   let glbOrigTrousersTex: THREE.Texture | null = null;
   let glbOwnedJerseyTex: THREE.CanvasTexture | null = null;
@@ -282,6 +278,14 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
 
     // Non-destructively recolor baked blue/cyan jersey & trouser textures from clean originals
     disposeOwnedRecoloredTextures();
+    const glbJerseyMat = glbKitMatByName.get('mat_jersey') ?? null;
+    const glbTrousersMat = glbKitMatByName.get('mat_trousers') ?? null;
+    const glbHelmetMat = glbKitMatByName.get('mat_helmet_shell') ?? null;
+    const glbPadMat = glbKitMatByName.get('mat_batting_pads') ?? null;
+    const glbGloveAccentMat = glbKitMatByName.get('mat_glove_accent') ?? null;
+    const glbJerseyTrimMat = glbKitMatByName.get('mat_jersey_trim') ?? null;
+    const glbAccentCyanMat = glbKitMatByName.get('mat_accent_cyan') ?? null;
+
     if (glbJerseyMat) {
       glbJerseyMat.color.set('#FFFFFF');
       if (glbOrigJerseyTex) {
@@ -300,11 +304,26 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
     }
 
     const primaryColor = new THREE.Color(primaryHex);
-    if (glbHelmetMat) glbHelmetMat.color.copy(primaryColor);
-    if (glbPadMat) glbPadMat.color.copy(primaryColor);
-    if (glbGloveAccentMat) glbGloveAccentMat.color.copy(primaryColor).multiplyScalar(0.90);
-    if (glbJerseyTrimMat) glbJerseyTrimMat.color.copy(primaryColor).multiplyScalar(0.94);
-    if (glbAccentCyanMat) glbAccentCyanMat.color.copy(accent);
+    if (glbHelmetMat) {
+      glbHelmetMat.color.copy(primaryColor);
+      glbHelmetMat.needsUpdate = true;
+    }
+    if (glbPadMat) {
+      glbPadMat.color.copy(primaryColor);
+      glbPadMat.needsUpdate = true;
+    }
+    if (glbGloveAccentMat) {
+      glbGloveAccentMat.color.copy(primaryColor).multiplyScalar(0.90);
+      glbGloveAccentMat.needsUpdate = true;
+    }
+    if (glbJerseyTrimMat) {
+      glbJerseyTrimMat.color.copy(primaryColor).multiplyScalar(0.94);
+      glbJerseyTrimMat.needsUpdate = true;
+    }
+    if (glbAccentCyanMat) {
+      glbAccentCyanMat.color.copy(accent);
+      glbAccentCyanMat.needsUpdate = true;
+    }
   };
 
   const rig: HybridStrikerRig = {
@@ -348,6 +367,7 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
         m.dispose();
       }
       glbClonedKitMats.length = 0;
+      glbKitMatByName.clear();
       fallback.disposeInstance();
       if (glbContainer) {
         // Clear container hierarchy without disposing shared master template geometries
@@ -395,7 +415,16 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
               footR: extractedSkeleton.footR.rotation.clone(),
             };
 
-            // Configure shadows and capture material/texture references cleanly
+            // Configure shadows and capture shared per-name material clones cleanly
+            const RECOLORABLE_MAT_NAMES = new Set([
+              'mat_jersey',
+              'mat_trousers',
+              'mat_helmet_shell',
+              'mat_batting_pads',
+              'mat_glove_accent',
+              'mat_jersey_trim',
+              'mat_accent_cyan',
+            ]);
             glbScene.traverse((obj) => {
               if (obj instanceof THREE.Mesh || obj instanceof THREE.SkinnedMesh) {
                 const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
@@ -405,45 +434,19 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
                 obj.castShadow = !isAlphaDecal;
                 obj.receiveShadow = !isAlphaDecal;
 
-                if (mat instanceof THREE.MeshStandardMaterial) {
-                  if (matName === 'mat_jersey') {
-                    const clonedMat = mat.clone();
-                    glbClonedKitMats.push(clonedMat);
-                    obj.material = clonedMat;
-                    glbJerseyMat = clonedMat;
-                    glbOrigJerseyTex = mat.map;
-                  } else if (matName === 'mat_trousers') {
-                    const clonedMat = mat.clone();
-                    glbClonedKitMats.push(clonedMat);
-                    obj.material = clonedMat;
-                    glbTrousersMat = clonedMat;
-                    glbOrigTrousersTex = mat.map;
-                  } else if (matName === 'mat_helmet_shell') {
-                    const clonedMat = mat.clone();
-                    glbClonedKitMats.push(clonedMat);
-                    obj.material = clonedMat;
-                    glbHelmetMat = clonedMat;
-                  } else if (matName === 'mat_batting_pads') {
-                    const clonedMat = mat.clone();
-                    glbClonedKitMats.push(clonedMat);
-                    obj.material = clonedMat;
-                    glbPadMat = clonedMat;
-                  } else if (matName === 'mat_glove_accent') {
-                    const clonedMat = mat.clone();
-                    glbClonedKitMats.push(clonedMat);
-                    obj.material = clonedMat;
-                    glbGloveAccentMat = clonedMat;
-                  } else if (matName === 'mat_jersey_trim') {
-                    const clonedMat = mat.clone();
-                    glbClonedKitMats.push(clonedMat);
-                    obj.material = clonedMat;
-                    glbJerseyTrimMat = clonedMat;
-                  } else if (matName === 'mat_accent_cyan') {
-                    const clonedMat = mat.clone();
-                    glbClonedKitMats.push(clonedMat);
-                    obj.material = clonedMat;
-                    glbAccentCyanMat = clonedMat;
+                if (mat instanceof THREE.MeshStandardMaterial && RECOLORABLE_MAT_NAMES.has(matName)) {
+                  let sharedClone = glbKitMatByName.get(matName);
+                  if (!sharedClone) {
+                    sharedClone = mat.clone();
+                    glbKitMatByName.set(matName, sharedClone);
+                    glbClonedKitMats.push(sharedClone);
+                    if (matName === 'mat_jersey' && mat.map) {
+                      glbOrigJerseyTex = mat.map;
+                    } else if (matName === 'mat_trousers' && mat.map) {
+                      glbOrigTrousersTex = mat.map;
+                    }
                   }
+                  obj.material = sharedClone;
                 }
               }
             });

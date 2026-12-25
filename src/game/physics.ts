@@ -974,11 +974,32 @@ export function simulateBotShot(
   handedness: Handedness = 'RHB'
 ): ShotOutcome {
   if (delivery.isWide) {
+    // Occasionally chase a wide ball and miss; usually leave it for a wide
+    if (Math.random() < 0.22) {
+      return evaluateShot(
+        delivery,
+        'front_off',
+        0.96,
+        false,
+        stadiumId,
+        handedness,
+        difficulty,
+        fieldPreset,
+        0.92,
+        { timingOffsetMs: 420, flightDurationSec: 0.9 }
+      );
+    }
     return evaluateShot(delivery, null, 0, false, stadiumId, handedness, difficulty, fieldPreset);
   }
 
-  // AI batter reads the delivery relative to their own stance (RHB/LHB) and chooses matching zone
-  const effectiveLine = classifyLine(lineRelativeToHandedness(delivery.bounceX, handedness));
+  // AI batter reads the delivery relative to their own stance (RHB/LHB)
+  const movement = Math.abs(delivery.swingAmount) + Math.abs(delivery.spinTurn);
+  const effectiveLine = classifyLine(
+    lineRelativeToHandedness(
+      delivery.bounceX + delivery.swingAmount * 0.42 + delivery.spinTurn * 0.36,
+      handedness
+    )
+  );
   let foot: 'FRONT' | 'BACK' = delivery.lengthBand === 'short' ? 'BACK' : 'FRONT';
   let side: 'OFF' | 'MIDDLE' | 'LEG' =
     effectiveLine === 'outside_off' || effectiveLine === 'wide_off'
@@ -987,17 +1008,80 @@ export function simulateBotShot(
         ? 'LEG'
         : 'MIDDLE';
 
-  // Good bowling quality tricks the AI batter into mistakes
-  const mistakeChance = clamp(releaseQuality * 0.42 + (delivery.targetHitStumps ? 0.12 : 0), 0.12, 0.55);
-  if (Math.random() < mistakeChance) {
+  // Occasional calm leave on wide-of-off good-length balls not hitting stumps
+  if (
+    !delivery.targetHitStumps &&
+    (effectiveLine === 'wide_off' || (effectiveLine === 'outside_off' && delivery.lengthBand === 'good')) &&
+    Math.random() < (difficulty === 'legend' ? 0.14 : 0.10)
+  ) {
+    return evaluateShot(delivery, null, 0, false, stadiumId, handedness, difficulty, fieldPreset);
+  }
+
+  const diffSkill = difficulty === 'legend' ? 0.72 : difficulty === 'pro' ? 0.56 : 0.42;
+  const q = clamp(releaseQuality, 0.05, 1.0);
+  const variationBonus =
+    (delivery.kind === 'yorker' || delivery.kind === 'bouncer' || delivery.kind === 'googly' ? 0.10 : 0) +
+    clamp(movement * 0.24, 0, 0.14) +
+    (delivery.speedKph >= 144 ? 0.05 : 0) +
+    (delivery.targetHitStumps ? 0.08 : 0);
+
+  // Good bowling quality tricks the AI batter into misreading footwork or line
+  const footMistakeChance = clamp(q * 0.38 + variationBonus * 0.65 - diffSkill * 0.12, 0.10, 0.58);
+  if (Math.random() < footMistakeChance) {
     foot = foot === 'FRONT' ? 'BACK' : 'FRONT';
+  }
+  const lineMistakeChance = clamp(movement * 0.30 + q * 0.16 - diffSkill * 0.16, 0.04, 0.32);
+  if (Math.random() < lineMistakeChance) {
+    side = side === 'OFF' ? 'MIDDLE' : side === 'LEG' ? 'MIDDLE' : Math.random() < 0.5 ? 'OFF' : 'LEG';
   }
 
   const shotZone = `${foot.toLowerCase()}_${side.toLowerCase()}` as ShotZone;
-  const diffSkill = difficulty === 'legend' ? 0.72 : difficulty === 'pro' ? 0.58 : 0.45;
-  const spread = (1 - diffSkill) * 0.45 + releaseQuality * 0.34;
-  const timingDelta = clamp((Math.random() * 2 - 1) * spread, -0.92, 0.92);
-  const lofted = releaseQuality < 0.55 && Math.random() < 0.42;
 
-  return evaluateShot(delivery, shotZone, timingDelta, lofted, stadiumId, handedness, difficulty, fieldPreset);
+  // Authentic play-and-miss / beaten probability (previously mathematically impossible inside evaluateBallContact)
+  const baseBeatChance = difficulty === 'legend' ? 0.11 : difficulty === 'pro' ? 0.18 : 0.26;
+  const beatChance = clamp(baseBeatChance + q * 0.19 + variationBonus - (q < 0.35 ? 0.10 : 0), 0.05, 0.46);
+  const isBeaten = Math.random() < beatChance;
+
+  if (isBeaten) {
+    // Late beat or too-early swing cleanly outside the bat contact window
+    const lateBeat = Math.random() < 0.68;
+    const missOffsetMs = lateBeat ? 390 + Math.random() * 140 : -(670 + Math.random() * 130);
+    const timingDelta = lateBeat ? 0.92 : -0.92;
+    return evaluateShot(
+      delivery,
+      shotZone,
+      timingDelta,
+      false,
+      stadiumId,
+      handedness,
+      difficulty,
+      fieldPreset,
+      0.95,
+      { timingOffsetMs: missOffsetMs, flightDurationSec: 0.92 }
+    );
+  }
+
+  // Genuine timing distribution — includes sweet-spot drives, slight edges, and defensive blocks
+  const spread = (1 - diffSkill) * 0.58 + q * 0.40 + variationBonus * 0.35;
+  const timingDelta = clamp((Math.random() * 2 - 1) * spread, -0.92, 0.92);
+  const powerScale =
+    q > 0.72 && delivery.targetHitStumps && Math.random() < 0.26
+      ? 0.72 // respectful defensive block against a pinpoint delivery
+      : 0.96 + Math.random() * 0.12;
+  const lofted =
+    powerScale > 0.78 &&
+    ((q < 0.55 && Math.random() < 0.42) || (q >= 0.55 && Math.random() < 0.18));
+
+  return evaluateShot(
+    delivery,
+    shotZone,
+    timingDelta,
+    lofted,
+    stadiumId,
+    handedness,
+    difficulty,
+    fieldPreset,
+    powerScale,
+    { flightDurationSec: 0.95 }
+  );
 }

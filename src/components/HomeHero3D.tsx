@@ -433,14 +433,19 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage, onReady }: Hom
       elapsed += dt;
 
       if (!reducedMotion) {
-        // Gentle stadium life: subtle breathing + chest rise + micro parallax sway + GPU crowd wave
+        // Gentle stadium life: subtle breathing + head glance + shoulder sway + micro parallax + GPU crowd wave
         const breath = Math.sin(elapsed * 1.45);
+        const lookWave = Math.sin(elapsed * 0.55);
         const baseSpineX = striker.isGlbActive ? 0.03 : 0.04;
+        const baseHeadX = striker.isGlbActive ? -0.02 : -0.04;
         const baseBatZ = striker.isGlbActive ? -0.06 : 0.18;
-        striker.skeleton.spine.rotation.x = baseSpineX + breath * 0.015;
-        striker.batPivot.rotation.z = baseBatZ + Math.sin(elapsed * 1.1) * 0.022;
-        camera.position.x = camBasePos.x + Math.sin(elapsed * 0.42) * 0.07;
-        camera.position.y = camBasePos.y + Math.sin(elapsed * 0.6) * 0.025;
+        striker.skeleton.spine.rotation.x = baseSpineX + breath * 0.018;
+        striker.skeleton.spine.rotation.y = lookWave * 0.032;
+        striker.skeleton.head.rotation.x = baseHeadX + breath * 0.012;
+        striker.skeleton.head.rotation.y = lookWave * 0.095;
+        striker.batPivot.rotation.z = baseBatZ + Math.sin(elapsed * 1.1) * 0.026;
+        camera.position.x = camBasePos.x + Math.sin(elapsed * 0.42) * 0.075;
+        camera.position.y = camBasePos.y + Math.sin(elapsed * 0.6) * 0.026;
         camera.lookAt(camTarget);
         stadiumEnv?.updateAtmosphere(elapsed, 0.14);
       } else {

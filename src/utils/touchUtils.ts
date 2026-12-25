@@ -3,9 +3,11 @@ import type React from 'react';
 export interface FastTapOptions {
   stopPropagation?: boolean;
   preventDefault?: boolean;
+  /** Fire instantaneously on pointerdown (0ms latency) for non-scrolling HUD/game buttons. */
+  immediate?: boolean;
 }
 
-const TAP_MOVE_THRESHOLD_PX = 12;
+const TAP_MOVE_THRESHOLD_PX = 24;
 const CLICK_DEDUP_WINDOW_MS = 450;
 
 interface PointerStart {
@@ -44,6 +46,11 @@ export function fastTap(action: () => void, options: FastTapOptions = {}) {
   return {
     onPointerDown: (e: React.PointerEvent) => {
       if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (options.immediate) {
+        activePointers.delete(e.currentTarget);
+        fire(e.currentTarget, e);
+        return;
+      }
       activePointers.set(e.currentTarget, {
         pointerId: e.pointerId,
         x: e.clientX,
@@ -51,6 +58,7 @@ export function fastTap(action: () => void, options: FastTapOptions = {}) {
       });
     },
     onPointerUp: (e: React.PointerEvent) => {
+      if (options.immediate) return;
       const start = activePointers.get(e.currentTarget);
       if (!start || start.pointerId !== e.pointerId) return;
       activePointers.delete(e.currentTarget);

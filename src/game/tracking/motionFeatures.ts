@@ -131,9 +131,9 @@ export interface ExtendedMotionSnapshot extends MotionSnapshot {
  * - Auto-prunes stale dropout samples so occluded wrists never emit false velocity spikes.
  */
 export class MotionFeatureExtractor {
-  private leftWristFilter = new Point2DFilter(2.2, 3.5);
-  private rightWristFilter = new Point2DFilter(2.2, 3.5);
-  private shoulderMidFilter = new Point2DFilter(1.5, 0.8);
+  private leftWristFilter = new Point2DFilter(2.8, 5.8);
+  private rightWristFilter = new Point2DFilter(2.8, 5.8);
+  private shoulderMidFilter = new Point2DFilter(1.6, 1.0);
 
   private leftSamples: WristSample[] = [];
   private rightSamples: WristSample[] = [];
@@ -173,11 +173,11 @@ export class MotionFeatureExtractor {
     if (samples.length < 2) return null;
     const start = samples[0];
     const end = samples[samples.length - 1];
-    // For strike direction, prefer the live acceleration segment (last ~140ms) so an early
-    // opposite-side backlift in the buffer does not flip the final shot direction.
+    // For strike direction, prefer the live acceleration segment (last ~95ms) so an early
+    // opposite-side backlift in the buffer does not delay or flip the final shot direction.
     let dirStartIdx = 0;
     for (let i = samples.length - 2; i >= 0; i--) {
-      if (end.t - samples[i].t >= 120) {
+      if (end.t - samples[i].t >= 95) {
         dirStartIdx = i;
         break;
       }

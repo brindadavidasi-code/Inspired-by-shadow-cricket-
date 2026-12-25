@@ -152,24 +152,24 @@ export class SwingStateMachine {
     // 3 calibrated velocity tiers rejecting casual stance fidgets & clearly separating blocks from power hits:
     // 1. Controlled defensive push: gentle/deliberate forward press, strictly grounded (never a 4 or 6)
     const isDefensivePush =
-      motion.wristSpeed >= 1.05 &&
-      motion.wristSpeed < 2.02 &&
-      motion.netDisp >= Math.max(0.052, torso * 0.19) &&
-      motion.straightness >= 0.50 &&
+      motion.wristSpeed >= 1.02 &&
+      motion.wristSpeed < 1.85 &&
+      motion.netDisp >= Math.max(0.048, torso * 0.18) &&
+      motion.straightness >= 0.48 &&
       hasCorroboration;
 
     // 2. Normal bat swing (drives, flicks, pulls, cuts follow natural curved ground arcs)
     const isNormalSwing =
-      motion.wristSpeed >= 2.02 &&
-      motion.netDisp >= Math.max(0.068, torso * 0.25) &&
-      motion.straightness >= 0.40 &&
+      motion.wristSpeed >= 1.85 &&
+      motion.netDisp >= Math.max(0.060, torso * 0.22) &&
+      motion.straightness >= 0.38 &&
       hasCorroboration;
 
     // 3. Explosive fast drive / pull / loft (requires real fast full bat sweep)
     const isExplosiveSwing =
       motion.wristSpeed >= 2.85 &&
-      motion.netDisp >= Math.max(0.088, torso * 0.34) &&
-      motion.straightness >= 0.36;
+      motion.netDisp >= Math.max(0.084, torso * 0.32) &&
+      motion.straightness >= 0.35;
 
     if (!isDefensivePush && !isNormalSwing && !isExplosiveSwing) {
       this.confirmFrames = 0;
@@ -185,22 +185,22 @@ export class SwingStateMachine {
       this.confirmFrames = 0;
       this.lastSwingDx = motion.dx;
     } else if (
-      Math.abs(this.lastSwingDx) > 0.035 &&
-      Math.abs(motion.dx) > 0.035 &&
+      Math.abs(this.lastSwingDx) > 0.06 &&
+      Math.abs(motion.dx) > 0.06 &&
       Math.sign(motion.dx) !== Math.sign(this.lastSwingDx)
     ) {
-      // Direction reversed (backlift -> strike transition): restart confirmation on the true strike vector
+      // Clear full reversal (backlift -> strike transition): restart confirmation on the true strike vector
       this.confirmFrames = 0;
+      this.phaseEnteredAt = nowMs;
       this.lastSwingDx = motion.dx;
     } else {
       this.lastSwingDx = motion.dx;
     }
 
     this.confirmFrames += 1;
-    // Allow 1-frame trigger only on explosive/clear full swings; defensive blocks always require 2 frames
-    const decisiveSingleFrame =
-      isExplosiveSwing ||
-      (isNormalSwing && motion.netDisp >= Math.max(0.088, torso * 0.34));
+    // Trigger immediately on frame 1 for corroborated normal & explosive swings so shots never
+    // wait an extra mobile camera frame after the ball has already arrived.
+    const decisiveSingleFrame = isExplosiveSwing || isNormalSwing;
     const neededFrames = decisiveSingleFrame ? 1 : 2;
     if (this.confirmFrames < neededFrames) {
       return null;
@@ -228,9 +228,13 @@ export class SwingStateMachine {
           ? 'defensive'
           : 'normal';
 
-    // Estimate bat-ball contact moment compensating lightly for camera inference latency
-    const leadTimeMs = isExplosiveSwing ? 16 : isDefensivePush ? 40 : 26;
-    const estimatedContactAt = nowMs + leadTimeMs;
+    // Anchor 2-frame defensive timestamps back toward true swing onset instead of waiting for frame 2
+    const eventTs = neededFrames > 1 && this.phaseEnteredAt > 0
+      ? (this.phaseEnteredAt + nowMs) * 0.5
+      : nowMs;
+    // Zero artificial forward lag: contact occurs right at the live strike frame
+    const leadTimeMs = isExplosiveSwing ? -10 : isDefensivePush ? 10 : 0;
+    const estimatedContactAt = eventTs + leadTimeMs;
 
     const totalDisp =
       this.prepareStartX !== null && this.prepareStartY !== null
@@ -245,7 +249,7 @@ export class SwingStateMachine {
 
     return {
       deliveryId,
-      timestamp: nowMs,
+      timestamp: eventTs,
       estimatedContactAt,
       phase: 'CONTACT_WINDOW',
       normalizedSpeed: motion.wristSpeed,

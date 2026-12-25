@@ -1076,18 +1076,23 @@ export function MenuView({
       {/* UNIFIED SMOOTH LOADING COVER (fades out once stadium & hero striker are ready together) */}
       <div
         aria-hidden={heroReady}
-        className={`fixed inset-0 z-[60] bg-[#061B49] flex flex-col items-center justify-center transition-opacity duration-300 ease-out ${
+        className={`fixed inset-0 z-[60] bg-[#061B49] px-6 flex flex-col items-center justify-center text-center transition-opacity duration-300 ease-out ${
           heroReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
-        <div className="font-display text-5xl tracking-wider text-white">
+        <img
+          src="/icons/nextgen-icon-192.png"
+          alt="NextGen Cricket"
+          className="w-24 h-24 sm:w-28 sm:h-28 rounded-[24px] shadow-[0_12px_32px_rgba(0,0,0,0.55)] border border-[#38BDF8]/40 mb-5 object-cover"
+        />
+        <div className="w-full max-w-xs text-center font-sans font-extrabold text-2xl sm:text-3xl tracking-tight text-white leading-none whitespace-nowrap">
           NEXTGEN <span className="text-[#FACC15]">CRICKET</span>
         </div>
-        <div className="mt-4 w-44 h-1.5 rounded-full bg-white/15 overflow-hidden">
+        <div className="mt-4 w-48 max-w-[70vw] h-1.5 rounded-full bg-white/15 overflow-hidden">
           <div className="ng-load-bar h-full w-1/2 rounded-full bg-gradient-to-r from-[#38BDF8] via-[#FACC15] to-[#78FF06]" />
         </div>
-        <div className="mt-2.5 text-[11px] font-semibold tracking-[0.14em] uppercase text-sky-200/80">
-          Loading Stadium & Players
+        <div className="mt-3 w-full max-w-xs text-center font-sans text-[11px] font-semibold tracking-[0.14em] uppercase text-sky-200/85">
+          Loading Stadium &amp; Players
         </div>
       </div>
     </div>

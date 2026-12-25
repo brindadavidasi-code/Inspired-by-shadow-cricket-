@@ -8,6 +8,53 @@ import type { CrowdUniformHandle } from './types';
  * and surrounding landscape from these primitives.
  */
 
+const _stadiumWindUniform = { value: 0 };
+
+/** Advances shared exterior foliage wind-sway clock (zero allocations). */
+export function setStadiumWindTime(nowS: number): void {
+  _stadiumWindUniform.value = nowS;
+}
+
+function mergeSimpleGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
+  const nonIndexed = geos.map((g) => (g.index ? g.toNonIndexed() : g.clone()));
+  let totalVerts = 0;
+  for (const g of nonIndexed) totalVerts += g.attributes.position.count;
+
+  const posArr = new Float32Array(totalVerts * 3);
+  const normArr = new Float32Array(totalVerts * 3);
+  const uvArr = new Float32Array(totalVerts * 2);
+
+  let offset = 0;
+  for (const g of nonIndexed) {
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const pos = g.attributes.position;
+    const norm = g.attributes.normal;
+    const uv = g.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const i3 = (offset + i) * 3;
+      const i2 = (offset + i) * 2;
+      posArr[i3] = pos.getX(i);
+      posArr[i3 + 1] = pos.getY(i);
+      posArr[i3 + 2] = pos.getZ(i);
+      normArr[i3] = norm.getX(i);
+      normArr[i3 + 1] = norm.getY(i);
+      normArr[i3 + 2] = norm.getZ(i);
+      if (uv) {
+        uvArr[i2] = uv.getX(i);
+        uvArr[i2 + 1] = uv.getY(i);
+      }
+    }
+    offset += pos.count;
+    g.dispose();
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  return merged;
+}
+
 export interface ResourceTracker {
   trackTex: <T extends THREE.Texture>(t: T) => T;
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
@@ -151,45 +198,26 @@ export function createScallopedCanopyGeometry(
 }
 
 /**
- * Low-poly (~12 triangles) merged spectator silhouette (torso + head) anchored at y=0.
+ * Low-poly rounded humanoid spectator bust (tapered torso, shoulders, neck, rounded head) anchored at y=0.
  */
 export function createSpectatorGeometry(): THREE.BufferGeometry {
-  const positions: number[] = [];
-  const indices: number[] = [];
-  let vOff = 0;
+  const torso = new THREE.CylinderGeometry(0.24, 0.19, 0.50, 6);
+  torso.scale(1.08, 1.0, 0.68);
+  torso.translate(0, 0.25, 0);
 
-  const pushBox = (w: number, h: number, d: number, oy: number) => {
-    const hw = w * 0.5;
-    const hd = d * 0.5;
-    const y0 = oy;
-    const y1 = oy + h;
-    positions.push(
-      // Front (+Z)
-      -hw, y0, hd, hw, y0, hd, hw, y1, hd, -hw, y1, hd,
-      // Back (-Z)
-      hw, y0, -hd, -hw, y0, -hd, -hw, y1, -hd, hw, y1, -hd,
-      // Left (-X)
-      -hw, y0, -hd, -hw, y0, hd, -hw, y1, hd, -hw, y1, -hd,
-      // Right (+X)
-      hw, y0, hd, hw, y0, -hd, hw, y1, -hd, hw, y1, hd,
-      // Top (+Y)
-      -hw, y1, hd, hw, y1, hd, hw, y1, -hd, -hw, y1, -hd
-    );
-    for (let f = 0; f < 5; f++) {
-      const b = vOff + f * 4;
-      indices.push(b, b + 1, b + 2, b, b + 2, b + 3);
-    }
-    vOff += 20;
-  };
+  const shoulders = new THREE.SphereGeometry(0.24, 6, 4);
+  shoulders.scale(1.12, 0.45, 0.66);
+  shoulders.translate(0, 0.49, 0);
 
-  pushBox(0.46, 0.56, 0.24, 0.0);
-  pushBox(0.24, 0.25, 0.24, 0.58);
+  const head = new THREE.SphereGeometry(0.125, 6, 5);
+  head.scale(0.95, 1.08, 0.95);
+  head.translate(0, 0.67, 0);
 
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geo.setIndex(indices);
-  geo.computeVertexNormals();
-  return geo;
+  const merged = mergeSimpleGeometries([torso, shoulders, head]);
+  torso.dispose();
+  shoulders.dispose();
+  head.dispose();
+  return merged;
 }
 
 export interface CrowdBand {
@@ -237,11 +265,18 @@ export function createInstancedCrowdFromBands(
         '#include <begin_vertex>',
         `#include <begin_vertex>
          #ifdef USE_INSTANCING
-           float instPhase = instanceMatrix[3][0] * 0.17 + instanceMatrix[3][2] * 0.13;
-           float wave = sin(uCrowdTime * (2.6 + uCrowdExcite * 4.2) + instPhase);
-           float hop = max(0.0, wave) * (0.03 + uCrowdExcite * 0.22) * clamp(position.y, 0.0, 1.0);
-           transformed.y += hop;
-           transformed.x += cos(uCrowdTime * 1.9 + instPhase) * 0.02 * position.y;
+           vec2 instXZ = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
+           float instRand = fract(sin(dot(instXZ, vec2(12.9898, 78.233))) * 43758.5453);
+           float speed = 0.72 + instRand * 0.65;
+           float phase = instRand * 6.2831 + atan(instXZ.x, instXZ.y) * 1.4;
+           float wave = sin(uCrowdTime * (1.85 + uCrowdExcite * 3.1) * speed + phase);
+           float upperMask = smoothstep(0.08, 0.68, position.y);
+           // Natural subtle seated shift when calm; staggered cheering stand-ups on big hits
+           float cheerLift = max(0.0, wave) * (0.008 + uCrowdExcite * (0.06 + instRand * 0.085));
+           float rollingWave = pow(max(0.0, sin(uCrowdTime * 2.1 - atan(instXZ.x, instXZ.y) * 2.0)), 4.0) * uCrowdExcite * 0.06;
+           transformed.y += (cheerLift + rollingWave) * upperMask;
+           transformed.x += sin(uCrowdTime * 1.25 * speed + phase * 1.7) * (0.012 + uCrowdExcite * 0.018) * upperMask;
+           transformed.z += cos(uCrowdTime * 0.95 * speed + phase * 1.3) * 0.009 * upperMask;
          #endif`
       );
   };
@@ -326,32 +361,60 @@ export function createCrowdAtlasTexture(
     ctx.fillRect(0, (row + 1) * rowH - 2, w, 2);
   }
 
+  const skinTones = ['#C99778', '#A97155', '#8D5840', '#E0B496', '#6E4432'];
   let seed = seedInit;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
   for (let row = 0; row < rows; row++) {
-    for (let x = 3; x < w; x += 5) {
-      if (x % 128 < 12) continue;
-      if (rand() < 0.2) continue;
-      const sx = x + (rand() - 0.5) * 1.4;
-      const sy = row * rowH + 2.5 + rand() * 2;
+    const rowBaseY = row * rowH;
+    // Ambient occlusion shadow band behind seated/standing rows
+    ctx.fillStyle = 'rgba(4,8,16,0.44)';
+    ctx.fillRect(0, rowBaseY, w, rowH * 0.24);
+
+    for (let x = 3; x < w; x += 6) {
+      if (x % 128 < 13) continue;
+      if (rand() < 0.15) continue;
+      const sx = x + (rand() - 0.5) * 1.8;
+      const sy = rowBaseY + rowH * 0.56 + (rand() - 0.5) * 2.0;
+
+      // Grounded torso shadow + rounded shoulders
+      ctx.fillStyle = 'rgba(4,8,16,0.36)';
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 2.2, 3.0, Math.max(3.6, rowH * 0.27), 0, 0, Math.PI * 2);
+      ctx.fill();
+
       ctx.fillStyle = shirtPalette[Math.floor(rand() * shirtPalette.length)];
-      ctx.globalAlpha = 0.44 + rand() * 0.44;
-      ctx.fillRect(sx, sy, 3.2, Math.max(4, rowH * 0.36));
-      ctx.fillStyle = '#B98D72';
-      ctx.globalAlpha = 0.48 + rand() * 0.3;
-      ctx.fillRect(sx + 0.6, sy - 2.2, 2.0, 2.2);
+      ctx.globalAlpha = 0.62 + rand() * 0.34;
+      ctx.beginPath();
+      ctx.ellipse(sx, sy + 1.6, 2.7, Math.max(3.2, rowH * 0.23), 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Natural head circle + occasional sunlit cap/hair
+      ctx.fillStyle = skinTones[Math.floor(rand() * skinTones.length)];
+      ctx.globalAlpha = 0.8 + rand() * 0.18;
+      ctx.beginPath();
+      ctx.arc(sx, sy - Math.max(2.6, rowH * 0.16), 1.45, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (rand() > 0.64) {
+        ctx.fillStyle = rand() > 0.45 ? '#1E293B' : shirtPalette[Math.floor(rand() * shirtPalette.length)];
+        ctx.beginPath();
+        ctx.arc(sx, sy - Math.max(3.0, rowH * 0.19), 1.35, Math.PI, 0);
+        ctx.fill();
+      }
     }
   }
   ctx.globalAlpha = 1;
 
   for (let x = 0; x < w; x += 128) {
     ctx.fillStyle = aisleColor;
-    ctx.fillRect(x, 0, 10, h);
+    ctx.fillRect(x, 0, 11, h);
+    ctx.fillStyle = 'rgba(255,255,255,0.08)';
+    for (let s = 0; s < h; s += 8) ctx.fillRect(x, s, 11, 2);
     ctx.fillStyle = railColor;
-    ctx.fillRect(x + 4, 0, 2, h);
+    ctx.fillRect(x + 4.5, 0, 2, h);
   }
 
   const shade = ctx.createLinearGradient(0, 0, 0, h);
@@ -712,8 +775,14 @@ export function createBoundaryPerimeter(
     ? tracker.trackGeo(new THREE.CylinderGeometry(0.18, 0.26, 2.35, 3, 1).rotateZ(Math.PI / 2))
     : tracker.trackGeo(new THREE.BoxGeometry(2.55, 0.36, 0.38));
 
+  const cushionTex = tracker.trackTex(createBoundaryCushionTexture());
   const mat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.52, metalness: 0.08 })
+    new THREE.MeshStandardMaterial({
+      color: '#FFFFFF',
+      map: cushionTex,
+      roughness: 0.46,
+      metalness: 0.08,
+    })
   );
   const cushions = new THREE.InstancedMesh(geo, mat, cushionCount);
   const dummy = new THREE.Object3D();
@@ -734,6 +803,229 @@ export function createBoundaryPerimeter(
   g.add(cushions);
 
   return g;
+}
+
+function createBoundaryCushionTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 64);
+  grad.addColorStop(0, '#FFFFFF');
+  grad.addColorStop(0.45, '#ECEFF4');
+  grad.addColorStop(1, '#BCC6D4');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 256, 64);
+
+  // Subtle stitched seam ribs along vinyl padding
+  ctx.strokeStyle = 'rgba(15, 23, 42, 0.22)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(4, 4, 248, 56);
+  ctx.fillStyle = 'rgba(255,255,255,0.28)';
+  ctx.fillRect(8, 10, 240, 6);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createBarkTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#4A3625';
+  ctx.fillRect(0, 0, 128, 256);
+
+  let seed = 3217;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let i = 0; i < 65; i++) {
+    const x = rand() * 128;
+    const w = 2 + rand() * 5;
+    ctx.fillStyle = rand() > 0.45 ? 'rgba(28, 19, 12, 0.55)' : 'rgba(108, 86, 64, 0.42)';
+    ctx.fillRect(x, 0, w, 256);
+  }
+  // Organic bark fissure cracks + subtle moss flecks
+  for (let i = 0; i < 42; i++) {
+    const x = rand() * 128;
+    const y = rand() * 256;
+    ctx.strokeStyle = rand() > 0.86 ? 'rgba(66, 94, 48, 0.35)' : 'rgba(18, 12, 8, 0.6)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (rand() - 0.5) * 6, y + 18 + rand() * 34);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createFoliageTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#5D7C52';
+  ctx.fillRect(0, 0, 256, 256);
+
+  let seed = 8823;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  // Layered shaded inner clusters + sunlit leaf highlights (multiplies nicely with instanceColor!)
+  const tones = ['#3B5434', '#4F6C45', '#769868', '#95B784', '#B6D4A4', '#2F4529'];
+  for (let i = 0; i < 480; i++) {
+    const x = rand() * 256;
+    const y = rand() * 256;
+    const rx = 5 + rand() * 11;
+    const ry = 4 + rand() * 8;
+    ctx.fillStyle = tones[Math.floor(rand() * tones.length)];
+    ctx.globalAlpha = 0.65 + rand() * 0.3;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, rand() * Math.PI, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createConiferNeedleTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#385745';
+  ctx.fillRect(0, 0, 256, 256);
+
+  let seed = 5507;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  // Layered drooping bough shadows + fine needle strokes
+  for (let row = 0; row < 256; row += 18) {
+    ctx.fillStyle = 'rgba(12, 24, 18, 0.36)';
+    ctx.fillRect(0, row, 256, 5);
+  }
+  const tones = ['#233A2D', '#32503F', '#4E735D', '#769B84', '#9AC0A8'];
+  for (let i = 0; i < 650; i++) {
+    const x = rand() * 256;
+    const y = rand() * 256;
+    ctx.strokeStyle = tones[Math.floor(rand() * tones.length)];
+    ctx.lineWidth = 2 + rand() * 2;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (rand() - 0.5) * 10, y + 8 + rand() * 14);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createBuildingFacadeTexture(litColor: string): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#6A7A90';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle floor slab shading
+  for (let y = 0; y < 256; y += 16) {
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.42)';
+    ctx.fillRect(0, y, 256, 4);
+  }
+
+  let seed = 4721;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  for (let y = 4; y < 252; y += 16) {
+    for (let x = 4; x < 252; x += 14) {
+      const r = rand();
+      if (r > 0.72) {
+        ctx.fillStyle = litColor;
+        ctx.globalAlpha = 0.68 + rand() * 0.25;
+      } else if (r > 0.45) {
+        ctx.fillStyle = '#9BB8D4';
+        ctx.globalAlpha = 0.45;
+      } else {
+        ctx.fillStyle = '#1E293B';
+        ctx.globalAlpha = 0.78;
+      }
+      ctx.fillRect(x, y, 9, 10);
+    }
+  }
+  ctx.globalAlpha = 1;
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createMountainRockTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+
+  // Smooth elevation gradient: deep scrubby foothills -> rocky cliff face -> lighter weathered ridge
+  const g = ctx.createLinearGradient(0, 0, 0, 256);
+  g.addColorStop(0, '#D8DEE6');
+  g.addColorStop(0.28, '#9BA5B2');
+  g.addColorStop(0.68, '#6B7672');
+  g.addColorStop(1, '#3D4D42');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 512, 256);
+
+  let seed = 6101;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  // Horizontal geological cliff strata bands
+  for (let y = 0; y < 256; y += 6) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,255,255,0.08)' : 'rgba(15,23,35,0.16)';
+    ctx.fillRect(0, y, 512, 2 + rand() * 5);
+  }
+  // Diagonal rock gullies & crevices
+  for (let i = 0; i < 120; i++) {
+    const x = rand() * 512;
+    const y = rand() * 220;
+    ctx.strokeStyle = rand() > 0.38 ? 'rgba(18, 24, 34, 0.24)' : 'rgba(235, 240, 248, 0.14)';
+    ctx.lineWidth = 2 + rand() * 5;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + (rand() - 0.5) * 44, y + 36 + rand() * 88);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export type MastStyle = 'monopole' | 'curved_lords' | 'lattice_classic' | 'hex_modern';
@@ -913,8 +1205,14 @@ export function createSkylineInstanced(
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
+  const facadeTex = tracker.trackTex(createBuildingFacadeTexture(litColor));
   const bMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: buildingColor, roughness: 0.78, metalness: 0.25 })
+    new THREE.MeshStandardMaterial({
+      color: buildingColor,
+      map: facadeTex,
+      roughness: 0.62,
+      metalness: 0.35,
+    })
   );
   const wMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: litColor }));
   const boxGeo = tracker.trackGeo(new THREE.BoxGeometry(1, 1, 1));
@@ -939,11 +1237,11 @@ export function createSkylineInstanced(
     if (i % 3 === 0 && capIdx < capCount) {
       dummy.position.set(
         Math.sin(angle) * (dist - d * 0.49),
-        h * 0.86,
+        h * 0.88,
         -Math.cos(angle) * (dist - d * 0.49)
       );
       dummy.rotation.set(0, angle, 0);
-      dummy.scale.set(w * 0.74, 1.35, 0.35);
+      dummy.scale.set(w * 0.72, 1.15, 0.35);
       dummy.updateMatrix();
       caps.setMatrixAt(capIdx++, dummy.matrix);
     }
@@ -977,17 +1275,20 @@ export function createMountainArc(
     seed = (seed * 48271) % 2147483647;
     return (seed - 1) / 2147483646;
   };
+  const rockTex = tracker.trackTex(createMountainRockTexture());
   const mat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: baseColor,
+      map: rockTex,
       emissive: ridgeColor,
-      emissiveIntensity: 0.16,
-      roughness: 0.96,
+      emissiveIntensity: 0.14,
+      roughness: 0.94,
       metalness: 0.0,
-      flatShading: true,
+      flatShading: false,
     })
   );
   const positions: number[] = [];
+  const uvs: number[] = [];
   const indices: number[] = [];
 
   for (let i = 0; i <= segments; i++) {
@@ -1007,7 +1308,9 @@ export function createMountainArc(
     const x = Math.sin(angle) * radius;
     const z = -Math.cos(angle) * radius;
     positions.push(x, 0, z);
+    uvs.push(frac * 3, 1);
     positions.push(x * 1.07, Math.max(0.8, h), z * 1.07);
+    uvs.push(frac * 3, 0);
     if (i < segments) {
       const a = i * 2;
       const b = a + 1;
@@ -1019,6 +1322,7 @@ export function createMountainArc(
 
   const geo = tracker.trackGeo(new THREE.BufferGeometry());
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   const mesh = new THREE.Mesh(geo, mat);
@@ -1026,8 +1330,27 @@ export function createMountainArc(
   return mesh;
 }
 
+function attachFoliageWindShader(mat: THREE.MeshStandardMaterial, amplitude: number): void {
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = _stadiumWindUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uWindTime;`)
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         #ifdef USE_INSTANCING
+           float treePhase = instanceMatrix[3][0] * 0.19 + instanceMatrix[3][2] * 0.23;
+           float gust = sin(uWindTime * 1.35 + treePhase) * 0.7 + sin(uWindTime * 2.4 + treePhase * 1.7) * 0.3;
+           float canopyFlex = smoothstep(-3.0, 4.5, position.y);
+           transformed.x += gust * ${amplitude.toFixed(3)} * canopyFlex;
+           transformed.z += cos(uWindTime * 1.15 + treePhase) * ${(amplitude * 0.65).toFixed(3)} * canopyFlex;
+         #endif`
+      );
+  };
+}
+
 /**
- * Instanced composite broadleaf Oak trees (2 draw calls: trunks + rounded leafy crowns).
+ * Instanced composite broadleaf Oak trees (2 draw calls: furrowed bark trunks + multi-lobe textured leafy crowns with wind sway).
  */
 export function createOakTreesInstanced(
   tracker: ResourceTracker,
@@ -1038,12 +1361,35 @@ export function createOakTreesInstanced(
   const count = placements.length;
   if (count === 0) return g;
 
-  const trunkGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.45, 0.72, 5.2, 7));
-  const trunkMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#4B3621', roughness: 0.94 }));
+  const barkTex = tracker.trackTex(createBarkTexture());
+  const foliageTex = tracker.trackTex(createFoliageTexture());
+
+  const trunkGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.42, 0.78, 5.4, 8));
+  const trunkMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#9C826B', map: barkTex, roughness: 0.94 })
+  );
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
 
-  const crownGeo = tracker.trackGeo(new THREE.IcosahedronGeometry(4.4, 1));
-  const crownMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.9 }));
+  // Composite 4-lobe organic oak canopy merged into 1 single draw call
+  const l0 = new THREE.IcosahedronGeometry(3.5, 1);
+  l0.scale(1.18, 0.82, 1.1);
+  l0.translate(0, 0.2, 0);
+  const l1 = new THREE.IcosahedronGeometry(2.65, 1);
+  l1.translate(-2.3, -0.5, 0.9);
+  const l2 = new THREE.IcosahedronGeometry(2.5, 1);
+  l2.translate(2.4, -0.35, -0.7);
+  const l3 = new THREE.IcosahedronGeometry(2.3, 1);
+  l3.translate(0.4, 1.85, 0.4);
+  const crownGeo = tracker.trackGeo(mergeSimpleGeometries([l0, l1, l2, l3]));
+  l0.dispose();
+  l1.dispose();
+  l2.dispose();
+  l3.dispose();
+
+  const crownMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#FFFFFF', map: foliageTex, roughness: 0.88 })
+  );
+  attachFoliageWindShader(crownMat, 0.28);
   const crowns = new THREE.InstancedMesh(crownGeo, crownMat, count);
 
   const dummy = new THREE.Object3D();
@@ -1051,15 +1397,15 @@ export function createOakTreesInstanced(
 
   for (let i = 0; i < count; i++) {
     const p = placements[i];
-    dummy.position.set(p.x, 2.6 * p.scale, p.z);
+    dummy.position.set(p.x, 2.7 * p.scale, p.z);
     dummy.rotation.set(0, i * 1.1, 0);
     dummy.scale.set(p.scale, p.scale, p.scale);
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(p.x, 6.8 * p.scale, p.z);
+    dummy.position.set(p.x, 6.9 * p.scale, p.z);
     dummy.rotation.set(0, i * 1.7, 0);
-    dummy.scale.set(p.scale * 1.18, p.scale * 0.88, p.scale * 1.12);
+    dummy.scale.set(p.scale, p.scale, p.scale);
     dummy.updateMatrix();
     crowns.setMatrixAt(i, dummy.matrix);
     crowns.setColorAt(i, cols[i % cols.length]);
@@ -1074,7 +1420,7 @@ export function createOakTreesInstanced(
 }
 
 /**
- * Instanced conifer / Himalayan pine trees (2 draw calls: trunks + layered cones).
+ * Instanced conifer / Himalayan pine trees (2 draw calls: furrowed bark trunks + 3-tier layered needle boughs with wind sway).
  */
 export function createPineTreesInstanced(
   tracker: ResourceTracker,
@@ -1085,12 +1431,33 @@ export function createPineTreesInstanced(
   const count = placements.length;
   if (count === 0) return g;
 
-  const trunkGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.32, 0.55, 4.4, 6));
-  const trunkMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#3B2B1E', roughness: 0.94 }));
+  const barkTex = tracker.trackTex(createBarkTexture());
+  const needleTex = tracker.trackTex(createConiferNeedleTexture());
+
+  const trunkGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.28, 0.58, 4.8, 7));
+  const trunkMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#8A7058', map: barkTex, roughness: 0.94 })
+  );
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
 
-  const coneGeo = tracker.trackGeo(new THREE.ConeGeometry(3.2, 10.5, 7));
-  const coneMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.92 }));
+  // 3 stacked layered conifer bough tiers merged into 1 geometry
+  const c0 = new THREE.ConeGeometry(3.45, 5.2, 8);
+  c0.translate(0, -1.6, 0);
+  const c1 = new THREE.ConeGeometry(2.65, 4.8, 8);
+  c1.rotateY(0.4);
+  c1.translate(0, 1.35, 0);
+  const c2 = new THREE.ConeGeometry(1.75, 4.4, 8);
+  c2.rotateY(0.8);
+  c2.translate(0, 4.05, 0);
+  const coneGeo = tracker.trackGeo(mergeSimpleGeometries([c0, c1, c2]));
+  c0.dispose();
+  c1.dispose();
+  c2.dispose();
+
+  const coneMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#FFFFFF', map: needleTex, roughness: 0.9 })
+  );
+  attachFoliageWindShader(coneMat, 0.22);
   const cones = new THREE.InstancedMesh(coneGeo, coneMat, count);
 
   const dummy = new THREE.Object3D();
@@ -1098,14 +1465,14 @@ export function createPineTreesInstanced(
   for (let i = 0; i < count; i++) {
     const p = placements[i];
     const baseY = p.y ?? 0;
-    dummy.position.set(p.x, baseY + 2.2 * p.scale, p.z);
+    dummy.position.set(p.x, baseY + 2.4 * p.scale, p.z);
     dummy.rotation.set(0, i * 0.9, 0);
     dummy.scale.set(p.scale, p.scale, p.scale);
     dummy.updateMatrix();
     trunks.setMatrixAt(i, dummy.matrix);
 
-    dummy.position.set(p.x, baseY + 7.6 * p.scale, p.z);
-    dummy.scale.set(p.scale, p.scale * 1.15, p.scale);
+    dummy.position.set(p.x, baseY + 7.2 * p.scale, p.z);
+    dummy.scale.set(p.scale, p.scale * 1.06, p.scale);
     dummy.updateMatrix();
     cones.setMatrixAt(i, dummy.matrix);
     cones.setColorAt(i, cols[i % cols.length]);

@@ -36,7 +36,8 @@ const PINNED_CDN_FULL_MODEL =
 
 const WORKER_FRAME_TIMEOUT_MS = 2200;
 const WORKER_INIT_TIMEOUT_MS = 10000;
-const WORKER_MAX_BITMAP_WIDTH = 384;
+// Match MediaPipe PoseLandmarker native 256px input to cut bitmap transfer & Android inference lag
+const WORKER_MAX_BITMAP_WIDTH = 256;
 
 export interface PoseRunner {
   kind: 'worker' | 'main';
