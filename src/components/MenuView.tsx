@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Award,
   BarChart3,
@@ -19,6 +19,7 @@ import {
 import { HomeHero3D } from './HomeHero3D';
 import { FIELD_PRESETS, SCENARIOS, STADIUMS, TEAMS, getStadium } from '../game/data';
 import { soundEngine } from '../game/audio';
+import { fastTap } from '../utils/touchUtils';
 import type {
   ControlMode,
   Difficulty,
@@ -188,6 +189,17 @@ export function MenuView({
   const [navTab, setNavTab] = useState<HomeNavTab>('home');
   const [modal, setModal] = useState<HomeModal>(null);
   const [exitNotice, setExitNotice] = useState<string | null>(null);
+  const [heroReady, setHeroReady] = useState(false);
+
+  const handleHeroReady = useCallback(() => {
+    setHeroReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (heroReady) return;
+    const t = window.setTimeout(() => setHeroReady(true), 3200);
+    return () => window.clearTimeout(t);
+  }, [heroReady]);
 
   const activeStadium = getStadium(stadiumId);
   const progress = useMemo(() => getPlayerProgress(stats), [stats]);
@@ -295,7 +307,11 @@ export function MenuView({
   return (
     <div className="relative w-full h-[var(--app-height,100dvh)] overflow-hidden select-none bg-[#061B49] text-white">
       {/* LIVE 3D STADIUM & EXISTING REAL CRICKET PLAYER MODEL */}
-      <HomeHero3D stadiumId={stadiumId} fallbackImage={activeStadium.image} />
+      <HomeHero3D
+        stadiumId={stadiumId}
+        fallbackImage={activeStadium.image}
+        onReady={handleHeroReady}
+      />
 
       {/* Subtle readability gradient scrim (keeps right-side 3D player crisp) */}
       <div
@@ -318,7 +334,7 @@ export function MenuView({
           {/* Player Profile + Level */}
           <button
             type="button"
-            onClick={() => handleNavClick('stats')}
+            {...fastTap(() => handleNavClick('stats'))}
             className="ng-glass rounded-2xl px-2.5 py-1.5 flex items-center gap-2.5 min-w-0 max-w-[46%] sm:max-w-[210px] text-left cursor-pointer active:scale-[0.98] transition-transform"
           >
             <div className="w-9 h-9 rounded-full bg-gradient-to-b from-[#E2E8F0] to-[#94A3B8] border border-white/60 flex items-center justify-center shrink-0 shadow-inner">
@@ -368,10 +384,10 @@ export function MenuView({
 
             <button
               type="button"
-              onClick={() => {
+              {...fastTap(() => {
                 soundEngine.playClick();
                 onOpenSettings();
-              }}
+              })}
               aria-label="Open Settings"
               className="ng-glass w-10 h-10 rounded-xl flex items-center justify-center text-white hover:border-[#38BDF8]/70 active:scale-95 transition-all cursor-pointer"
             >
@@ -506,7 +522,7 @@ export function MenuView({
               <button
                 key={btn.id}
                 type="button"
-                onClick={btn.onClick}
+                {...fastTap(btn.onClick)}
                 className={`ng-menu-btn group w-full rounded-[18px] sm:rounded-[20px] border px-3 sm:px-4 py-2 sm:py-2.5 min-h-[52px] sm:min-h-[60px] flex items-center justify-between gap-2 text-left cursor-pointer ${btn.className}`}
               >
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 relative z-10">
@@ -563,7 +579,7 @@ export function MenuView({
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => handleNavClick(item.id)}
+                  {...fastTap(() => handleNavClick(item.id))}
                   className={`relative min-h-[48px] flex flex-col items-center justify-center gap-0.5 rounded-xl transition-colors cursor-pointer ${
                     active ? 'text-[#FACC15]' : 'text-slate-200/85 hover:text-white'
                   }`}
@@ -587,7 +603,7 @@ export function MenuView({
 
       {/* QUICK MATCH SETUP SHEET */}
       {modal === 'quick_match' && (
-        <div className="fixed inset-0 z-50 bg-[#030A1C]/72 backdrop-blur-sm flex items-end sm:items-center justify-center pt-safe pb-safe px-safe">
+        <div className="fixed inset-0 z-50 bg-[#030A1C]/82 flex items-end sm:items-center justify-center pt-safe pb-safe px-safe">
           <div className="ng-glass-strong w-full max-w-md max-h-[calc(var(--app-height,100dvh)-2rem)] overflow-y-auto rounded-3xl p-5 border border-[#FACC15]/45">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -596,9 +612,9 @@ export function MenuView({
               </div>
               <button
                 type="button"
-                onClick={() => setModal(null)}
+                {...fastTap(() => setModal(null))}
                 aria-label="Close"
-                className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-slate-200 hover:bg-white/20 cursor-pointer"
+                className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-slate-200 hover:bg-white/20 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -615,14 +631,14 @@ export function MenuView({
                       <button
                         key={st.id}
                         type="button"
-                        onClick={() => {
+                        {...fastTap(() => {
                           soundEngine.playClick();
                           onChangeStadium(st.id);
-                        }}
-                        className={`shrink-0 px-3 py-2 rounded-xl border font-semibold transition-all cursor-pointer ${
+                        })}
+                        className={`shrink-0 px-3.5 py-2.5 min-h-[40px] rounded-xl border font-semibold transition-all cursor-pointer ${
                           selected
                             ? 'bg-[#FACC15] border-[#FACC15] text-[#090F1B]'
-                            : 'bg-[#091834]/80 border-white/15 text-slate-200'
+                            : 'bg-[#091834]/85 border-white/15 text-slate-200'
                         }`}
                       >
                         {st.city}
@@ -674,8 +690,8 @@ export function MenuView({
                       <button
                         key={ov}
                         type="button"
-                        onClick={() => onChangeOvers(ov)}
-                        className={`py-2 rounded-lg font-mono-num font-bold border cursor-pointer ${
+                        {...fastTap(() => onChangeOvers(ov))}
+                        className={`py-2.5 min-h-[38px] rounded-lg font-mono-num font-bold border cursor-pointer ${
                           overs === ov
                             ? 'bg-[#78FF06] border-[#78FF06] text-[#090F1B]'
                             : 'bg-[#071530] border-white/15 text-slate-200'
@@ -693,8 +709,8 @@ export function MenuView({
                       <button
                         key={r}
                         type="button"
-                        onClick={() => onChangeStartRole(r)}
-                        className={`py-2 rounded-lg font-semibold capitalize border cursor-pointer ${
+                        {...fastTap(() => onChangeStartRole(r))}
+                        className={`py-2.5 min-h-[38px] rounded-lg font-semibold capitalize border cursor-pointer ${
                           startRole === r
                             ? 'bg-white border-white text-[#090F1B]'
                             : 'bg-[#071530] border-white/15 text-slate-200'
@@ -716,8 +732,8 @@ export function MenuView({
                       <button
                         key={d}
                         type="button"
-                        onClick={() => onUpdateSettings({ difficulty: d })}
-                        className={`py-2 rounded-lg font-semibold capitalize border cursor-pointer ${
+                        {...fastTap(() => onUpdateSettings({ difficulty: d }))}
+                        className={`py-2.5 min-h-[38px] rounded-lg font-semibold capitalize border cursor-pointer ${
                           settings.difficulty === d
                             ? 'bg-[#FACC15] border-[#FACC15] text-[#090F1B]'
                             : 'bg-[#071530] border-white/15 text-slate-200'
@@ -742,8 +758,8 @@ export function MenuView({
                       <button
                         key={m.id}
                         type="button"
-                        onClick={() => onUpdateSettings({ controlMode: m.id })}
-                        className={`py-2 rounded-lg font-semibold border cursor-pointer ${
+                        {...fastTap(() => onUpdateSettings({ controlMode: m.id }))}
+                        className={`py-2.5 min-h-[38px] rounded-lg font-semibold border cursor-pointer ${
                           settings.controlMode === m.id
                             ? 'bg-[#38BDF8] border-[#38BDF8] text-[#090F1B]'
                             : 'bg-[#071530] border-white/15 text-slate-200'
@@ -758,12 +774,12 @@ export function MenuView({
 
               {/* Field preset + 2 innings */}
               <div className="flex items-center justify-between gap-3 pt-1">
-                <label className="inline-flex items-center gap-2 cursor-pointer text-slate-200">
+                <label className="inline-flex items-center gap-2.5 py-1.5 cursor-pointer text-slate-200">
                   <input
                     type="checkbox"
                     checked={twoInnings}
                     onChange={(e) => onChangeTwoInnings(e.target.checked)}
-                    className="accent-[#78FF06] w-4 h-4"
+                    className="accent-[#78FF06] w-5 h-5"
                   />
                   Full 2-Innings
                 </label>
@@ -771,7 +787,7 @@ export function MenuView({
                 <select
                   value={fieldPreset}
                   onChange={(e) => onChangeFieldPreset(e.target.value as FieldPresetId)}
-                  className="rounded-xl bg-[#071530] border border-white/20 px-2.5 py-1.5 text-xs text-white"
+                  className="rounded-xl bg-[#071530] border border-white/20 px-2.5 py-2 min-h-[40px] text-xs text-white"
                 >
                   {(Object.keys(FIELD_PRESETS) as FieldPresetId[]).map((fp) => (
                     <option key={fp} value={fp}>
@@ -784,10 +800,10 @@ export function MenuView({
 
             <button
               type="button"
-              onClick={() => {
+              {...fastTap(() => {
                 setModal(null);
                 onLaunchQuickMatch();
-              }}
+              })}
               className="mt-5 w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-[#FDE047] via-[#FACC15] to-[#F59E0B] text-[#090F1B] font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_6px_22px_rgba(250,204,21,0.38)] active:scale-[0.98] transition-transform cursor-pointer"
             >
               <Play className="w-4 h-4 fill-current" />
@@ -799,7 +815,7 @@ export function MenuView({
 
       {/* PRACTICE MODE (NETS) SHEET */}
       {modal === 'practice' && (
-        <div className="fixed inset-0 z-50 bg-[#030A1C]/72 backdrop-blur-sm flex items-end sm:items-center justify-center pt-safe pb-safe px-safe">
+        <div className="fixed inset-0 z-50 bg-[#030A1C]/82 flex items-end sm:items-center justify-center pt-safe pb-safe px-safe">
           <div className="ng-glass-strong w-full max-w-md rounded-3xl p-5 border border-[#C084FC]/50">
             <div className="flex items-center justify-between mb-3">
               <div>
@@ -808,9 +824,9 @@ export function MenuView({
               </div>
               <button
                 type="button"
-                onClick={() => setModal(null)}
+                {...fastTap(() => setModal(null))}
                 aria-label="Close"
-                className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-slate-200 hover:bg-white/20 cursor-pointer"
+                className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-slate-200 hover:bg-white/20 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -825,10 +841,10 @@ export function MenuView({
                 <button
                   key={f.id}
                   type="button"
-                  onClick={() => {
+                  {...fastTap(() => {
                     setModal(null);
                     onLaunchNets(f.id);
-                  }}
+                  })}
                   className="rounded-2xl border border-[#C084FC]/50 bg-[#4C1D95]/45 hover:bg-[#6B21A8]/65 px-2.5 py-3.5 text-center transition-colors cursor-pointer"
                 >
                   <div className="text-sm font-extrabold text-white">{f.label}</div>
@@ -839,11 +855,11 @@ export function MenuView({
 
             <button
               type="button"
-              onClick={() => {
+              {...fastTap(() => {
                 setModal(null);
                 setNavTab('more');
-              }}
-              className="mt-4 w-full py-2.5 rounded-xl bg-white/10 border border-white/15 text-xs font-bold text-slate-100 hover:bg-white/15 cursor-pointer"
+              })}
+              className="mt-4 w-full py-3 min-h-[42px] rounded-xl bg-white/10 border border-white/15 text-xs font-bold text-slate-100 hover:bg-white/15 cursor-pointer"
             >
               Browse Match Scenarios ({stats.scenariosCompleted.length}/{SCENARIOS.length})
             </button>
@@ -853,7 +869,7 @@ export function MenuView({
 
       {/* EXIT CONFIRMATION SHEET */}
       {modal === 'exit' && (
-        <div className="fixed inset-0 z-50 bg-[#030A1C]/75 backdrop-blur-sm flex items-center justify-center pt-safe pb-safe px-safe">
+        <div className="fixed inset-0 z-50 bg-[#030A1C]/82 flex items-center justify-center pt-safe pb-safe px-safe">
           <div className="ng-glass-strong w-full max-w-xs rounded-3xl p-5 border border-[#F87171]/55 text-center">
             <div className="w-12 h-12 mx-auto rounded-2xl bg-[#991B1B]/60 border border-[#F87171]/55 flex items-center justify-center mb-3">
               <LogOut className="w-6 h-6 text-[#FEE2E2]" />
@@ -865,14 +881,14 @@ export function MenuView({
             <div className="mt-5 grid grid-cols-2 gap-2.5">
               <button
                 type="button"
-                onClick={() => setModal(null)}
+                {...fastTap(() => setModal(null))}
                 className="min-h-[44px] rounded-xl bg-white/10 border border-white/20 text-xs font-bold text-white cursor-pointer"
               >
                 Stay
               </button>
               <button
                 type="button"
-                onClick={handleConfirmExit}
+                {...fastTap(handleConfirmExit)}
                 className="min-h-[44px] rounded-xl bg-[#DC2626] border border-[#F87171]/70 text-xs font-bold text-white cursor-pointer"
               >
                 Exit
@@ -884,7 +900,7 @@ export function MenuView({
 
       {/* BOTTOM NAV: STATS PANEL */}
       {navTab === 'stats' && (
-        <div className="fixed inset-0 z-40 bg-[#030A1C]/72 backdrop-blur-sm flex items-end sm:items-center justify-center pt-safe pb-safe px-safe">
+        <div className="fixed inset-0 z-40 bg-[#030A1C]/82 flex items-end sm:items-center justify-center pt-safe pb-safe px-safe">
           <div className="ng-glass-strong w-full max-w-md max-h-[calc(var(--app-height,100dvh)-3rem)] overflow-y-auto rounded-3xl p-5 border border-[#38BDF8]/40">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -895,9 +911,9 @@ export function MenuView({
               </div>
               <button
                 type="button"
-                onClick={() => setNavTab('home')}
+                {...fastTap(() => setNavTab('home'))}
                 aria-label="Close Stats"
-                className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
+                className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -929,7 +945,7 @@ export function MenuView({
 
       {/* BOTTOM NAV: ACHIEVEMENTS PANEL */}
       {navTab === 'achievements' && (
-        <div className="fixed inset-0 z-40 bg-[#030A1C]/72 backdrop-blur-sm flex items-end sm:items-center justify-center pt-safe pb-safe px-safe">
+        <div className="fixed inset-0 z-40 bg-[#030A1C]/82 flex items-end sm:items-center justify-center pt-safe pb-safe px-safe">
           <div className="ng-glass-strong w-full max-w-md max-h-[calc(var(--app-height,100dvh)-3rem)] overflow-y-auto rounded-3xl p-5 border border-[#FACC15]/40">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -940,9 +956,9 @@ export function MenuView({
               </div>
               <button
                 type="button"
-                onClick={() => setNavTab('home')}
+                {...fastTap(() => setNavTab('home'))}
                 aria-label="Close Achievements"
-                className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
+                className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -997,7 +1013,7 @@ export function MenuView({
 
       {/* BOTTOM NAV: MORE GAMES (SCENARIOS & MODES) */}
       {navTab === 'more' && (
-        <div className="fixed inset-0 z-40 bg-[#030A1C]/72 backdrop-blur-sm flex items-end sm:items-center justify-center pt-safe pb-safe px-safe">
+        <div className="fixed inset-0 z-40 bg-[#030A1C]/82 flex items-end sm:items-center justify-center pt-safe pb-safe px-safe">
           <div className="ng-glass-strong w-full max-w-lg max-h-[calc(var(--app-height,100dvh)-3rem)] overflow-y-auto rounded-3xl p-5 border border-[#C084FC]/45">
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -1008,9 +1024,9 @@ export function MenuView({
               </div>
               <button
                 type="button"
-                onClick={() => setNavTab('home')}
+                {...fastTap(() => setNavTab('home'))}
                 aria-label="Close Scenarios"
-                className="w-9 h-9 rounded-xl bg-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
+                className="w-10 h-10 rounded-xl bg-white/10 flex items-center justify-center text-slate-200 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1024,10 +1040,10 @@ export function MenuView({
                   <button
                     key={sc.id}
                     type="button"
-                    onClick={() => {
+                    {...fastTap(() => {
                       setNavTab('home');
                       onLaunchScenario(sc);
-                    }}
+                    })}
                     className="rounded-2xl border border-white/15 bg-[#071530]/85 overflow-hidden text-left hover:border-[#78FF06]/60 transition-colors cursor-pointer flex flex-col"
                   >
                     <div className="relative h-20">
@@ -1056,6 +1072,24 @@ export function MenuView({
           </div>
         </div>
       )}
+
+      {/* UNIFIED SMOOTH LOADING COVER (fades out once stadium & hero striker are ready together) */}
+      <div
+        aria-hidden={heroReady}
+        className={`fixed inset-0 z-[60] bg-[#061B49] flex flex-col items-center justify-center transition-opacity duration-300 ease-out ${
+          heroReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
+        }`}
+      >
+        <div className="font-display text-5xl tracking-wider text-white">
+          NEXTGEN <span className="text-[#FACC15]">CRICKET</span>
+        </div>
+        <div className="mt-4 w-44 h-1.5 rounded-full bg-white/15 overflow-hidden">
+          <div className="ng-load-bar h-full w-1/2 rounded-full bg-gradient-to-r from-[#38BDF8] via-[#FACC15] to-[#78FF06]" />
+        </div>
+        <div className="mt-2.5 text-[11px] font-semibold tracking-[0.14em] uppercase text-sky-200/80">
+          Loading Stadium & Players
+        </div>
+      </div>
     </div>
   );
 }

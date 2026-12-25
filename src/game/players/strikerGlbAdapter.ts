@@ -245,6 +245,7 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
   let glbOrigTrousersTex: THREE.Texture | null = null;
   let glbOwnedJerseyTex: THREE.CanvasTexture | null = null;
   let glbOwnedTrousersTex: THREE.CanvasTexture | null = null;
+  const glbClonedKitMats: THREE.MeshStandardMaterial[] = [];
   let appliedGlbKey = '';
 
   const fallbackMats: PlayerMaterials = fallback.materials;
@@ -339,14 +340,14 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
       if (disposed) return;
       disposed = true;
       disposeOwnedRecoloredTextures();
-      if (glbOrigJerseyTex) {
-        glbOrigJerseyTex.dispose();
-        glbOrigJerseyTex = null;
+      // Do NOT dispose glbOrigJerseyTex / glbOrigTrousersTex — they belong to the
+      // shared master GLTF template cached in modelPreloader.
+      glbOrigJerseyTex = null;
+      glbOrigTrousersTex = null;
+      for (const m of glbClonedKitMats) {
+        m.dispose();
       }
-      if (glbOrigTrousersTex) {
-        glbOrigTrousersTex.dispose();
-        glbOrigTrousersTex = null;
-      }
+      glbClonedKitMats.length = 0;
       fallback.disposeInstance();
       if (glbContainer) {
         // Clear container hierarchy without disposing shared master template geometries
@@ -406,21 +407,42 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
 
                 if (mat instanceof THREE.MeshStandardMaterial) {
                   if (matName === 'mat_jersey') {
-                    glbJerseyMat = mat;
+                    const clonedMat = mat.clone();
+                    glbClonedKitMats.push(clonedMat);
+                    obj.material = clonedMat;
+                    glbJerseyMat = clonedMat;
                     glbOrigJerseyTex = mat.map;
                   } else if (matName === 'mat_trousers') {
-                    glbTrousersMat = mat;
+                    const clonedMat = mat.clone();
+                    glbClonedKitMats.push(clonedMat);
+                    obj.material = clonedMat;
+                    glbTrousersMat = clonedMat;
                     glbOrigTrousersTex = mat.map;
                   } else if (matName === 'mat_helmet_shell') {
-                    glbHelmetMat = mat;
+                    const clonedMat = mat.clone();
+                    glbClonedKitMats.push(clonedMat);
+                    obj.material = clonedMat;
+                    glbHelmetMat = clonedMat;
                   } else if (matName === 'mat_batting_pads') {
-                    glbPadMat = mat;
+                    const clonedMat = mat.clone();
+                    glbClonedKitMats.push(clonedMat);
+                    obj.material = clonedMat;
+                    glbPadMat = clonedMat;
                   } else if (matName === 'mat_glove_accent') {
-                    glbGloveAccentMat = mat;
+                    const clonedMat = mat.clone();
+                    glbClonedKitMats.push(clonedMat);
+                    obj.material = clonedMat;
+                    glbGloveAccentMat = clonedMat;
                   } else if (matName === 'mat_jersey_trim') {
-                    glbJerseyTrimMat = mat;
+                    const clonedMat = mat.clone();
+                    glbClonedKitMats.push(clonedMat);
+                    obj.material = clonedMat;
+                    glbJerseyTrimMat = clonedMat;
                   } else if (matName === 'mat_accent_cyan') {
-                    glbAccentCyanMat = mat;
+                    const clonedMat = mat.clone();
+                    glbClonedKitMats.push(clonedMat);
+                    obj.material = clonedMat;
+                    glbAccentCyanMat = clonedMat;
                   }
                 }
               }
@@ -472,7 +494,12 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
             root.remove(fallbackContainer);
             root.add(nextContainer);
 
-            opts.onGlbLoaded?.(rig);
+            if (opts.onGlbLoaded) {
+              const notify = opts.onGlbLoaded;
+              queueMicrotask(() => {
+                if (!disposed) notify(rig);
+              });
+            }
     };
 
     const syncGltf = getLoadedMasterGltfSync(url);

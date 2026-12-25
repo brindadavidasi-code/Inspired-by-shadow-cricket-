@@ -6,6 +6,7 @@ import { ResultsView } from './components/ResultsView';
 import { TournamentView } from './components/TournamentView';
 import { soundEngine } from './game/audio';
 import { preloadAllPlayerModels } from './game/players/modelPreloader';
+import { fastTap } from './utils/touchUtils';
 import {
   TEAMS,
   getTeam,
@@ -382,13 +383,14 @@ export default function App() {
 
       {/* SETTINGS MODAL */}
       {showSettingsModal && (
-        <div className="fixed inset-0 z-50 bg-[#090F1B]/80 backdrop-blur-md flex items-center justify-center pt-safe pb-safe px-safe">
+        <div className="fixed inset-0 z-50 bg-[#090F1B]/88 flex items-center justify-center pt-safe pb-safe px-safe">
           <div className="w-full max-w-md max-h-[calc(var(--app-height,100dvh)-2rem)] overflow-y-auto rounded-2xl border border-white/15 bg-[#0F192E] p-5 sm:p-6">
             <div className="flex items-center justify-between mb-5">
               <h2 className="font-display text-3xl text-white">Settings</h2>
               <button
-                onClick={() => setShowSettingsModal(false)}
-                className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                type="button"
+                {...fastTap(() => setShowSettingsModal(false))}
+                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -401,8 +403,9 @@ export default function App() {
                   {(['RHB', 'LHB'] as const).map((h) => (
                     <button
                       key={h}
-                      onClick={() => updateSettings({ handedness: h })}
-                      className={`px-3 py-1.5 rounded text-xs font-mono-num font-bold cursor-pointer ${
+                      type="button"
+                      {...fastTap(() => updateSettings({ handedness: h }))}
+                      className={`px-3.5 py-2 min-h-[38px] rounded text-xs font-mono-num font-bold cursor-pointer ${
                         settings.handedness === h
                           ? 'bg-[#78FF06] text-[#090F1B]'
                           : 'bg-white/10 text-slate-300'
@@ -425,8 +428,8 @@ export default function App() {
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => updateSettings({ controlMode: m.id })}
-                      className={`px-2.5 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                      {...fastTap(() => updateSettings({ controlMode: m.id }))}
+                      className={`px-3 py-2 min-h-[38px] rounded text-xs font-bold cursor-pointer ${
                         settings.controlMode === m.id ? 'bg-[#78FF06] text-[#090F1B]' : 'bg-white/10 text-slate-300'
                       }`}
                     >
@@ -439,8 +442,9 @@ export default function App() {
               <div className="flex items-center justify-between">
                 <span className="text-sm text-slate-200">Pitch Bounce Ring</span>
                 <button
-                  onClick={() => updateSettings({ showBounceRing: !settings.showBounceRing })}
-                  className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                  type="button"
+                  {...fastTap(() => updateSettings({ showBounceRing: !settings.showBounceRing }))}
+                  className={`px-4 py-2 min-h-[38px] rounded text-xs font-bold cursor-pointer ${
                     settings.showBounceRing ? 'bg-[#78FF06] text-[#090F1B]' : 'bg-white/10 text-slate-300'
                   }`}
                 >
@@ -451,8 +455,9 @@ export default function App() {
               <div className="flex items-center justify-between">
                 <span className="text-sm text-slate-200">SFX Audio</span>
                 <button
-                  onClick={() => updateSettings({ soundEnabled: !settings.soundEnabled })}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded bg-white/10 text-xs font-semibold text-white cursor-pointer"
+                  type="button"
+                  {...fastTap(() => updateSettings({ soundEnabled: !settings.soundEnabled }))}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded bg-white/10 text-xs font-semibold text-white cursor-pointer"
                 >
                   {settings.soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-[#78FF06]" /> : <VolumeX className="w-3.5 h-3.5 text-slate-400" />}
                   {settings.soundEnabled ? 'Enabled' : 'Muted'}
@@ -462,8 +467,9 @@ export default function App() {
               <div className="flex items-center justify-between">
                 <span className="text-sm text-slate-200">Stadium Crowd Ambience</span>
                 <button
-                  onClick={() => updateSettings({ crowdEnabled: !settings.crowdEnabled })}
-                  className={`px-3 py-1.5 rounded text-xs font-bold cursor-pointer ${
+                  type="button"
+                  {...fastTap(() => updateSettings({ crowdEnabled: !settings.crowdEnabled }))}
+                  className={`px-4 py-2 min-h-[38px] rounded text-xs font-bold cursor-pointer ${
                     settings.crowdEnabled ? 'bg-[#78FF06] text-[#090F1B]' : 'bg-white/10 text-slate-300'
                   }`}
                 >
@@ -473,8 +479,9 @@ export default function App() {
             </div>
 
             <button
-              onClick={() => setShowSettingsModal(false)}
-              className="mt-6 w-full py-2.5 rounded-lg bg-[#78FF06] text-[#090F1B] font-bold text-sm cursor-pointer"
+              type="button"
+              {...fastTap(() => setShowSettingsModal(false))}
+              className="mt-6 w-full py-3 min-h-[46px] rounded-lg bg-[#78FF06] text-[#090F1B] font-bold text-sm cursor-pointer"
             >
               Done
             </button>

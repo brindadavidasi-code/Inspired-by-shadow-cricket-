@@ -103,6 +103,7 @@ import type {
 } from '../game/types';
 import { CalibrationOverlay } from './CalibrationOverlay';
 import { WagonWheel } from './WagonWheel';
+import { fastTap } from '../utils/touchUtils';
 
 interface MatchViewProps {
   config: MatchConfig;
@@ -2528,20 +2529,20 @@ export function MatchView({
               {role === 'batting' && (
                 <button
                   type="button"
-                  onClick={() =>
+                  {...fastTap(() =>
                     onUpdateSettings({ handedness: settings.handedness === 'RHB' ? 'LHB' : 'RHB' })
-                  }
+                  )}
                   title="Switch batting handedness"
-                  className="px-2 py-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-[10px] font-mono-num font-bold text-slate-200 cursor-pointer"
+                  className="px-2.5 py-2 min-h-[36px] rounded-lg bg-[#090F1B]/92 border border-white/12 text-[10px] font-mono-num font-bold text-slate-200 cursor-pointer"
                 >
                   {settings.handedness}
                 </button>
               )}
               <button
                 type="button"
-                onClick={() => setShowFieldRadar((v) => !v)}
+                {...fastTap(() => setShowFieldRadar((v) => !v))}
                 aria-label="Toggle field radar"
-                className={`p-2 rounded-lg border cursor-pointer ${
+                className={`p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border cursor-pointer ${
                   showFieldRadar
                     ? 'bg-[#78FF06]/20 border-[#78FF06]/70 text-[#78FF06]'
                     : 'bg-[#090F1B]/92 border-white/12 text-slate-200'
@@ -2551,17 +2552,17 @@ export function MatchView({
               </button>
               <button
                 type="button"
-                onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
+                {...fastTap(() => onUpdateSettings({ soundEnabled: !settings.soundEnabled }))}
                 aria-label="Toggle sound"
-                className="p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 cursor-pointer"
+                className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 cursor-pointer"
               >
                 {settings.soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
               </button>
               <button
                 type="button"
-                onClick={() => setPaused((p) => !p)}
+                {...fastTap(() => setPaused((p) => !p))}
                 aria-label="Pause match"
-                className="p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 cursor-pointer"
+                className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 cursor-pointer"
               >
                 <Pause className="w-3.5 h-3.5" />
               </button>
@@ -2625,8 +2626,8 @@ export function MatchView({
                 <button
                   key={m.id}
                   type="button"
-                  onClick={() => switchControlMode(m.id)}
-                  className={`px-2 py-1 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
+                  {...fastTap(() => switchControlMode(m.id))}
+                  className={`px-2.5 py-1.5 min-h-[32px] rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                     controlMode === m.id
                       ? 'bg-[#78FF06] text-[#090F1B]'
                       : 'text-slate-300 hover:text-white'
@@ -2669,7 +2670,7 @@ export function MatchView({
               <button
                 key={m.id}
                 type="button"
-                onClick={() => switchControlMode(m.id)}
+                {...fastTap(() => switchControlMode(m.id))}
                 className={`px-2 py-1.5 rounded-md font-semibold transition-colors cursor-pointer whitespace-nowrap ${
                   controlMode === m.id
                     ? 'bg-[#78FF06] text-[#090F1B]'
@@ -2684,7 +2685,7 @@ export function MatchView({
           {cameraActive && (
             <button
               type="button"
-              onClick={handleRecalibrate}
+              {...fastTap(handleRecalibrate)}
               title="Recalibrate camera stance"
               className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0F261A]/94 border border-[#78FF06]/60 text-[#78FF06] text-xs font-semibold cursor-pointer"
             >
@@ -2695,9 +2696,9 @@ export function MatchView({
           {role === 'batting' && (
             <button
               type="button"
-              onClick={() =>
+              {...fastTap(() =>
                 onUpdateSettings({ handedness: settings.handedness === 'RHB' ? 'LHB' : 'RHB' })
-              }
+              )}
               title="Switch batting handedness"
               className="px-2.5 py-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-xs font-mono-num font-bold text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
             >
@@ -2707,7 +2708,7 @@ export function MatchView({
 
           <button
             type="button"
-            onClick={() => setShowFieldRadar((v) => !v)}
+            {...fastTap(() => setShowFieldRadar((v) => !v))}
             aria-label="Toggle field radar"
             title="Toggle Field Radar"
             className={`p-2 rounded-lg border transition-colors cursor-pointer ${
@@ -2721,7 +2722,7 @@ export function MatchView({
 
           <button
             type="button"
-            onClick={() => onUpdateSettings({ soundEnabled: !settings.soundEnabled })}
+            {...fastTap(() => onUpdateSettings({ soundEnabled: !settings.soundEnabled }))}
             aria-label="Toggle sound"
             className="p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
           >
@@ -2730,7 +2731,7 @@ export function MatchView({
 
           <button
             type="button"
-            onClick={() => setPaused((p) => !p)}
+            {...fastTap(() => setPaused((p) => !p))}
             aria-label="Pause match"
             className="p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
           >
@@ -3628,8 +3629,8 @@ export function MatchView({
                       <button
                         key={s}
                         type="button"
-                        onClick={() => setBowlingSide(s)}
-                        className={`px-2 py-1.5 rounded text-[11px] sm:text-xs font-medium capitalize cursor-pointer ${
+                        {...fastTap(() => setBowlingSide(s))}
+                        className={`px-2.5 py-2 min-h-[36px] rounded text-[11px] sm:text-xs font-medium capitalize cursor-pointer ${
                           bowlingSide === s
                             ? 'bg-white text-[#090F1B]'
                             : 'bg-white/10 text-slate-300 hover:text-white'
@@ -3648,7 +3649,9 @@ export function MatchView({
                   </div>
                   <button
                     type="button"
-                    onClick={startReleaseMeter}
+                    {...fastTap(() => {
+                      if (phaseUi === 'bowling_target') startReleaseMeter();
+                    })}
                     disabled={phaseUi !== 'bowling_target'}
                     className="px-3.5 py-1.5 min-h-[38px] rounded-lg bg-[#78FF06] text-[#090F1B] font-bold text-xs disabled:opacity-40 cursor-pointer shrink-0"
                   >
@@ -3661,8 +3664,8 @@ export function MatchView({
                     <button
                       key={d.kind}
                       type="button"
-                      onClick={() => selectBowlDelivery(d.kind)}
-                      className={`px-1.5 sm:px-2.5 py-1.5 rounded-md text-[11px] sm:text-xs font-medium border transition-colors cursor-pointer truncate text-center ${
+                      {...fastTap(() => selectBowlDelivery(d.kind))}
+                      className={`px-1.5 sm:px-2.5 py-2 min-h-[36px] rounded-md text-[11px] sm:text-xs font-medium border transition-colors cursor-pointer truncate text-center ${
                         selectedBowlKind === d.kind
                           ? d.style === 'spin'
                             ? 'bg-sky-500/20 border-sky-400 text-sky-200'
@@ -3972,8 +3975,8 @@ export function MatchView({
                     <button
                       key={m.id}
                       type="button"
-                      onClick={() => switchControlMode(m.id)}
-                      className={`py-2 rounded-lg text-xs font-medium border cursor-pointer ${
+                      {...fastTap(() => switchControlMode(m.id))}
+                      className={`py-2.5 min-h-[38px] rounded-lg text-xs font-medium border cursor-pointer ${
                         controlMode === m.id
                           ? 'bg-[#78FF06]/15 border-[#78FF06] text-[#78FF06]'
                           : 'bg-white/5 border-white/10 text-slate-300'
@@ -4003,12 +4006,12 @@ export function MatchView({
                         key={fp}
                         type="button"
                         disabled={ppLocked}
-                        onClick={() => {
+                        {...fastTap(() => {
                           if (ppLocked) return;
                           simRef.current.fieldPreset = fp;
                           setFieldPreset(fp);
-                        }}
-                        className={`py-2 rounded-lg text-xs font-medium border ${
+                        })}
+                        className={`py-2.5 min-h-[38px] rounded-lg text-xs font-medium border ${
                           ppLocked
                             ? 'bg-white/5 border-white/5 text-slate-500 opacity-50 cursor-not-allowed'
                             : fieldPreset === fp
@@ -4027,8 +4030,8 @@ export function MatchView({
                 <span className="text-slate-300">Pitch Bounce Ring</span>
                 <button
                   type="button"
-                  onClick={() => onUpdateSettings({ showBounceRing: !settings.showBounceRing })}
-                  className={`px-3 py-1 rounded text-xs font-semibold cursor-pointer ${
+                  {...fastTap(() => onUpdateSettings({ showBounceRing: !settings.showBounceRing }))}
+                  className={`px-4 py-2 min-h-[36px] rounded text-xs font-semibold cursor-pointer ${
                     settings.showBounceRing ? 'bg-[#78FF06] text-[#090F1B]' : 'bg-white/10 text-slate-300'
                   }`}
                 >
@@ -4040,8 +4043,8 @@ export function MatchView({
                 <span className="text-slate-300">Flip Camera Direction (L↔R)</span>
                 <button
                   type="button"
-                  onClick={() => onUpdateSettings({ cameraInvertX: !settings.cameraInvertX })}
-                  className={`px-3 py-1 rounded text-xs font-mono-num font-semibold cursor-pointer ${
+                  {...fastTap(() => onUpdateSettings({ cameraInvertX: !settings.cameraInvertX }))}
+                  className={`px-4 py-2 min-h-[36px] rounded text-xs font-mono-num font-semibold cursor-pointer ${
                     settings.cameraInvertX ? 'bg-amber-400 text-[#090F1B]' : 'bg-white/10 text-slate-300'
                   }`}
                 >
@@ -4053,8 +4056,8 @@ export function MatchView({
                 <span className="text-slate-400">Developer Overlay (DBG)</span>
                 <button
                   type="button"
-                  onClick={() => setShowDebugOverlay((v) => !v)}
-                  className={`px-3 py-1 rounded text-xs font-mono-num font-semibold cursor-pointer ${
+                  {...fastTap(() => setShowDebugOverlay((v) => !v))}
+                  className={`px-4 py-2 min-h-[36px] rounded text-xs font-mono-num font-semibold cursor-pointer ${
                     showDebugOverlay ? 'bg-cyan-400 text-[#090F1B]' : 'bg-white/10 text-slate-300'
                   }`}
                 >
@@ -4066,7 +4069,7 @@ export function MatchView({
             <div className="space-y-2">
               <button
                 type="button"
-                onClick={() => setPaused(false)}
+                {...fastTap(() => setPaused(false))}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 min-h-[46px] rounded-lg bg-[#78FF06] text-[#090F1B] font-semibold text-sm cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
@@ -4074,7 +4077,7 @@ export function MatchView({
               </button>
               <button
                 type="button"
-                onClick={onRestart}
+                {...fastTap(onRestart)}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 min-h-[46px] rounded-lg bg-white/10 text-white font-medium text-sm hover:bg-white/15 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -4082,7 +4085,7 @@ export function MatchView({
               </button>
               <button
                 type="button"
-                onClick={() => {
+                {...fastTap(() => {
                   if (config.mode === 'nets') {
                     finishMatch(
                       simRef.current.playerRuns,
@@ -4096,7 +4099,7 @@ export function MatchView({
                   } else {
                     onExit();
                   }
-                }}
+                })}
                 className="w-full inline-flex items-center justify-center gap-2 py-2.5 min-h-[46px] rounded-lg border border-white/12 text-slate-300 hover:text-white font-medium text-sm cursor-pointer"
               >
                 <Home className="w-4 h-4" />

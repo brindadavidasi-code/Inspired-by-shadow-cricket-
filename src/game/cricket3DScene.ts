@@ -576,17 +576,20 @@ export function createStrikerBatterRig(
   const ownsAssets = !sharedAssets;
   const assets = sharedAssets ?? createSharedPlayerAssets();
 
+  let rig!: StrikerBatterRig;
   const hybrid = createHybridStrikerRig({
     willowTex,
     assets,
     shadowMaterial: sharedShadowMat,
     forceProceduralFallback: options?.forceProceduralFallback,
     onGlbLoaded: () => {
-      options?.onGlbLoaded?.(rig);
+      if (rig) {
+        options?.onGlbLoaded?.(rig);
+      }
     },
   });
 
-  const rig: StrikerBatterRig = {
+  rig = {
     root: hybrid.root,
     get body() {
       return hybrid.body;

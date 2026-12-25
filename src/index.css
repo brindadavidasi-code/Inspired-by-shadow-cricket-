@@ -21,8 +21,9 @@
     -webkit-tap-highlight-color: transparent;
   }
 
-  button, a, [role="button"] {
+  button, a, label, select, input, [role="button"] {
     touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
   }
 }
 
@@ -112,6 +113,42 @@
 
 .ng-menu-btn:active {
   transform: scale(0.975);
+}
+
+/* On mobile/Android touch devices, avoid stacked backdrop-filter blur over the live 3D
+   WebGL canvas — heavy blur stalls the compositor and causes delayed/missed taps. */
+@media (hover: none) and (pointer: coarse) {
+  .ng-glass {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: linear-gradient(
+      135deg,
+      rgba(16, 36, 72, 0.84) 0%,
+      rgba(7, 18, 40, 0.90) 100%
+    );
+  }
+  .ng-glass-strong {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: linear-gradient(
+      180deg,
+      rgba(13, 30, 60, 0.92) 0%,
+      rgba(6, 15, 34, 0.96) 100%
+    );
+  }
+  .ng-menu-btn {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+@keyframes ngLoadSlide {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+.ng-load-bar {
+  animation: ngLoadSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 .pt-safe-home {

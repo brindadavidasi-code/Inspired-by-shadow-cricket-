@@ -76,10 +76,7 @@ export function preloadAllPlayerModels(): void {
   if (preloaderStarted || typeof window === 'undefined') return;
   preloaderStarted = true;
 
-  // Priority 1: Striker GLB for Home Screen
-  getOrLoadMasterGltf(ALL_MODEL_URLS.striker).catch(() => {});
-
-  // Priority 2: Preload other models in background so they are ready before a match starts
+  // Priority 1: Load Striker GLB alone first so HomeHero3D & Stadium render smoothly on slow phones
   const secondaryUrls = [
     ALL_MODEL_URLS.bowler,
     ALL_MODEL_URLS.fielder,
@@ -88,18 +85,28 @@ export function preloadAllPlayerModels(): void {
     ALL_MODEL_URLS.umpire,
   ];
 
-  const loadSecondary = () => {
-    secondaryUrls.forEach((url, i) => {
-      // Stagger slightly (100ms) to leave main thread responsive for initial UI interactions
-      setTimeout(() => {
-        getOrLoadMasterGltf(url).catch(() => {});
-      }, i * 120);
-    });
+  const scheduleIdle = (fn: () => void, delayMs = 180) => {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(() => fn(), { timeout: 1500 });
+    } else {
+      window.setTimeout(fn, delayMs);
+    }
   };
 
-  if (typeof window.requestIdleCallback === 'function') {
-    window.requestIdleCallback(loadSecondary, { timeout: 1500 });
-  } else {
-    setTimeout(loadSecondary, 250);
-  }
+  // Load secondary models one at a time after the striker finishes so they never fight
+  // for bandwidth, GLTF parsing CPU, or GPU upload memory during initial app open.
+  const loadNext = (index: number) => {
+    if (index >= secondaryUrls.length) return;
+    getOrLoadMasterGltf(secondaryUrls[index])
+      .catch(() => {})
+      .finally(() => {
+        scheduleIdle(() => loadNext(index + 1), 220);
+      });
+  };
+
+  getOrLoadMasterGltf(ALL_MODEL_URLS.striker)
+    .catch(() => {})
+    .finally(() => {
+      window.setTimeout(() => scheduleIdle(() => loadNext(0), 250), 350);
+    });
 }

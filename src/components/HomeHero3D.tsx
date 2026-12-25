@@ -10,6 +10,7 @@ import {
   createSoftShadowTexture,
   createStadiumEnvironment,
   getTonePalette,
+  type StadiumEnvironmentController,
   type TonePalette,
 } from '../game/stadiumEnvironment';
 import type { StadiumId } from '../game/types';
@@ -17,6 +18,7 @@ import type { StadiumId } from '../game/types';
 interface HomeHero3DProps {
   stadiumId?: StadiumId;
   fallbackImage?: string;
+  onReady?: () => void;
 }
 
 function createJerseyBackTexture(): THREE.CanvasTexture {
@@ -51,8 +53,16 @@ function createJerseyBackTexture(): THREE.CanvasTexture {
  * Fully disposes all WebGL resources on unmount so gameplay & camera tracking
  * have 100% GPU headroom.
  */
-export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DProps) {
+export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage, onReady }: HomeHero3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const stadiumEnvRef = useRef<StadiumEnvironmentController | null>(null);
+  const heroPaletteRef = useRef<Partial<TonePalette> | null>(null);
+  const initialStadiumRef = useRef<StadiumId>(stadiumId);
+  const onReadyRef = useRef<(() => void) | undefined>(onReady);
+  onReadyRef.current = onReady;
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
 
   useEffect(() => {
     const mountEl = mountRef.current;
@@ -62,6 +72,13 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
     let rafId = 0;
     let fenceTimer: ReturnType<typeof setTimeout> | null = null;
     let pauseTimer: ReturnType<typeof setTimeout> | null = null;
+    let readyFired = false;
+
+    const notifyReady = () => {
+      if (readyFired || disposed) return;
+      readyFired = true;
+      onReadyRef.current?.();
+    };
 
     let renderer: THREE.WebGLRenderer;
     try {
@@ -71,12 +88,14 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
         alpha: false,
       });
     } catch {
+      notifyReady();
       return;
     }
 
     const gl = renderer.getContext();
     if (!gl) {
       renderer.dispose();
+      notifyReady();
       return;
     }
 
@@ -187,20 +206,31 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
       skyTone: 'dusk',
     };
 
-    const stadiumEnv = createStadiumEnvironment({
-      scene,
-      renderer,
-      hemiLight,
-      sunLight: keyLight,
-      rimLight,
-      maxAniso,
-      includePitch: false,
-      includeSightscreen: false,
-      includeMarkings: false,
-      crowdCount: 768,
-      initialStadiumId: stadiumId,
-      initialPaletteOverride: heroPaletteOverride,
-    });
+    heroPaletteRef.current = heroPaletteOverride;
+    rendererRef.current = renderer;
+    sceneRef.current = scene;
+    cameraRef.current = camera;
+
+    let stadiumEnv: StadiumEnvironmentController | null = null;
+    try {
+      stadiumEnv = createStadiumEnvironment({
+        scene,
+        renderer,
+        hemiLight,
+        sunLight: keyLight,
+        rimLight,
+        maxAniso,
+        includePitch: false,
+        includeSightscreen: false,
+        includeMarkings: false,
+        crowdCount: 768,
+        initialStadiumId: initialStadiumRef.current,
+        initialPaletteOverride: heroPaletteOverride,
+      });
+      stadiumEnvRef.current = stadiumEnv;
+    } catch (err) {
+      console.error('HomeHero3D stadium init failed:', err);
+    }
 
     // Soft radial contact shadow shared with player rig
     const softShadowTex = ownTex(createSoftShadowTexture());
@@ -215,7 +245,9 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
     const willowTex = ownTex(createWillowTexture());
     let backPrint: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
 
+    let striker!: ReturnType<typeof createStrikerBatterRig>;
     const applyHeroPose = () => {
+      if (!striker) return;
       if (striker.isGlbActive && striker.glbRestPose) {
         const rest = striker.glbRestPose;
         if (backPrint) backPrint.visible = false; // GLB jersey texture already has NEXTGEN 18 baked in
@@ -257,30 +289,30 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
     };
 
     let fallbackRevealTimer: ReturnType<typeof setTimeout> | null = null;
-    const striker = createStrikerBatterRig(willowTex, actorShadowMat, undefined, {
+    striker = createStrikerBatterRig(willowTex, actorShadowMat, undefined, {
       onGlbLoaded: () => {
-        if (disposed) return;
+        if (disposed || !striker) return;
         if (fallbackRevealTimer) {
           clearTimeout(fallbackRevealTimer);
           fallbackRevealTimer = null;
         }
         applyHeroPose();
         striker.root.visible = true;
-        if (reducedMotion) {
-          renderer.render(scene, camera);
-        }
+        renderer.render(scene, camera);
+        notifyReady();
       },
     });
-    // Hide the procedural placeholder while the approved GLB loads so the Home screen never flashes/swaps models
-    striker.root.visible = false;
-    fallbackRevealTimer = setTimeout(() => {
-      if (!disposed && !striker.isGlbActive) {
-        striker.root.visible = true;
-        if (reducedMotion) {
+    // Hide placeholder only while the approved GLB is still downloading (never hide a cached GLB)
+    striker.root.visible = striker.isGlbActive;
+    if (!striker.isGlbActive) {
+      fallbackRevealTimer = setTimeout(() => {
+        if (!disposed && striker) {
+          striker.root.visible = true;
           renderer.render(scene, camera);
+          notifyReady();
         }
-      }
-    }, 4000);
+      }, 2800);
+    }
 
     // Rear jersey print decal (NEXTGEN / 18) for procedural fallback ONLY (hidden once GLB loads)
     const jerseyBackTex = ownTex(createJerseyBackTexture());
@@ -410,12 +442,15 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
         camera.position.x = camBasePos.x + Math.sin(elapsed * 0.42) * 0.07;
         camera.position.y = camBasePos.y + Math.sin(elapsed * 0.6) * 0.025;
         camera.lookAt(camTarget);
-        stadiumEnv.updateAtmosphere(elapsed, 0.14);
+        stadiumEnv?.updateAtmosphere(elapsed, 0.14);
       } else {
-        stadiumEnv.updateAtmosphere(0, 0.06);
+        stadiumEnv?.updateAtmosphere(0, 0.06);
       }
 
       renderer.render(scene, camera);
+      if (striker.isGlbActive) {
+        notifyReady();
+      }
 
       if (reducedMotion) {
         return; // Single crisp frame when reduced motion is requested
@@ -436,6 +471,11 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
 
     return () => {
       disposed = true;
+      stadiumEnvRef.current = null;
+      heroPaletteRef.current = null;
+      rendererRef.current = null;
+      sceneRef.current = null;
+      cameraRef.current = null;
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       if (rafId) cancelAnimationFrame(rafId);
@@ -443,12 +483,13 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
       if (pauseTimer) clearTimeout(pauseTimer);
       if (fallbackRevealTimer) clearTimeout(fallbackRevealTimer);
 
-      stadiumEnv.dispose();
+      stadiumEnv?.dispose();
       if (backPrint) {
         backPrint.parent?.remove(backPrint);
         backPrint.geometry.dispose();
         backPrint.material.dispose();
       }
+      scene.remove(striker.root);
       striker.dispose();
       actorShadowMat.dispose();
       envTarget?.dispose();
@@ -480,6 +521,21 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage }: HomeHero3DPr
         mountEl.removeChild(renderer.domElement);
       }
     };
+  }, []);
+
+  // Swap stadium architecture smoothly in-place without tearing down WebGL context or striker GLB
+  useEffect(() => {
+    const env = stadiumEnvRef.current;
+    const palette = heroPaletteRef.current;
+    if (!env || !palette) return;
+    try {
+      env.applyStadium(stadiumId, palette);
+      if (rendererRef.current && sceneRef.current && cameraRef.current) {
+        rendererRef.current.render(sceneRef.current, cameraRef.current);
+      }
+    } catch (err) {
+      console.error(`HomeHero3D failed switching stadium to ${stadiumId}:`, err);
+    }
   }, [stadiumId]);
 
   return (
