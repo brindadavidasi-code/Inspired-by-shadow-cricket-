@@ -142,6 +142,8 @@ function disposeObjectResources(root: THREE.Object3D): void {
   });
 }
 
+import { getOrLoadMasterGltf } from './modelPreloader';
+
 function disposeTeamKitCacheForUrl(url: string): void {
   const prefix = `${url}|`;
   for (const [key, entry] of teamKitMatCache.entries()) {
@@ -153,46 +155,13 @@ function disposeTeamKitCacheForUrl(url: string): void {
 }
 
 function acquireCachedGltf(url: string): Promise<GLTF> {
-  let entry = gltfCache.get(url);
-  if (!entry) {
-    const loader = new GLTFLoader();
-    const promise = new Promise<GLTF>((resolve, reject) => {
-      loader.load(url, resolve, undefined, reject);
-    });
-    entry = { promise, gltf: null, refCount: 0 };
-    gltfCache.set(url, entry);
-    promise
-      .then((gltf) => {
-        if (entry) entry.gltf = gltf;
-      })
-      .catch(() => {
-        if (gltfCache.get(url) === entry) {
-          gltfCache.delete(url);
-        }
-      });
-  }
-  entry.refCount++;
-  return entry.promise;
+  return getOrLoadMasterGltf(url);
 }
 
-function releaseCachedGltf(url: string): void {
-  const entry = gltfCache.get(url);
-  if (!entry) return;
-  entry.refCount = Math.max(0, entry.refCount - 1);
-  if (entry.refCount === 0) {
-    gltfCache.delete(url);
-    disposeTeamKitCacheForUrl(url);
-    if (entry.gltf) {
-      disposeObjectResources(entry.gltf.scene);
-      entry.gltf = null;
-    } else {
-      entry.promise
-        .then((gltf) => disposeObjectResources(gltf.scene))
-        .catch(() => {
-          // Ignore failed load cleanup
-        });
-    }
-  }
+function releaseCachedGltf(_url: string): void {
+  // Keep master GLTF templates warm in memory so subsequent match starts and role
+  // creations are instant (zero download or re-parsing overhead). Cloned scene objects
+  // are cleanly cleaned up per rig in rig.dispose().
 }
 
 function extractSkeleton(sceneObj: THREE.Object3D): CricketSkeleton | null {

@@ -1,30 +1,13 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { SharedPlayerAssets } from './assets';
 import { buildCricketPlayer, deriveAccentColor } from './cricketPlayerRig';
+import { getLoadedMasterGltfSync, getOrLoadMasterGltf } from './modelPreloader';
 import { recolorBakedKitTexture } from './roleGlbAdapter';
 import type { CricketSkeleton, PlayerMaterials } from './types';
 
 export const STRIKER_GLB_URL = '/assets/models/nextgen_batsman_v1.glb';
-
-const strikerBufferCache = new Map<string, Promise<ArrayBuffer>>();
-
-function fetchCachedStrikerBuffer(url: string): Promise<ArrayBuffer> {
-  let pending = strikerBufferCache.get(url);
-  if (!pending) {
-    pending = fetch(url).then((res) => {
-      if (!res.ok) throw new Error(`HTTP ${res.status} loading ${url}`);
-      return res.arrayBuffer();
-    });
-    strikerBufferCache.set(url, pending);
-    pending.catch(() => {
-      if (strikerBufferCache.get(url) === pending) {
-        strikerBufferCache.delete(url);
-      }
-    });
-  }
-  return pending;
-}
 
 const BONE_KEYS: (keyof CricketSkeleton)[] = [
   'pelvis',
@@ -366,7 +349,7 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
       }
       fallback.disposeInstance();
       if (glbContainer) {
-        disposeObjectTreeWithTextures(glbContainer);
+        // Clear container hierarchy without disposing shared master template geometries
         glbContainer.clear();
         root.remove(glbContainer);
         glbContainer = null;
@@ -386,27 +369,17 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
     // never flash or swap from the old model (restored only if loading fails).
     fallbackContainer.visible = false;
 
-    const loader = new GLTFLoader();
     const url = opts.glbUrl ?? STRIKER_GLB_URL;
-    fetchCachedStrikerBuffer(url)
-      .then((buf) => {
-        if (disposed) return;
-        loader.parse(
-          buf.slice(0),
-          '',
-          (gltf) => {
-            const glbScene = gltf.scene;
-            if (disposed) {
-              disposeObjectTreeWithTextures(glbScene);
-              return;
-            }
 
-            const extractedSkeleton = extractSkeletonFromGlb(glbScene);
-            if (!extractedSkeleton) {
-              disposeObjectTreeWithTextures(glbScene);
-              fallbackContainer.visible = true;
-              return;
-            }
+    const setupStrikerFromGltf = (gltf: GLTF) => {
+      if (disposed) return;
+      const glbScene = SkeletonUtils.clone(gltf.scene) as THREE.Group;
+
+      const extractedSkeleton = extractSkeletonFromGlb(glbScene);
+      if (!extractedSkeleton) {
+        fallbackContainer.visible = true;
+        return;
+      }
 
             // Capture baked A-pose rest rotations directly from the GLB bones
             glbRestPose = {
@@ -500,15 +473,18 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
             root.add(nextContainer);
 
             opts.onGlbLoaded?.(rig);
-          },
-          () => {
-            if (!disposed) fallbackContainer.visible = true;
-          }
-        );
-      })
-      .catch(() => {
-        if (!disposed) fallbackContainer.visible = true;
-      });
+    };
+
+    const syncGltf = getLoadedMasterGltfSync(url);
+    if (syncGltf) {
+      setupStrikerFromGltf(syncGltf);
+    } else {
+      getOrLoadMasterGltf(url)
+        .then(setupStrikerFromGltf)
+        .catch(() => {
+          if (!disposed) fallbackContainer.visible = true;
+        });
+    }
   }
 
   return rig;

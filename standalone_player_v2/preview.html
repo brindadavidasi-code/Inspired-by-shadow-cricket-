@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>NextGen Cricket — V2 Player Previews</title>
+  <style>
+    :root {
+      --bg: #071224;
+      --card: #0D1E3A;
+      --border: #1E3A6E;
+      --accent: #00D2E6;
+      --trim: #F97316;
+      --text: #F1F5F9;
+      --muted: #94A3B8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: system-ui, -apple-system, sans-serif;
+      padding: 20px;
+      line-height: 1.5;
+    }
+    .header {
+      max-width: 1080px;
+      margin: 0 auto 24px;
+      padding: 16px 20px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    h1 { font-size: 22px; font-weight: 800; color: #FFF; }
+    .badge {
+      background: #D97706;
+      color: #FFF;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+    .grid {
+      max-width: 1080px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 32px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.4);
+    }
+    .card-title {
+      padding: 14px 18px;
+      background: #0B1930;
+      border-bottom: 1px solid var(--border);
+      font-size: 16px;
+      font-weight: 700;
+      color: #FFF;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .card-body {
+      padding: 16px;
+      background: #050E1B;
+      text-align: center;
+    }
+    .card-body img {
+      max-width: 100%;
+      height: auto;
+      border-radius: 8px;
+      border: 1px solid #1E2E48;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.5);
+    }
+    .btn-link {
+      display: inline-block;
+      margin-top: 10px;
+      color: var(--accent);
+      font-size: 13px;
+      text-decoration: none;
+      font-weight: 600;
+    }
+    .btn-link:hover { text-decoration: underline; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>NextGen Cricket — V2 Player Previews</h1>
+      <p style="color: var(--muted); font-size: 13px;">Phase 2 Step 2A (Preview Only) &bull; Continuous SkinnedMesh Models</p>
+    </div>
+    <span class="badge">Preview Only</span>
+  </div>
+
+  <div class="grid">
+    <!-- 1. Striker Views -->
+    <div class="card" id="striker-views">
+      <div class="card-title">
+        <span>১. Striker V2 — ৪-কোণের টার্নঅ্যারাউন্ড ভিউ (Front, Side, Back, 3/4)</span>
+      </div>
+      <div class="card-body">
+        <img src="/standalone_player_v2/previews/striker_views.png" alt="Striker V2 Views" />
+        <div>
+          <a class="btn-link" href="/standalone_player_v2/previews/striker_views.png" target="_blank">🔍 ফুল সাইজে আলাদা ট্যাবে দেখুন (striker_views.png)</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 2. Striker Closeup & Wireframe -->
+    <div class="card" id="striker-closeup">
+      <div class="card-title">
+        <span>২. Striker V2 — ক্লোজ-আপ ও ওয়্যারফ্রেম (Helmet, Gloves, Bat, Pads, Wireframe)</span>
+      </div>
+      <div class="card-body">
+        <img src="/standalone_player_v2/previews/striker_closeup_wire.png" alt="Striker V2 Closeups & Wireframe" />
+        <div>
+          <a class="btn-link" href="/standalone_player_v2/previews/striker_closeup_wire.png" target="_blank">🔍 ফুল সাইজে আলাদা ট্যাবে দেখুন (striker_closeup_wire.png)</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 3. Bowler Views -->
+    <div class="card" id="bowler-views">
+      <div class="card-title">
+        <span>৩. Bowler V2 — ৪-কোণের টার্নঅ্যারাউন্ড ভিউ ও অ্যাকশন পোজ (Front, Side, Back, Action)</span>
+      </div>
+      <div class="card-body">
+        <img src="/standalone_player_v2/previews/bowler_views.png" alt="Bowler V2 Views" />
+        <div>
+          <a class="btn-link" href="/standalone_player_v2/previews/bowler_views.png" target="_blank">🔍 ফুল সাইজে আলাদা ট্যাবে দেখুন (bowler_views.png)</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. Bowler Closeup & Wireframe -->
+    <div class="card" id="bowler-closeup">
+      <div class="card-title">
+        <span>৪. Bowler V2 — ক্লোজ-আপ ও ওয়্যারফ্রেম (Face, Hair, Hand Grip, Cleats, Wireframe)</span>
+      </div>
+      <div class="card-body">
+        <img src="/standalone_player_v2/previews/bowler_closeup_wire.png" alt="Bowler V2 Closeups & Wireframe" />
+        <div>
+          <a class="btn-link" href="/standalone_player_v2/previews/bowler_closeup_wire.png" target="_blank">🔍 ফুল সাইজে আলাদা ট্যাবে দেখুন (bowler_closeup_wire.png)</a>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5. Team Kits -->
+    <div class="card" id="team-kits">
+      <div class="card-title">
+        <span>৫. বিভিন্ন দলের জার্সির কালার প্রিভিউ (India, Australia, England, Pakistan)</span>
+      </div>
+      <div class="card-body">
+        <img src="/standalone_player_v2/previews/team_kits_comparison.png" alt="Team Kits Comparison" />
+        <div>
+          <a class="btn-link" href="/standalone_player_v2/previews/team_kits_comparison.png" target="_blank">🔍 ফুল সাইজে আলাদা ট্যাবে দেখুন (team_kits_comparison.png)</a>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

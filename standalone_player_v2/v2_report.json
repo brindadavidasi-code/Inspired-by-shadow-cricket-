@@ -1,0 +1,58 @@
+{
+  "striker": {
+    "triangles": 13584,
+    "vertices": 14964,
+    "meshes": 8,
+    "skinnedMeshes": 7,
+    "materials": 8,
+    "textures": 14,
+    "textureResolutions": [
+      "mat_cricket_bat_v2.map:512x512",
+      "mat_cricket_bat_v2.normalMap:256x256",
+      "mat_kit_uniform.map:1024x1024",
+      "mat_kit_uniform.normalMap:512x512",
+      "mat_kit_uniform.roughnessMap:512x512",
+      "mat_kit_uniform.aoMap:512x512",
+      "mat_skin_face.map:512x512",
+      "mat_skin_face.normalMap:256x256",
+      "mat_hair_v2.map:256x256",
+      "mat_hair_v2.normalMap:256x256",
+      "mat_footwear_v2.map:512x512",
+      "mat_footwear_v2.normalMap:256x256",
+      "mat_cricket_gear_v2.map:1024x1024",
+      "mat_cricket_gear_v2.normalMap:512x512"
+    ],
+    "boneCount": 21,
+    "cricketSkeletonCompatible": true,
+    "missingBones": [],
+    "estimatedDrawCalls": 8,
+    "fileSizeKB": 2280.5
+  },
+  "bowler": {
+    "triangles": 9068,
+    "vertices": 11484,
+    "meshes": 5,
+    "skinnedMeshes": 4,
+    "materials": 5,
+    "textures": 12,
+    "textureResolutions": [
+      "mat_cricket_ball_v2.map:256x256",
+      "mat_cricket_ball_v2.normalMap:256x256",
+      "mat_kit_uniform.map:1024x1024",
+      "mat_kit_uniform.normalMap:512x512",
+      "mat_kit_uniform.roughnessMap:512x512",
+      "mat_kit_uniform.aoMap:512x512",
+      "mat_skin_face.map:512x512",
+      "mat_skin_face.normalMap:256x256",
+      "mat_hair_v2.map:256x256",
+      "mat_hair_v2.normalMap:256x256",
+      "mat_footwear_v2.map:512x512",
+      "mat_footwear_v2.normalMap:256x256"
+    ],
+    "boneCount": 21,
+    "cricketSkeletonCompatible": true,
+    "missingBones": [],
+    "estimatedDrawCalls": 5,
+    "fileSizeKB": 1653.4
+  }
+}

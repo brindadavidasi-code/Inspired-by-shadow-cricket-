@@ -5,6 +5,7 @@ import { MenuView } from './components/MenuView';
 import { ResultsView } from './components/ResultsView';
 import { TournamentView } from './components/TournamentView';
 import { soundEngine } from './game/audio';
+import { preloadAllPlayerModels } from './game/players/modelPreloader';
 import {
   TEAMS,
   getTeam,
@@ -89,6 +90,10 @@ export default function App() {
     soundEngine.configure(settings.soundEnabled, settings.crowdEnabled);
     saveSettings(settings);
   }, [settings]);
+
+  useEffect(() => {
+    preloadAllPlayerModels();
+  }, []);
 
   const updateSettings = (patch: Partial<SettingsState>) => {
     setSettings((prev) => ({ ...prev, ...patch }));
