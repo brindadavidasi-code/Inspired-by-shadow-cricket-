@@ -81,6 +81,7 @@ export interface RenderState {
   hoverX: number | null;
   hoverZ: number | null;
   showFieldDebug?: boolean;
+  isPractice?: boolean;
   nowMs: number;
 }
 

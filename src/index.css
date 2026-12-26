@@ -4,6 +4,12 @@
   --font-display: 'Bebas Neue', sans-serif;
   --font-sans: 'Plus Jakarta Sans', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+  --ng-navy-950: #050B18;
+  --ng-navy-900: #081226;
+  --ng-navy-800: #0E1D3A;
+  --ng-gold: #F5C542;
+  --ng-gold-bright: #FDE047;
+  --ng-gold-line: rgba(245, 197, 66, 0.34);
   --app-height: 100dvh;
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
@@ -15,8 +21,8 @@
   html, body, #root {
     min-height: 100%;
     font-family: var(--font-sans);
-    background-color: #090F1B;
-    color: #F1F5F9;
+    background-color: #060E1F;
+    color: #F8FAFC;
     overscroll-behavior: none;
     -webkit-tap-highlight-color: transparent;
   }
@@ -65,13 +71,13 @@
 .ng-glass {
   background: linear-gradient(
     135deg,
-    rgba(22, 46, 86, 0.56) 0%,
-    rgba(9, 22, 48, 0.66) 100%
+    rgba(13, 27, 53, 0.78) 0%,
+    rgba(6, 14, 31, 0.86) 100%
   );
-  border: 1px solid rgba(148, 197, 255, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.14);
   box-shadow:
-    0 8px 24px rgba(2, 8, 22, 0.42),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+    0 10px 26px rgba(1, 5, 14, 0.52),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
 }
@@ -79,15 +85,23 @@
 .ng-glass-strong {
   background: linear-gradient(
     180deg,
-    rgba(16, 36, 68, 0.78) 0%,
-    rgba(7, 17, 36, 0.88) 100%
+    rgba(13, 27, 53, 0.94) 0%,
+    rgba(5, 11, 24, 0.97) 100%
   );
-  border: 1px solid rgba(148, 197, 255, 0.26);
+  border: 1px solid rgba(245, 197, 66, 0.24);
   box-shadow:
-    0 -8px 28px rgba(2, 8, 22, 0.5),
-    inset 0 1px 0 rgba(255, 255, 255, 0.22);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+    0 18px 44px rgba(0, 3, 12, 0.72),
+    inset 0 1px 0 rgba(255, 255, 255, 0.1);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.ng-gold-cta {
+  background: linear-gradient(135deg, #FDE047 0%, #F5C542 52%, #D49B1A 100%);
+  color: #060E1F;
+  box-shadow:
+    0 8px 24px rgba(245, 197, 66, 0.32),
+    inset 0 1px 0 rgba(255, 251, 224, 0.72);
 }
 
 .ng-menu-btn {
@@ -95,7 +109,7 @@
   overflow: hidden;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), filter 160ms ease, box-shadow 180ms ease;
+  transition: transform 150ms cubic-bezier(0.16, 1, 0.3, 1), border-color 160ms ease, filter 160ms ease, box-shadow 180ms ease;
 }
 
 .ng-menu-btn::before {
@@ -104,15 +118,15 @@
   inset: 0;
   background: linear-gradient(
     180deg,
-    rgba(255, 255, 255, 0.24) 0%,
-    rgba(255, 255, 255, 0.04) 45%,
-    rgba(0, 0, 0, 0.14) 100%
+    rgba(255, 255, 255, 0.1) 0%,
+    rgba(255, 255, 255, 0.01) 46%,
+    rgba(0, 0, 0, 0.2) 100%
   );
   pointer-events: none;
 }
 
 .ng-menu-btn:active {
-  transform: scale(0.975);
+  transform: scale(0.978);
 }
 
 /* On mobile/Android touch devices, avoid stacked backdrop-filter blur over the live 3D
@@ -123,8 +137,8 @@
     -webkit-backdrop-filter: none;
     background: linear-gradient(
       135deg,
-      rgba(16, 36, 72, 0.84) 0%,
-      rgba(7, 18, 40, 0.90) 100%
+      rgba(12, 24, 48, 0.90) 0%,
+      rgba(5, 12, 26, 0.94) 100%
     );
   }
   .ng-glass-strong {
@@ -132,8 +146,8 @@
     -webkit-backdrop-filter: none;
     background: linear-gradient(
       180deg,
-      rgba(13, 30, 60, 0.92) 0%,
-      rgba(6, 15, 34, 0.96) 100%
+      rgba(11, 22, 44, 0.96) 0%,
+      rgba(5, 11, 24, 0.98) 100%
     );
   }
   .ng-menu-btn {
@@ -147,8 +161,26 @@
   100% { transform: translateX(220%); }
 }
 
+@keyframes ngFadeUp {
+  0% { opacity: 0; transform: translateY(10px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes ngSheetIn {
+  0% { opacity: 0; transform: translateY(18px) scale(0.985); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
 .ng-load-bar {
   animation: ngLoadSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.ng-fade-up {
+  animation: ngFadeUp 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ng-sheet-in {
+  animation: ngSheetIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 .pt-safe-home {

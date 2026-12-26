@@ -110,6 +110,7 @@ import type {
 } from '../game/types';
 import { CalibrationOverlay } from './CalibrationOverlay';
 import { WagonWheel } from './WagonWheel';
+import { TeamCrest } from './tournament/TournamentShared';
 import { fastTap } from '../utils/touchUtils';
 
 interface MatchViewProps {
@@ -390,6 +391,19 @@ export function MatchView({
   const [phaseUi, setPhaseUi] = useState<RenderState['phase']>(
     initialRole === 'batting' ? 'ready' : 'bowling_target'
   );
+  const [resultBannerVisible, setResultBannerVisible] = useState(false);
+
+  // Single-slot auto-dismissing notification for delivery outcome
+  useEffect(() => {
+    if (phaseUi === 'result' && lastOutcome) {
+      setResultBannerVisible(true);
+      const t = window.setTimeout(() => {
+        setResultBannerVisible(false);
+      }, 1750);
+      return () => window.clearTimeout(t);
+    }
+    setResultBannerVisible(false);
+  }, [phaseUi, lastOutcome]);
 
   // Bowling UI state
   const [bowlingSide, setBowlingSide] = useState<BowlingSide>(
@@ -799,9 +813,23 @@ export function MatchView({
       const activeTeamShort = s.role === 'batting' ? playerTeam.short : opponentTeam.short;
       const wasPowerplay = isPowerplayOver(inningsStateRef.current.legalBalls, activeMaxOvers, config.mode);
       const prevLegalBalls = inningsStateRef.current.legalBalls;
+
+      // In practice nets, turn OFF run scoring completely:
+      // Defending or playing shots in the net cage does NOT award match runs or accumulate runs.
+      const resolvedOutcome =
+        config.mode === 'nets'
+          ? {
+              ...outcome,
+              runs: 0,
+              isFour: false,
+              isSix: false,
+              isWide: false,
+            }
+          : outcome;
+
       const res = applyBallOutcome(
         inningsStateRef.current,
-        outcome,
+        resolvedOutcome,
         delivery,
         s.role,
         activeTeamShort,
@@ -830,12 +858,13 @@ export function MatchView({
       }
 
       const normalizedOutcome: ShotOutcome =
-        res.record.dismissal === null && outcome.dismissal !== null
-          ? { ...outcome, dismissal: null }
-          : outcome;
+        res.record.dismissal === null && resolvedOutcome.dismissal !== null
+          ? { ...resolvedOutcome, dismissal: null }
+          : resolvedOutcome;
 
-      // Single source of truth for umpire presentation derived strictly from resolved outcome
-      const nextUmpireSignal: UmpireSignal = resolveUmpireSignal(normalizedOutcome);
+      // Single source of truth for umpire presentation derived strictly from resolved outcome (no umpire in Practice Nets)
+      const nextUmpireSignal: UmpireSignal =
+        config.mode === 'nets' ? 'idle' : resolveUmpireSignal(normalizedOutcome);
 
       s.outcome = normalizedOutcome;
       s.phase = 'result';
@@ -845,7 +874,10 @@ export function MatchView({
 
       // Complete the ENTIRE ball flight/bounce/stumps/boundary action FIRST,
       // THEN cut to the TV broadcast Umpire signal cutscene.
-      if (res.next.inningsEnded) {
+      if (config.mode === 'nets') {
+        s.ballFinishSec = 1.35;
+        s.phaseDuration = 1.65;
+      } else if (res.next.inningsEnded) {
         s.inningsLocked = true;
         if (nextUmpireSignal !== 'idle') {
           s.ballFinishSec =
@@ -1176,8 +1208,8 @@ export function MatchView({
       const bowlingTeamShort = s.role === 'batting' ? opponentTeam.short : playerTeam.short;
       const nextOverIdx = Math.floor(cur.legalBalls / 6);
 
-      // Broadcast New Batter arrival card after a wicket (before next ball or over summary)
-      if (pendingIncomingBatterRef.current && !skipIncomingBatter) {
+      // Broadcast New Batter arrival card after a wicket (never in Practice Nets)
+      if (config.mode !== 'nets' && pendingIncomingBatterRef.current && !skipIncomingBatter) {
         const incoming = pendingIncomingBatterRef.current;
         pendingIncomingBatterRef.current = null;
         s.umpireSignal = 'idle';
@@ -1188,8 +1220,8 @@ export function MatchView({
         return;
       }
 
-      // Pause cleanly at the end of each completed over to show bowler summary & next bowler
-      if (pendingOverSummaryRef.current && !skipOverSummary && nextOverIdx > 0) {
+      // Pause cleanly at the end of each completed over to show bowler summary (never in Practice Nets)
+      if (config.mode !== 'nets' && pendingOverSummaryRef.current && !skipOverSummary && nextOverIdx > 0) {
         pendingOverSummaryRef.current = false;
         setIncomingBatterCard(null);
         const completedOverIdx = nextOverIdx - 1;
@@ -2391,6 +2423,7 @@ export function MatchView({
       }
 
       const umpireCutsceneActive =
+        config.mode !== 'nets' &&
         s.phase === 'result' &&
         s.umpireSignal !== 'idle' &&
         s.phaseTimer >= s.ballFinishSec;
@@ -2433,6 +2466,7 @@ export function MatchView({
         hoverX: s.hoverX,
         hoverZ: s.hoverZ,
         showFieldDebug: showDebugOverlayRef.current,
+        isPractice: config.mode === 'nets',
         nowMs: ts,
       };
       renderStateRef.current = frameRenderState;
@@ -2463,7 +2497,7 @@ export function MatchView({
     return () => {
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
     };
-  }, [commitOutcome, config.stadiumId, opponentTeam, playerTeam, spawnBurst, startNextBallOrTransition]);
+  }, [commitOutcome, config.mode, config.stadiumId, opponentTeam, playerTeam, spawnBurst, startNextBallOrTransition]);
 
   // Mount unified Three.js 3D stadium & pitch world (serves both Batting POV and Bowling POV)
   useEffect(() => {
@@ -2501,6 +2535,7 @@ export function MatchView({
       hoverX: simRef.current.hoverX,
       hoverZ: simRef.current.hoverZ,
       showFieldDebug: showDebugOverlayRef.current,
+      isPractice: config.mode === 'nets',
       nowMs: performance.now(),
     });
 
@@ -2538,7 +2573,7 @@ export function MatchView({
         threeCtrlRef.current = null;
       }
     };
-  }, [config.stadiumId, opponentTeam, playerTeam, threeAvailable]);
+  }, [config.mode, config.stadiumId, opponentTeam, playerTeam, threeAvailable]);
 
   // Unified pointer handlers: Bowling Target Aim (Tap & Drag) + Batting Touch Swipe
   const updateAimTag = (x: number, z: number) => {
@@ -2711,6 +2746,25 @@ export function MatchView({
   const activeTeamWkts = Math.min(effectiveMaxWkts, role === 'batting' ? playerWickets : opponentWickets);
   const activeTeamBalls = role === 'batting' ? playerBalls : opponentBalls;
   const activeTeamObj = role === 'batting' ? playerTeam : opponentTeam;
+  const currentRunRate =
+    activeTeamBalls > 0 ? ((activeTeamScore / activeTeamBalls) * 6).toFixed(2) : '0.00';
+  const requiredRunRate =
+    runsNeeded !== null && ballsRemaining !== null && ballsRemaining > 0
+      ? ((runsNeeded / ballsRemaining) * 6).toFixed(2)
+      : null;
+  const bowlerBallsSoFar = activeRoleBalls.filter(
+    (b) => b.bowlerName === currentBowlerUi.name
+  );
+  const bowlerLegalBalls = bowlerBallsSoFar.filter((b) => !b.isWide && !b.isNoBall).length;
+  const bowlerRunsConceded = bowlerBallsSoFar.reduce((acc, b) => acc + b.runs, 0);
+  const bowlerWktsTaken = bowlerBallsSoFar.filter((b) => Boolean(b.dismissal)).length;
+  const isPracticeMode = config.mode === 'nets';
+  const practicePerfectCount = isPracticeMode
+    ? activeRoleBalls.filter((b) => b.timing === 'PERFECT').length
+    : 0;
+  const practiceWicketsCount = isPracticeMode
+    ? activeRoleBalls.filter((b) => Boolean(b.dismissal)).length
+    : 0;
 
   const pipBottomOffsetClass =
     role === 'bowling'
@@ -2722,7 +2776,7 @@ export function MatchView({
         : 'bottom-[104px] sm:bottom-4';
 
   return (
-    <div className="relative w-full h-[var(--app-height,100dvh)] overflow-hidden bg-[#090F1B] select-none">
+    <div className="relative w-full h-[var(--app-height,100dvh)] overflow-hidden bg-[#060E1F] select-none">
       {/* Shared Interactive Stage: Unified Three.js 3D Stadium (Batting & Bowling POV) + 2D Fallback Canvas */}
       <div
         onPointerDown={handleCanvasPointerDown}
@@ -2745,75 +2799,174 @@ export function MatchView({
         />
       </div>
 
-      {/* TOP BROADCAST SCOREBOARD BAR (Stacked 2-row on mobile so zero clipping; spacious single row on sm+) */}
+      {/* TOP HUD: DEDICATED ACADEMY BAR FOR PRACTICE NETS, COMPACT BROADCAST SCOREBOARD FOR MATCHES */}
+      {isPracticeMode ? (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-20 pt-safe pl-safe pr-safe pb-1 sm:p-4 flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2 w-full">
+            {/* Academy Practice Label & Session Counters */}
+            <div className="pointer-events-auto flex items-center gap-2.5 sm:gap-3.5 rounded-2xl bg-[#060E1F]/92 border border-[#F5C542]/40 px-3 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.45)] min-w-0">
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 whitespace-nowrap">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 shrink-0" />
+                  <span className="text-[10px] sm:text-[11px] font-mono-num font-bold uppercase tracking-[0.14em] text-[#F5C542]">
+                    Net Practice
+                  </span>
+                  <span className="text-[9.5px] font-mono-num uppercase text-slate-300">
+                    · {role === 'batting' ? 'Batting' : 'Bowling'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5 mt-0.5 text-[10.5px] sm:text-xs font-mono-num text-white whitespace-nowrap">
+                  <span>
+                    <strong className="text-[#FDE047]">{activeRoleBalls.length}</strong>
+                    <span className="text-slate-400"> b</span>
+                  </span>
+                  {role === 'batting' ? (
+                    <>
+                      <span>
+                        <strong className="text-emerald-300">{practicePerfectCount}</strong>
+                        <span className="text-slate-400"> sweet</span>
+                      </span>
+                      <span>
+                        <strong className="text-sky-300">
+                          {activeRoleBalls.length > 0
+                            ? Math.round((practicePerfectCount / activeRoleBalls.length) * 100)
+                            : 0}%
+                        </strong>
+                        <span className="text-slate-400"> accuracy</span>
+                      </span>
+                    </>
+                  ) : (
+                    <>
+                      <span>
+                        <strong className="text-red-300">{practiceWicketsCount}</strong>
+                        <span className="text-slate-400"> w</span>
+                      </span>
+                      {currentDelivery && (
+                        <span>
+                          <strong className="text-sky-300">{currentDelivery.speedKph}</strong>
+                          <span className="text-slate-400"> kph</span>
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Exit Practice Button + Minimal Audio Toggle */}
+            <div className="pointer-events-auto flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                {...fastTap(() => onUpdateSettings({ soundEnabled: !settings.soundEnabled }), { immediate: true })}
+                aria-label="Toggle sound"
+                className="p-2 min-h-[38px] min-w-[38px] flex items-center justify-center rounded-xl bg-[#060E1F]/92 border border-white/14 text-slate-200 cursor-pointer"
+              >
+                {settings.soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
+              </button>
+              <button
+                type="button"
+                {...fastTap(() => {
+                  soundEngine.stopAmbientCrowd();
+                  onExit();
+                }, { immediate: true })}
+                className="px-3 py-2 min-h-[38px] rounded-xl bg-[#060E1F]/94 border border-[#F5C542]/45 text-[11px] font-bold text-[#F5C542] hover:bg-[#0E1D3A] cursor-pointer whitespace-nowrap"
+              >
+                Exit Practice
+              </button>
+            </div>
+          </div>
+
+          {/* Second minimal row: Feed selector (batting only) + Cam/Swipe + RHB/LHB */}
+          <div className="flex items-center justify-between gap-2 w-full">
+            {role === 'batting' ? (
+              <div className="pointer-events-auto flex items-center rounded-xl bg-[#060E1F]/92 border border-white/14 p-0.5 text-[10px]">
+                {(['mixed', 'fast', 'spin'] as const).map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    {...fastTap(() => setNetsFilter(f), { immediate: true })}
+                    className={`px-2.5 py-1 min-h-[30px] rounded-lg capitalize font-semibold cursor-pointer ${
+                      netsFilter === f
+                        ? 'bg-[#F5C542] text-[#060E1F] font-bold'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <span className="pointer-events-none px-2.5 py-1 rounded-lg bg-[#060E1F]/88 border border-white/12 text-[10px] font-mono-num text-sky-300 font-bold">
+                {(BOWL_DELIVERIES.find((d) => d.kind === selectedBowlKind)?.style ?? 'fast').toUpperCase()} · {bowlAimTag}
+              </span>
+            )}
+
+            <div className="pointer-events-auto flex items-center gap-1.5">
+              {role === 'batting' && (
+                <button
+                  type="button"
+                  {...fastTap(() =>
+                    onUpdateSettings({ handedness: settings.handedness === 'RHB' ? 'LHB' : 'RHB' }),
+                    { immediate: true }
+                  )}
+                  title="Switch batting handedness"
+                  className="px-2 py-1 min-h-[32px] rounded-xl bg-[#060E1F]/92 border border-white/14 text-[10px] font-mono-num font-bold text-[#F5C542] cursor-pointer"
+                >
+                  {settings.handedness}
+                </button>
+              )}
+              <div className="flex items-center rounded-xl bg-[#060E1F]/92 border border-white/14 p-0.5 text-[10px]">
+                {([
+                  { id: 'camera' as ControlMode, label: 'Cam' },
+                  { id: 'swipe' as ControlMode, label: 'Swipe' },
+                ]).map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    {...fastTap(() => switchControlMode(m.id), { immediate: true })}
+                    className={`px-2.5 py-1 min-h-[30px] rounded-lg font-bold cursor-pointer whitespace-nowrap ${
+                      controlMode === m.id
+                        ? 'bg-[#F5C542] text-[#060E1F]'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="pointer-events-none absolute inset-x-0 top-0 z-20 pt-safe pl-safe pr-safe pb-1 sm:p-4 flex flex-col sm:flex-row sm:items-start sm:justify-between gap-1.5 sm:gap-2">
         {/* ROW 1 ON MOBILE / LEFT SCOREBOARD ON DESKTOP */}
         <div className="pointer-events-none flex flex-col items-start gap-1.5 w-full sm:w-auto sm:min-w-0 sm:flex-1">
           <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto max-w-full">
-            <div className="pointer-events-auto flex flex-col sm:flex-row sm:items-center gap-1 sm:gap-5 min-w-0 flex-1 sm:flex-initial rounded-xl bg-[#090F1B]/92 border border-white/12 px-2.5 sm:px-5 py-1.5 sm:py-2 shadow-lg">
-              <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                <span
-                  className="w-1.5 sm:w-2.5 h-5 sm:h-8 rounded-sm shrink-0"
-                  style={{ backgroundColor: activeTeamObj.primary }}
-                />
+            {/* Primary Team Scoreboard (Spacious, clean, broadcast pill - NO over summary crammed here) */}
+            <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl bg-[#060E1F]/94 border border-[#F5C542]/38 px-3.5 py-1.5 shadow-[0_8px_22px_rgba(0,0,0,0.58)] relative overflow-hidden">
+              {/* Gold top broadcast hairline */}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-[#F5C542] via-[#FDE047]/65 to-transparent"
+              />
+              <div className="flex items-center gap-2 min-w-0">
+                <TeamCrest teamId={activeTeamObj.id} size="xs" />
                 <div className="min-w-0">
                   <div className="flex items-baseline gap-1.5 sm:gap-2 whitespace-nowrap">
-                    <span className="text-[11px] sm:text-xs font-bold text-slate-200 tracking-wide">
+                    <span className="text-[11px] sm:text-xs font-extrabold text-[#F5C542] tracking-wider">
                       {activeTeamObj.short}
                     </span>
                     <span className="font-display text-xl sm:text-3xl leading-none text-white tabular-nums">
                       {activeTeamScore}/{activeTeamWkts}
                     </span>
-                    <span className="font-mono-num text-[11px] sm:text-xs text-slate-300">
-                      {formatOvers(activeTeamBalls)}
-                      {config.mode !== 'nets' ? `/${config.overs}` : ''}
+                    <span className="font-mono-num text-[10.5px] sm:text-xs text-slate-300">
+                      ({formatOvers(activeTeamBalls)}/{config.overs} ov)
                     </span>
-                  </div>
-                  <div className="hidden sm:block text-[11px] text-slate-300 leading-tight mt-0.5 font-mono-num truncate">
-                    {runsNeeded !== null && ballsRemaining !== null
-                      ? `Need ${runsNeeded} off ${ballsRemaining} · ${role === 'batting' ? 'Chase' : 'Defend'}`
-                      : config.mode === 'nets'
-                        ? `Nets · ${strikerUi.name}* ${strikerUi.runs}(${strikerUi.balls})`
-                        : `${strikerUi.name}* ${strikerUi.runs}(${strikerUi.balls}) · ${nonStrikerUi.name} ${nonStrikerUi.runs}(${nonStrikerUi.balls})`}
-                    {extrasUi > 0 ? ` · Ext ${extrasUi}` : ''}
+                    <span className="hidden xs:inline font-mono-num text-[10px] text-slate-400 pl-1 border-l border-white/10">
+                      CRR {currentRunRate}
+                    </span>
                   </div>
                 </div>
-              </div>
-
-              {/* Dedicated mobile sub-row so ball chips NEVER overlap the score; side-by-side on sm+ */}
-              <div className="flex items-center gap-1 sm:gap-1.5 pt-1 sm:pt-0 sm:pl-4 border-t border-white/10 sm:border-t-0 sm:border-l sm:border-white/12 shrink-0">
-                <span className="sm:hidden text-[9px] text-slate-400 font-mono-num font-bold mr-0.5 whitespace-nowrap">
-                  OV {currentOverNum + 1}
-                </span>
-                {overBalls.length === 0 ? (
-                  <span className="hidden sm:inline text-xs text-slate-400 font-mono-num whitespace-nowrap">
-                    Over {currentOverNum + 1}
-                  </span>
-                ) : (
-                  overBalls.slice(-6).map((b, i) => (
-                    <span
-                      key={i}
-                      title={b.isWide ? 'Wide Ball' : b.isNoBall ? 'No Ball' : b.dismissal ? `OUT (${b.dismissal})` : `${b.runs} run${b.runs === 1 ? '' : 's'}`}
-                      className={`h-[18px] sm:h-6 rounded-full text-[9px] sm:text-[10px] font-bold font-mono-num flex items-center justify-center shrink-0 ${
-                        b.isWide || b.isNoBall ? 'min-w-[22px] sm:min-w-[26px] px-1' : 'w-[18px] sm:w-6'
-                      } ${
-                        b.isWide
-                          ? 'bg-sky-400 text-[#061224]'
-                          : b.isNoBall
-                            ? 'bg-purple-500 text-white'
-                            : b.dismissal
-                              ? 'bg-red-600 text-white'
-                              : b.isSix
-                                ? 'bg-[#FFC20F] text-[#090F1B]'
-                                : b.isFour
-                                  ? 'bg-[#78FF06] text-[#090F1B]'
-                                  : 'bg-white/12 text-slate-200'
-                      }`}
-                    >
-                      {b.isWide ? 'WD' : b.isNoBall ? 'NB' : b.dismissal ? 'W' : b.runs}
-                    </span>
-                  ))
-                )}
               </div>
             </div>
 
@@ -2827,7 +2980,7 @@ export function MatchView({
                     { immediate: true }
                   )}
                   title="Switch batting handedness"
-                  className="px-2.5 py-2 min-h-[36px] rounded-lg bg-[#090F1B]/92 border border-white/12 text-[10px] font-mono-num font-bold text-slate-200 cursor-pointer"
+                  className="px-2 py-2 min-h-[36px] rounded-xl bg-[#060E1F]/94 border border-white/14 text-[9.5px] font-mono-num font-bold text-[#F5C542] cursor-pointer"
                 >
                   {settings.handedness}
                 </button>
@@ -2836,10 +2989,10 @@ export function MatchView({
                 type="button"
                 {...fastTap(() => setShowFieldRadar((v) => !v), { immediate: true })}
                 aria-label="Toggle field radar"
-                className={`p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg border cursor-pointer ${
+                className={`p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl border cursor-pointer ${
                   showFieldRadar
-                    ? 'bg-[#78FF06]/20 border-[#78FF06]/70 text-[#78FF06]'
-                    : 'bg-[#090F1B]/92 border-white/12 text-slate-200'
+                    ? 'bg-[#F5C542]/20 border-[#F5C542]/75 text-[#F5C542]'
+                    : 'bg-[#060E1F]/94 border-white/14 text-slate-200'
                 }`}
               >
                 <Radar className="w-3.5 h-3.5" />
@@ -2848,7 +3001,7 @@ export function MatchView({
                 type="button"
                 {...fastTap(() => onUpdateSettings({ soundEnabled: !settings.soundEnabled }), { immediate: true })}
                 aria-label="Toggle sound"
-                className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 cursor-pointer"
+                className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-[#060E1F]/94 border border-white/14 text-slate-200 cursor-pointer"
               >
                 {settings.soundEnabled ? <Volume2 className="w-3.5 h-3.5" /> : <VolumeX className="w-3.5 h-3.5" />}
               </button>
@@ -2856,62 +3009,138 @@ export function MatchView({
                 type="button"
                 {...fastTap(() => setPaused((p) => !p), { immediate: true })}
                 aria-label="Pause match"
-                className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 cursor-pointer"
+                className="p-2 min-h-[36px] min-w-[36px] flex items-center justify-center rounded-xl bg-[#060E1F]/94 border border-[#F5C542]/35 text-[#F5C542] cursor-pointer"
               >
                 <Pause className="w-3.5 h-3.5" />
               </button>
             </div>
           </div>
 
-          {/* ROW 2 ON MOBILE: Powerplay / Free Hit / Bowler badges (left) + Cam/Swipe (right) */}
+          {/* DEDICATED LIVE BATTERS BROADCAST CARD */}
+          <div className="pointer-events-auto flex items-center justify-between gap-2.5 px-3 py-1.5 rounded-xl bg-[#060E1F]/94 border border-[#F5C542]/30 shadow-[0_6px_20px_rgba(0,0,0,0.5)] text-[11px] font-mono-num w-full max-w-[340px] sm:max-w-md">
+            {/* Striker */}
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 truncate">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#F5C542] shrink-0 animate-pulse" />
+              <span className="font-bold text-white truncate max-w-[125px]">
+                {strikerUi.name}*
+              </span>
+              <span className="font-extrabold text-[#FDE047]">
+                {strikerUi.runs}
+              </span>
+              <span className="text-slate-400 text-[10px]">
+                ({strikerUi.balls})
+              </span>
+              {strikerUi.fours > 0 && (
+                <span className="text-[9.5px] text-emerald-400 font-semibold shrink-0">
+                  {strikerUi.fours}x4
+                </span>
+              )}
+              {strikerUi.sixes > 0 && (
+                <span className="text-[9.5px] text-[#F5C542] font-semibold shrink-0">
+                  {strikerUi.sixes}x6
+                </span>
+              )}
+            </div>
+
+            <span className="text-white/20 shrink-0">|</span>
+
+            {/* Non-Striker */}
+            <div className="flex items-center gap-1.5 min-w-0 flex-1 justify-end truncate text-slate-300">
+              <span className="font-medium text-slate-200 truncate max-w-[115px]">
+                {nonStrikerUi.name}
+              </span>
+              <span className="font-bold text-white">
+                {nonStrikerUi.runs}
+              </span>
+              <span className="text-slate-400 text-[10px]">
+                ({nonStrikerUi.balls})
+              </span>
+            </div>
+          </div>
+
+          {/* ROW 3: Bowler Figures + DEDICATED OVER SUMMARY (left) & Cam/Swipe (right) */}
           <div className="flex items-center justify-between gap-1.5 w-full sm:w-auto">
             {!outOfPositionBanner.active && !inningsBreak ? (
-              <div className="pointer-events-none flex items-center gap-1 sm:gap-1.5 flex-wrap text-[10px] font-mono-num min-w-0">
-                {config.mode !== 'nets' &&
-                  isPowerplayOver(activeTeamBalls, config.overs, config.mode) && (
-                    <span className="px-1.5 sm:px-2 py-0.5 rounded bg-sky-500/25 border border-sky-400/60 text-sky-200 font-bold tracking-wider whitespace-nowrap">
-                      PP {currentOverNum + 1}/{getPowerplayOvers(config.overs)}
-                    </span>
-                  )}
+              <div className="pointer-events-none flex items-center gap-1.5 text-[9.5px] sm:text-[10px] font-mono-num min-w-0 flex-wrap sm:flex-nowrap">
+                {isPowerplayOver(activeTeamBalls, config.overs, config.mode) && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#0E1D3A]/92 border border-[#F5C542]/55 text-[#FDE047] font-bold tracking-wider whitespace-nowrap">
+                    PP
+                  </span>
+                )}
                 {freeHitUi && role === 'batting' && (
-                  <span className="px-1.5 sm:px-2 py-0.5 rounded bg-[#FFC20F] text-[#090F1B] font-black tracking-wider shadow-[0_0_14px_rgba(255,194,15,0.5)] whitespace-nowrap">
+                  <span className="px-1.5 py-0.5 rounded-md bg-[#F5C542] text-[#060E1F] font-black tracking-wider whitespace-nowrap">
                     FREE HIT
                   </span>
                 )}
                 {role === 'batting' && (
-                  <span className="px-1.5 sm:px-2 py-0.5 rounded bg-[#090F1B]/86 border border-white/12 text-slate-200 truncate max-w-[165px] sm:max-w-[200px]">
-                    {currentBowlerUi.name} ·{' '}
-                    <span
-                      className={
-                        currentBowlerUi.style === 'spin'
-                          ? 'text-sky-300 font-semibold'
-                          : 'text-[#78FF06] font-semibold'
-                      }
-                    >
-                      {currentBowlerUi.label}
+                  <span className="px-2 py-0.5 rounded-lg bg-[#060E1F]/90 border border-white/12 text-slate-200 truncate max-w-[170px] sm:max-w-[220px]">
+                    {currentBowlerUi.name.split(' ').slice(-1)[0]}{' '}
+                    <span className={currentBowlerUi.style === 'spin' ? 'text-sky-300 font-semibold' : 'text-[#F5C542] font-semibold'}>
+                      {bowlerWktsTaken}-{bowlerRunsConceded}
                     </span>
+                    <span className="text-slate-400"> ({formatOvers(bowlerLegalBalls)})</span>
                   </span>
                 )}
                 {role === 'bowling' && (
-                  <span className="sm:hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-[#090F1B]/90 border border-white/12">
-                    <span className="font-bold text-[#38BDF8]">
+                  <span className="sm:hidden inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-[#060E1F]/90 border border-white/12">
+                    <span className="font-bold text-[#F5C542]">
                       {(BOWL_DELIVERIES.find((d) => d.kind === selectedBowlKind)?.style ?? 'fast').toUpperCase()}
                     </span>
-                    {ballsRemaining !== null && (
-                      <>
-                        <span className="text-slate-500">·</span>
-                        <span className="font-semibold text-white">{ballsRemaining} LEFT</span>
-                      </>
-                    )}
+                    <span className="text-slate-500">·</span>
+                    <span className="text-slate-200 truncate max-w-[92px]">
+                      {strikerUi.name.split(' ').slice(-1)[0]}* {strikerUi.runs}({strikerUi.balls})
+                    </span>
                   </span>
                 )}
+
+                {/* DEDICATED OVER SUMMARY PILL (Completely separated from scoreboard pill) */}
+                <div className="pointer-events-auto flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-[#060E1F]/92 border border-white/14 text-[9.5px] sm:text-[10px] font-mono-num shadow-sm">
+                  <span className="text-[9px] text-[#F5C542] font-bold uppercase whitespace-nowrap mr-0.5">
+                    Ov {currentOverNum + 1}:
+                  </span>
+                  {overBalls.length === 0 ? (
+                    <span className="text-[9px] text-slate-500 font-mono-num px-0.5">•</span>
+                  ) : (
+                    overBalls.slice(-6).map((b, i) => (
+                      <span
+                        key={i}
+                        title={
+                          b.isWide
+                            ? 'Wide Ball'
+                            : b.isNoBall
+                              ? 'No Ball'
+                              : b.dismissal
+                                ? `OUT (${b.dismissal})`
+                                : `${b.runs} run${b.runs === 1 ? '' : 's'}`
+                        }
+                        className={`h-[17px] sm:h-[19px] rounded-full text-[8.5px] sm:text-[9.5px] font-bold font-mono-num flex items-center justify-center shrink-0 ${
+                          b.isWide || b.isNoBall ? 'min-w-[20px] sm:min-w-[22px] px-0.5' : 'w-[17px] sm:w-[19px]'
+                        } ${
+                          b.isWide
+                            ? 'bg-sky-400 text-[#060E1F]'
+                            : b.isNoBall
+                              ? 'bg-amber-300 text-[#060E1F]'
+                              : b.dismissal
+                                ? 'bg-red-600 text-white'
+                                : b.isSix
+                                  ? 'bg-[#F5C542] text-[#060E1F]'
+                                  : b.isFour
+                                    ? 'bg-emerald-400 text-[#060E1F]'
+                                    : 'bg-white/14 text-slate-100'
+                        }`}
+                      >
+                        {b.isWide ? 'WD' : b.isNoBall ? 'NB' : b.dismissal ? 'W' : b.runs}
+                      </span>
+                    ))
+                  )}
+                </div>
               </div>
             ) : (
               <div />
             )}
 
             {/* Mobile-only Control Mode Switcher right-aligned on row 2 (Cam / Swipe) */}
-            <div className="pointer-events-auto flex sm:hidden items-center rounded-lg bg-[#090F1B]/92 border border-white/12 p-0.5 text-[10px] shrink-0">
+            <div className="pointer-events-auto flex sm:hidden items-center rounded-xl bg-[#060E1F]/94 border border-white/14 p-0.5 text-[10px] shrink-0">
               {([
                 { id: 'camera' as ControlMode, label: 'Cam' },
                 { id: 'swipe' as ControlMode, label: 'Swipe' },
@@ -2920,9 +3149,9 @@ export function MatchView({
                   key={m.id}
                   type="button"
                   {...fastTap(() => switchControlMode(m.id), { immediate: true })}
-                  className={`px-2.5 py-1.5 min-h-[32px] rounded-md font-semibold cursor-pointer whitespace-nowrap ${
+                  className={`px-2.5 py-1 min-h-[30px] rounded-lg font-bold cursor-pointer whitespace-nowrap ${
                     controlMode === m.id
-                      ? 'bg-[#78FF06] text-[#090F1B]'
+                      ? 'bg-[#F5C542] text-[#060E1F]'
                       : 'text-slate-300 hover:text-white'
                   }`}
                 >
@@ -2935,27 +3164,8 @@ export function MatchView({
 
         {/* Desktop-only Right Controls + Live Control Mode Switcher */}
         <div className="pointer-events-auto hidden sm:flex items-center gap-2 shrink-0">
-          {config.mode === 'nets' && (
-            <div className="hidden md:flex items-center rounded-lg bg-[#090F1B]/92 border border-white/12 p-1 text-xs">
-              {(['mixed', 'fast', 'spin'] as const).map((f) => (
-                <button
-                  key={f}
-                  type="button"
-                  {...fastTap(() => setNetsFilter(f), { immediate: true })}
-                  className={`px-2.5 py-1 rounded capitalize cursor-pointer ${
-                    netsFilter === f
-                      ? 'bg-[#78FF06] text-[#090F1B] font-semibold'
-                      : 'text-slate-300 hover:text-white'
-                  }`}
-                >
-                  {f}
-                </button>
-              ))}
-            </div>
-          )}
-
           {/* Seamless Control Mode Switcher (Cam / Swipe) */}
-          <div className="flex items-center rounded-lg bg-[#090F1B]/92 border border-white/12 p-0.5 text-[11px]">
+          <div className="flex items-center rounded-xl bg-[#060E1F]/94 border border-white/14 p-0.5 text-[11px]">
             {([
               { id: 'camera' as ControlMode, label: 'Cam' },
               { id: 'swipe' as ControlMode, label: 'Swipe' },
@@ -2964,9 +3174,9 @@ export function MatchView({
                 key={m.id}
                 type="button"
                 {...fastTap(() => switchControlMode(m.id), { immediate: true })}
-                className={`px-2.5 py-1.5 rounded-md font-semibold cursor-pointer whitespace-nowrap ${
+                className={`px-3 py-1.5 rounded-lg font-bold cursor-pointer whitespace-nowrap ${
                   controlMode === m.id
-                    ? 'bg-[#78FF06] text-[#090F1B]'
+                    ? 'bg-[#F5C542] text-[#060E1F]'
                     : 'text-slate-300 hover:text-white'
                 }`}
               >
@@ -2980,7 +3190,7 @@ export function MatchView({
               type="button"
               {...fastTap(handleRecalibrate, { immediate: true })}
               title="Recalibrate camera stance"
-              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-lg bg-[#0F261A]/94 border border-[#78FF06]/60 text-[#78FF06] text-xs font-semibold cursor-pointer"
+              className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl bg-[#0E1D3A]/94 border border-[#F5C542]/60 text-[#F5C542] text-xs font-semibold cursor-pointer"
             >
               <Camera className="w-3.5 h-3.5" />
             </button>
@@ -2994,7 +3204,7 @@ export function MatchView({
                 { immediate: true }
               )}
               title="Switch batting handedness"
-              className="px-2.5 py-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-xs font-mono-num font-bold text-slate-200 hover:text-white hover:bg-white/10 cursor-pointer"
+              className="px-2.5 py-2 rounded-xl bg-[#060E1F]/94 border border-white/14 text-xs font-mono-num font-bold text-[#F5C542] hover:border-[#F5C542]/50 cursor-pointer"
             >
               {settings.handedness}
             </button>
@@ -3005,10 +3215,10 @@ export function MatchView({
             {...fastTap(() => setShowFieldRadar((v) => !v), { immediate: true })}
             aria-label="Toggle field radar"
             title="Toggle Field Radar"
-            className={`p-2 rounded-lg border cursor-pointer ${
+            className={`p-2 rounded-xl border cursor-pointer ${
               showFieldRadar
-                ? 'bg-[#78FF06]/20 border-[#78FF06]/70 text-[#78FF06]'
-                : 'bg-[#090F1B]/92 border-white/12 text-slate-200 hover:text-white hover:bg-white/10'
+                ? 'bg-[#F5C542]/20 border-[#F5C542]/75 text-[#F5C542]'
+                : 'bg-[#060E1F]/94 border-white/14 text-slate-200 hover:text-white hover:border-white/30'
             }`}
           >
             <Radar className="w-4 h-4" />
@@ -3018,7 +3228,7 @@ export function MatchView({
             type="button"
             {...fastTap(() => onUpdateSettings({ soundEnabled: !settings.soundEnabled }), { immediate: true })}
             aria-label="Toggle sound"
-            className="p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 hover:text-white hover:bg-white/10 cursor-pointer"
+            className="p-2 rounded-xl bg-[#060E1F]/94 border border-white/14 text-slate-200 hover:text-white hover:border-white/30 cursor-pointer"
           >
             {settings.soundEnabled ? <Volume2 className="w-4 h-4" /> : <VolumeX className="w-4 h-4" />}
           </button>
@@ -3027,12 +3237,13 @@ export function MatchView({
             type="button"
             {...fastTap(() => setPaused((p) => !p), { immediate: true })}
             aria-label="Pause match"
-            className="p-2 rounded-lg bg-[#090F1B]/92 border border-white/12 text-slate-200 hover:text-white hover:bg-white/10 cursor-pointer"
+            className="p-2 rounded-xl bg-[#060E1F]/94 border border-[#F5C542]/40 text-[#F5C542] hover:bg-[#0E1D3A] cursor-pointer"
           >
             <Pause className="w-4 h-4" />
           </button>
         </div>
       </div>
+      )}
 
       {/* LIVE OUT-OF-POSITION AUTO-PAUSE COMMAND BANNER */}
       {outOfPositionBanner.active && !showCalibration && !paused && !inningsBreak && (
@@ -3060,13 +3271,13 @@ export function MatchView({
         </div>
       )}
 
-      {/* DESKTOP BOWLING STYLE & BALLS LEFT CHIP (matching Ref 3 header readout) */}
+      {/* DESKTOP BOWLING STYLE & BALLS LEFT CHIP */}
       {role === 'bowling' &&
         !outOfPositionBanner.active &&
         !inningsBreak &&
         !(currentDelivery && (phaseUi === 'runup' || phaseUi === 'flight')) && (
-          <div className="pointer-events-none hidden sm:flex absolute top-5 left-1/2 -translate-x-1/2 z-20 items-center gap-2 rounded-lg bg-[#090F1B]/92 border border-white/12 px-3 py-1 text-[11px] font-mono-num">
-            <span className="font-bold text-[#38BDF8]">
+          <div className="pointer-events-none hidden sm:flex absolute top-5 left-1/2 -translate-x-1/2 z-20 items-center gap-2 rounded-xl bg-[#060E1F]/94 border border-[#F5C542]/35 px-3.5 py-1.5 text-[11px] font-mono-num shadow-lg">
+            <span className="font-bold text-[#F5C542]">
               {(BOWL_DELIVERIES.find((d) => d.kind === selectedBowlKind)?.style ?? 'fast').toUpperCase()}
             </span>
             {ballsRemaining !== null && (
@@ -3078,45 +3289,37 @@ export function MatchView({
           </div>
         )}
 
-      {/* LIVE DELIVERY SPEED GUN (Mobile + Desktop so SPIN vs FAST is unmistakable) */}
-      {!outOfPositionBanner.active && !overSummary && !incomingBatterCard && currentDelivery && (phaseUi === 'runup' || phaseUi === 'flight' || (role === 'batting' && phaseUi === 'result')) && (
-        <div className="pointer-events-none absolute top-[104px] sm:top-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 sm:gap-2 rounded-lg bg-[#090F1B]/92 border border-white/12 px-2.5 sm:px-3.5 py-1 sm:py-1.5 text-[10px] sm:text-xs whitespace-nowrap shadow-md">
-          <span className="w-2 h-2 rounded-full shrink-0" style={{ backgroundColor: currentDelivery.color }} />
-          <span
-            className={`font-mono-num font-black tracking-wider ${
-              currentDelivery.style === 'spin' ? 'text-sky-300' : 'text-[#78FF06]'
-            }`}
-          >
-            {currentDelivery.style === 'spin' ? 'SPIN' : 'FAST'}
-          </span>
-          <span className="font-semibold text-white">{currentDelivery.label}</span>
-          <span className="text-slate-500">·</span>
-          <span className="font-mono-num text-[#78FF06] font-bold">{currentDelivery.speedKph} kph</span>
-          {phaseUi === 'result' && lastOutcome && lastOutcome.exitSpeedKph > 0 && (
-            <span className="hidden sm:inline font-mono-num text-[#FFC20F] font-bold">
-              → {lastOutcome.exitSpeedKph} kph off bat
-            </span>
-          )}
-        </div>
-      )}
+      {/* LIVE DELIVERY SPEED GUN (Runup & Flight only — hidden on Result to avoid duplication) */}
+      {!outOfPositionBanner.active &&
+        !overSummary &&
+        !incomingBatterCard &&
+        currentDelivery &&
+        (phaseUi === 'runup' || phaseUi === 'flight') && (
+          <div className="pointer-events-none absolute top-[102px] sm:top-5 left-1/2 -translate-x-1/2 z-20 flex items-center gap-1.5 rounded-full bg-[#060E1F]/90 border border-[#F5C542]/30 px-3 py-1 text-[10px] sm:text-xs whitespace-nowrap shadow-md">
+            <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: currentDelivery.color }} />
+            <span className="font-semibold text-white">{currentDelivery.label}</span>
+            <span className="text-slate-500">·</span>
+            <span className="font-mono-num text-[#FDE047] font-bold">{currentDelivery.speedKph} kph</span>
+          </div>
+        )}
 
-      {/* BOWLING RELEASE & FLIGHT CUES (Ref 1 & Ref 3: SWING NOW! / BOWL!) */}
+      {/* BOWLING RELEASE & FLIGHT CUES */}
       {role === 'bowling' && phaseUi === 'bowling_release' && bowlReleaseSweetSpot && !paused && !showCalibration && (
         <div className="pointer-events-none absolute inset-x-0 top-[24%] z-20 flex justify-center">
-          <div className="px-4 py-1.5 rounded-lg bg-[#78FF06] text-[#090F1B] font-display text-2xl sm:text-3xl tracking-wider shadow-[0_0_24px_rgba(120,255,6,0.65)]">
+          <div className="px-4 py-1.5 rounded-xl bg-[#F5C542] text-[#060E1F] font-display text-2xl sm:text-3xl tracking-wider shadow-[0_0_24px_rgba(245,197,66,0.6)]">
             RELEASE NOW!
           </div>
         </div>
       )}
       {role === 'bowling' && (phaseUi === 'flight' || phaseUi === 'bowling_release') && bowlCueText && (
         <div className="pointer-events-none absolute inset-x-0 top-[22%] z-20 flex justify-center">
-          <div className="px-4 py-1 rounded-lg bg-[#38BDF8]/92 text-[#090F1B] font-display text-2xl sm:text-3xl tracking-wider shadow-[0_0_20px_rgba(56,189,248,0.6)]">
+          <div className="px-4 py-1 rounded-xl bg-[#0E1D3A]/95 border border-[#F5C542]/60 text-[#F5C542] font-display text-2xl sm:text-3xl tracking-wider shadow-[0_8px_22px_rgba(0,0,0,0.55)]">
             {bowlCueText}
           </div>
         </div>
       )}
 
-      {/* BETWEEN-BALL BREATHER COUNTDOWN (gives player time to reset stance; tap to skip) */}
+      {/* BETWEEN-BALL BREATHER COUNTDOWN */}
       {role === 'batting' &&
         phaseUi === 'ready' &&
         readyCountdownUi > 0 &&
@@ -3133,36 +3336,36 @@ export function MatchView({
                 simRef.current.phaseTimer = simRef.current.phaseDuration;
                 setReadyCountdownUi(0);
               }}
-              className="pointer-events-auto inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#090F1B]/88 border border-[#78FF06]/45 text-xs font-mono-num text-white shadow-xl cursor-pointer hover:bg-[#0D1A30]"
+              className="pointer-events-auto inline-flex items-center gap-2 px-4 py-1.5 rounded-full bg-[#060E1F]/92 border border-[#F5C542]/50 text-xs font-mono-num text-white shadow-xl cursor-pointer hover:bg-[#0E1D3A]"
             >
-              <span className="text-[#78FF06] font-bold">GET READY</span>
-              <span className="text-slate-400">·</span>
+              <span className="text-[#F5C542] font-bold">GET READY</span>
+              <span className="text-slate-500">·</span>
               <span>Next ball in {readyCountdownUi}s</span>
               <span className="text-[10px] text-slate-400">(Tap to skip)</span>
             </button>
           </div>
         )}
 
-      {/* CORNER WAGON WHEEL / LIVE FIELD RADAR (ALWAYS ON DESKTOP LG, TOGGLEABLE ON MOBILE PORTRAIT) */}
-      {!(role === 'bowling' && phaseUi === 'result' && showBowlTelemetry) && (
-        <div
-          className={`pointer-events-none ${
-            showFieldRadar ? 'flex' : 'hidden lg:flex'
-          } flex-col items-center absolute right-2 sm:right-4 top-24 sm:top-20 z-20 rounded-xl bg-[#090F1B]/90 border border-white/10 p-2 sm:p-2.5`}
-        >
-          <WagonWheel
-            balls={activeRoleBalls}
-            fieldPreset={fieldPreset}
-            handedness={role === 'batting' ? settings.handedness : strikerUi.handedness}
-            size={showFieldRadar ? 124 : 136}
-            highlightLast={phaseUi === 'result'}
-          />
-          <div className="mt-1 text-[10px] font-mono-num text-slate-400">
-            {lastOutcome && lastOutcome.distanceM > 0
-              ? `${lastOutcome.distanceM}m · ${lastOutcome.exitSpeedKph} kph`
-              : `${FIELD_PRESETS[fieldPreset].label} Field`}
+      {/* CORNER WAGON WHEEL / LIVE FIELD RADAR (Hidden in Practice Nets) */}
+      {!isPracticeMode && !(role === 'bowling' && phaseUi === 'result' && showBowlTelemetry) && (
+          <div
+            className={`pointer-events-none ${
+              showFieldRadar ? 'flex' : 'hidden lg:flex'
+            } flex-col items-center absolute right-2 sm:right-4 top-24 sm:top-20 z-20 rounded-2xl bg-[#060E1F]/92 border border-[#F5C542]/28 p-2 sm:p-2.5 shadow-xl`}
+          >
+            <WagonWheel
+              balls={activeRoleBalls}
+              fieldPreset={fieldPreset}
+              handedness={role === 'batting' ? settings.handedness : strikerUi.handedness}
+              size={showFieldRadar ? 124 : 136}
+              highlightLast={phaseUi === 'result'}
+            />
+            <div className="mt-1 text-[10px] font-mono-num text-slate-300">
+              {lastOutcome && lastOutcome.distanceM > 0
+                ? `${lastOutcome.distanceM}m · ${lastOutcome.exitSpeedKph} kph`
+                : `${FIELD_PRESETS[fieldPreset].label} Field`}
+            </div>
           </div>
-        </div>
       )}
 
       {/* DEVELOPER-ONLY FIELD & CAMERA DEBUG OVERLAY (DEFAULT OFF) */}
@@ -3383,7 +3586,7 @@ export function MatchView({
         );
       })()}
 
-      {/* REF-1/REF-3 INSPIRED BOWLING OUTCOME PACE BAR + CIRCULAR RADAR CARD (MOBILE + DESKTOP) */}
+      {/* BOWLING OUTCOME PACE BAR + CIRCULAR RADAR CARD */}
       {role === 'bowling' &&
         phaseUi === 'result' &&
         lastOutcome &&
@@ -3391,16 +3594,16 @@ export function MatchView({
         showBowlTelemetry &&
         !inningsBreak && (
           <div className="pointer-events-none absolute inset-x-0 bottom-[92px] sm:bottom-[104px] z-20 flex justify-center px-3">
-            <div className="w-[min(92vw,306px)] rounded-2xl bg-[#090F1B]/92 border border-white/15 px-3 py-2 shadow-2xl flex flex-col items-center gap-1.5">
+            <div className="w-[min(92vw,312px)] rounded-2xl bg-[#060E1F]/94 border border-[#F5C542]/38 px-3 py-2.5 shadow-2xl flex flex-col items-center gap-1.5">
               {/* Segmented Pace Speed Bar + KPH */}
               <div className="w-full">
                 <div className="flex items-center justify-between text-[11px] font-mono-num mb-1">
                   <span className="font-semibold text-slate-200 truncate">{currentDelivery.label}</span>
-                  <span className="font-black text-[#38BDF8] text-xs">{currentDelivery.speedKph} KPH</span>
+                  <span className="font-black text-[#F5C542] text-xs">{currentDelivery.speedKph} KPH</span>
                 </div>
                 <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden p-[1px]">
                   <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#38BDF8] via-[#818CF8] to-[#EC4899] transition-all duration-300"
+                    className="h-full rounded-full bg-gradient-to-r from-[#B47D0E] via-[#F5C542] to-[#FEF08A] transition-all duration-300"
                     style={{
                       width: `${Math.round(
                         Math.max(22, Math.min(100, ((currentDelivery.speedKph - 65) / 92) * 100))
@@ -3428,9 +3631,9 @@ export function MatchView({
                       lastOutcome.dismissal
                         ? 'text-red-400'
                         : lastOutcome.isSix
-                          ? 'text-[#FFC20F]'
+                          ? 'text-[#F5C542]'
                           : lastOutcome.isFour
-                            ? 'text-[#78FF06]'
+                            ? 'text-emerald-400'
                             : 'text-white'
                     }`}
                   >
@@ -3606,153 +3809,131 @@ export function MatchView({
         </div>
       )}
 
-      {/* EVENT-DRIVEN RESULT & UMPIRE PRESENTATION BANNER */}
-      {phaseUi === 'result' && lastOutcome && (() => {
+      {/* SINGLE-SLOT AUTO-DISMISSING BROADCAST NOTIFICATION (Never overlaps batter/pitch) */}
+      {phaseUi === 'result' && resultBannerVisible && lastOutcome && (() => {
         const sig = resolveUmpireSignal(lastOutcome);
         const isDot = sig === 'idle' && lastOutcome.runs === 0;
-        const umpireCallText =
-          sig === 'six'
-            ? 'Umpire: Both Arms Up · SIX'
-            : sig === 'four'
-              ? 'Umpire: Arm Wave · FOUR'
-              : sig === 'out'
-                ? `Umpire: Finger Raised · OUT (${lastOutcome.dismissal})`
-                : sig === 'noball'
-                  ? 'Umpire: One Arm Out · NO BALL'
-                  : sig === 'wide'
-                    ? 'Umpire: Both Arms Out · WIDE'
-                    : null;
+        let badgeLabel = '';
+        let accentClass = '';
 
-        const shotKindTag = lastOutcome.shotLabel?.includes('Defense')
-          ? 'DEFENSE'
-          : lastOutcome.lofted
-            ? 'LOFTED SHOT'
-            : lastOutcome.shotZone
-              ? 'GROUND SHOT'
-              : null;
-
-        if (isDot && inningsEndReason !== 'target_chased') {
-          if (!shotKindTag && lastOutcome.contactResult === 'MISS') {
-            return null;
+        if (isPracticeMode) {
+          if (sig === 'out' || lastOutcome.dismissal) {
+            badgeLabel = lastOutcome.dismissal === 'BOWLED' ? 'BOWLED' : 'WICKET';
+            accentClass = 'border-red-500/70 text-red-400 bg-[#1B090C]/92';
+          } else if (
+            lastOutcome.shotLabel?.toLowerCase().includes('defense') ||
+            lastOutcome.shotZone === null
+          ) {
+            badgeLabel = 'SOLID DEFENSE';
+            accentClass = 'border-slate-400/50 text-slate-200 bg-[#060E1F]/92';
+          } else if (lastOutcome.timing === 'PERFECT') {
+            badgeLabel = 'SWEET SPOT';
+            accentClass = 'border-[#F5C542]/80 text-[#F5C542] bg-[#161408]/92';
+          } else if (lastOutcome.contactResult === 'EDGE') {
+            badgeLabel = 'EDGE';
+            accentClass = 'border-amber-400/70 text-amber-200 bg-[#181308]/92';
+          } else if (lastOutcome.timing === 'MISSED' || isDot) {
+            badgeLabel = 'BEATEN · DOT';
+            accentClass = 'border-white/20 text-slate-300 bg-[#060E1F]/90';
+          } else {
+            badgeLabel = 'WELL TIMED';
+            accentClass = 'border-emerald-400/75 text-emerald-300 bg-[#061A14]/92';
           }
-          return (
-            <div className="pointer-events-none absolute inset-x-0 top-[21%] sm:top-[20%] z-20 flex flex-col items-center text-center px-3">
-              <div className="px-3.5 py-1 rounded-full bg-[#090F1B]/90 border border-white/20 text-xs sm:text-sm font-display tracking-wider text-slate-100 shadow-lg">
-                {shotKindTag === 'DEFENSE' ? 'DEFENSE · DOT' : 'DOT BALL'}
-              </div>
-              <div className="mt-1 px-2.5 py-0.5 rounded bg-[#090F1B]/78 text-[10px] sm:text-xs font-mono-num text-slate-300 max-w-full truncate">
-                {lastOutcome.timing}
-                {lastOutcome.shotLabel ? ` · ${lastOutcome.shotLabel}` : ''}
-              </div>
-            </div>
-          );
+        } else {
+          badgeLabel =
+            sig === 'out'
+              ? inningsEndReason === 'all_out'
+                ? 'ALL OUT'
+                : 'WICKET'
+              : sig === 'noball'
+                ? `NO BALL${lastOutcome.runs > 1 ? ` +${lastOutcome.runs - 1}` : ''}`
+                : sig === 'wide'
+                  ? 'WIDE'
+                  : sig === 'six'
+                    ? 'SIX'
+                    : sig === 'four'
+                      ? 'FOUR'
+                      : inningsEndReason === 'target_chased'
+                        ? 'MATCH WON'
+                        : isDot
+                          ? 'DOT BALL'
+                          : `${lastOutcome.runs} RUN${lastOutcome.runs > 1 ? 'S' : ''}`;
+
+          accentClass =
+            sig === 'out'
+              ? 'border-red-500/70 text-red-400 bg-[#1B090C]/92'
+              : sig === 'six'
+                ? 'border-[#F5C542]/80 text-[#F5C542] bg-[#161408]/92'
+                : sig === 'four'
+                  ? 'border-emerald-400/75 text-emerald-300 bg-[#061A14]/92'
+                  : sig === 'noball'
+                    ? 'border-amber-300/70 text-amber-200 bg-[#181308]/92'
+                    : sig === 'wide'
+                      ? 'border-sky-400/70 text-sky-300 bg-[#071526]/92'
+                      : 'border-white/20 text-white bg-[#060E1F]/90';
         }
 
-        const headline =
-          sig === 'out'
-            ? inningsEndReason === 'all_out'
-              ? 'ALL OUT!'
-              : 'OUT!'
-            : sig === 'noball'
-              ? `NO BALL${lastOutcome.runs > 1 ? ` +${lastOutcome.runs - 1}` : ''}`
-              : sig === 'wide'
-                ? 'WIDE'
-                : sig === 'six'
-                  ? 'SIX!'
-                  : sig === 'four'
-                    ? 'FOUR!'
-                    : inningsEndReason === 'target_chased'
-                      ? 'WON!'
-                      : `${lastOutcome.runs} RUN${lastOutcome.runs > 1 ? 'S' : ''}`;
+        // Single concise meta row (timing + shot type OR bowling feedback + distance)
+        const metaParts: string[] = [];
+        if (isPracticeMode && role === 'bowling' && currentDelivery) {
+          metaParts.push(`${currentDelivery.lengthBand.toUpperCase()} · ${currentDelivery.speedKph} kph`);
+        } else {
+          if (lastOutcome.timing) metaParts.push(lastOutcome.timing);
+          if (sig === 'out' && lastOutcome.dismissal) metaParts.push(lastOutcome.dismissal);
+          else if (lastOutcome.shotLabel) metaParts.push(lastOutcome.shotLabel);
+          if (lastOutcome.distanceM > 0) metaParts.push(`${lastOutcome.distanceM}m`);
+        }
 
         return (
-          <div className="pointer-events-none absolute inset-x-0 top-[21%] sm:top-[18%] z-20 flex flex-col items-center text-center px-3">
-            {inningsEndReason === 'target_chased' && sig !== 'idle' && (
-              <div className="mb-1 px-3 py-0.5 rounded-full bg-[#78FF06] text-[#090F1B] text-xs font-black tracking-wider">
-                MATCH WON!
-              </div>
-            )}
-            {shotKindTag && sig !== 'wide' && (
-              <div
-                className={`mb-1 px-2.5 py-0.5 rounded-full text-[10px] font-mono-num font-bold tracking-wider border ${
-                  shotKindTag === 'DEFENSE'
-                    ? 'bg-emerald-950/85 border-emerald-400/60 text-emerald-300'
-                    : shotKindTag === 'LOFTED SHOT'
-                      ? 'bg-amber-950/85 border-[#FFC20F]/70 text-[#FFC20F]'
-                      : 'bg-sky-950/85 border-sky-400/60 text-sky-200'
-                }`}
-              >
-                {shotKindTag}
-              </div>
-            )}
+          <div className="pointer-events-none absolute inset-x-0 top-[104px] sm:top-[76px] z-20 flex justify-center px-3 ng-fade-up">
             <div
-              className={`font-display leading-none drop-shadow-[0_6px_24px_rgba(0,0,0,0.88)] ${
-                sig === 'six' || sig === 'four' || sig === 'out'
-                  ? 'text-6xl sm:text-8xl'
-                  : 'text-5xl sm:text-7xl'
-              } ${
-                sig === 'out'
-                  ? 'text-red-500'
-                  : sig === 'six'
-                    ? 'text-[#FFC20F]'
-                    : sig === 'four'
-                      ? 'text-[#78FF06]'
-                      : sig === 'noball'
-                        ? 'text-amber-300'
-                        : sig === 'wide'
-                          ? 'text-sky-300'
-                          : 'text-white'
-              }`}
+              className={`inline-flex flex-col items-center rounded-2xl border px-4 py-1.5 shadow-[0_10px_28px_rgba(0,0,0,0.55)] max-w-[92vw] ${accentClass}`}
             >
-              {headline}
-            </div>
-            {umpireCallText && (
-              <div className="mt-1.5 px-3 py-1 rounded-md bg-[#090F1B]/92 border border-white/15 text-[11px] sm:text-xs font-semibold text-white">
-                {umpireCallText}
-              </div>
-            )}
-            <div className="mt-1 px-3 py-0.5 rounded bg-[#090F1B]/82 text-[11px] sm:text-xs font-mono-num text-slate-200 max-w-full truncate">
-              {lastOutcome.timing}
-              {lastOutcome.shotLabel ? ` · ${lastOutcome.shotLabel}` : ''}
-              {lastOutcome.distanceM > 4
-                ? ` · ${getShotDirectionLabel(lastOutcome.radarAngle, settings.handedness)}`
-                : ''}
-              {lastOutcome.distanceM > 0 ? ` · ${lastOutcome.distanceM}m` : ''}
+              <span className="font-display text-2xl sm:text-3xl leading-none tracking-wider">
+                {badgeLabel}
+              </span>
+              {metaParts.length > 0 && (
+                <span className="mt-0.5 text-[10px] sm:text-[11px] font-mono-num text-slate-200 truncate max-w-full">
+                  {metaParts.join(' · ')}
+                </span>
+              )}
             </div>
           </div>
         );
       })()}
 
-      {/* BOTTOM CONTROLS AREA */}
+      {/* BOTTOM CONTROLS AREA (Exact original positions & touch zones preserved) */}
       <div className="absolute inset-x-0 bottom-0 z-10 pt-1.5 pl-safe pr-safe pb-safe sm:p-4 flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-none">
-        {/* Live Commentary Line */}
-        <div className="max-w-xl text-center px-3 py-1 rounded bg-[#090F1B]/88 text-[11px] sm:text-xs text-slate-200 truncate">
-          {commentary}
-        </div>
+        {/* Minimal single-line commentary (hidden in Practice Nets & while outcome badge is active) */}
+        {!isPracticeMode && !resultBannerVisible && commentary && (
+          <div className="max-w-md text-center px-3 py-0.5 rounded-full bg-[#060E1F]/78 border border-white/10 text-[10px] sm:text-[11px] text-slate-200 truncate">
+            {commentary}
+          </div>
+        )}
 
-        {/* BATTING HUD: Timing Bar + Swipe Strip (pointer-events-none so swipes anywhere in thumb zone hit the stage) */}
+        {/* BATTING HUD: Timing Bar + Swipe Strip (pointer-events-none so swipes anywhere hit the stage) */}
         {role === 'batting' && (
           <div className="pointer-events-none w-full max-w-2xl flex flex-col gap-2">
             {/* Sweet-Spot Timing Meter */}
-            <div className="relative h-3 rounded-full bg-[#090F1B]/85 border border-white/15 overflow-hidden">
+            <div className="relative h-3 rounded-full bg-[#060E1F]/92 border border-white/16 overflow-hidden shadow-inner">
               <div
-                className="absolute inset-y-0 bg-[#78FF06]/28 border-x border-[#78FF06]/70"
+                className="absolute inset-y-0 bg-[#F5C542]/28 border-x border-[#F5C542]/75"
                 style={{ left: '72%', width: '24%' }}
               />
-              <div className="absolute inset-y-0 w-0.5 bg-[#78FF06]" style={{ left: '84%' }} />
+              <div className="absolute inset-y-0 w-0.5 bg-[#FDE047]" style={{ left: '84%' }} />
               {phaseUi === 'flight' && (
                 <div
                   ref={timingMarkerRef}
-                  className="absolute top-0 bottom-0 w-3 -ml-1.5 rounded-full bg-white shadow-[0_0_12px_#78FF06] will-change-[left]"
+                  className="absolute top-0 bottom-0 w-3 -ml-1.5 rounded-full bg-white shadow-[0_0_12px_#F5C542] will-change-[left]"
                   style={{ left: '0%' }}
                 />
               )}
             </div>
 
             {controlMode === 'swipe' && (
-              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-[#090F1B]/86 border border-white/12">
-                <div className="text-xs text-slate-300 leading-tight">
-                  <span className="font-semibold text-[#78FF06]">Swipe anywhere</span> to play shot
+              <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-[#060E1F]/90 border border-[#F5C542]/28 shadow-lg">
+                <div className="text-xs text-slate-200 leading-tight">
+                  <span className="font-bold text-[#F5C542]">Swipe anywhere</span> to play shot
                   <span className="hidden sm:inline text-slate-400"> · Short flick: ground · Long up swipe: loft</span>
                 </div>
                 <button
@@ -3763,10 +3944,10 @@ export function MatchView({
                     setLofted((v) => !v);
                     soundEngine.playClick();
                   }}
-                  className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-lg border text-xs font-bold shrink-0 cursor-pointer touch-manipulation ${
+                  className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-xl border text-xs font-extrabold shrink-0 cursor-pointer touch-manipulation ${
                     lofted
-                      ? 'bg-[#FFC20F] border-[#FFC20F] text-[#090F1B]'
-                      : 'bg-white/5 border-white/15 text-slate-200 hover:bg-white/10'
+                      ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                      : 'bg-white/6 border-white/16 text-slate-200 hover:bg-white/12'
                   }`}
                 >
                   <Flame className="w-4 h-4" />
@@ -3780,25 +3961,25 @@ export function MatchView({
         {/* BOWLING HUD */}
         {role === 'bowling' && (
           <div
-            className={`pointer-events-auto w-full max-w-3xl rounded-xl bg-[#090F1B]/92 border border-white/14 flex flex-col ${
+            className={`pointer-events-auto w-full max-w-3xl rounded-2xl bg-[#060E1F]/94 border border-[#F5C542]/32 shadow-[0_10px_30px_rgba(0,0,0,0.62)] flex flex-col ${
               phaseUi === 'flight' || phaseUi === 'result' ? 'px-3 py-2' : 'p-2.5 gap-2'
             }`}
           >
             {phaseUi === 'bowling_release' ? (
               <div className="flex flex-col gap-1.5">
                 <div className="flex items-center justify-between text-xs">
-                  <span className="text-[#78FF06] font-semibold">Release Point Meter</span>
+                  <span className="text-[#F5C542] font-bold">Release Point Meter</span>
                   <span className="font-mono-num text-slate-400">Tap Release or Space at center</span>
                 </div>
-                <div className="relative h-4.5 rounded-full bg-white/10 overflow-hidden">
+                <div className="relative h-4.5 rounded-full bg-white/10 overflow-hidden border border-white/10">
                   <div
-                    className="absolute inset-y-0 bg-[#78FF06]/35 border-x border-[#78FF06]"
+                    className="absolute inset-y-0 bg-[#F5C542]/34 border-x border-[#F5C542]"
                     style={{ left: '40%', width: '20%' }}
                   />
-                  <div className="absolute inset-y-0 w-1 bg-[#78FF06]" style={{ left: '49.5%' }} />
+                  <div className="absolute inset-y-0 w-1 bg-[#FDE047]" style={{ left: '49.5%' }} />
                   <div
                     ref={releaseNeedleRef}
-                    className="absolute top-0 bottom-0 w-3 -ml-1.5 rounded bg-white shadow-[0_0_12px_#78FF06] will-change-[left]"
+                    className="absolute top-0 bottom-0 w-3 -ml-1.5 rounded bg-white shadow-[0_0_12px_#F5C542] will-change-[left]"
                     style={{ left: '15%' }}
                   />
                 </div>
@@ -3808,7 +3989,7 @@ export function MatchView({
                     e.preventDefault();
                     releaseBowl();
                   }}
-                  className="w-full py-2 min-h-[42px] rounded-lg bg-[#78FF06] text-[#090F1B] font-bold text-sm hover:brightness-105 transition-all cursor-pointer touch-manipulation"
+                  className="ng-gold-cta w-full py-2 min-h-[42px] rounded-xl font-extrabold text-sm tracking-wide uppercase hover:brightness-105 transition-all cursor-pointer touch-manipulation"
                 >
                   Release Ball
                 </button>
@@ -3823,7 +4004,7 @@ export function MatchView({
                         currentDelivery?.color ??
                         (BOWL_DELIVERIES.find((d) => d.kind === selectedBowlKind)?.style === 'spin'
                           ? '#38BDF8'
-                          : '#78FF06'),
+                          : '#F5C542'),
                     }}
                   />
                   <span className="font-semibold text-white truncate">
@@ -3831,7 +4012,7 @@ export function MatchView({
                       BOWL_DELIVERIES.find((d) => d.kind === selectedBowlKind)?.label}
                   </span>
                   {currentDelivery && (
-                    <span className="font-bold text-[#38BDF8] shrink-0">{currentDelivery.speedKph} KPH</span>
+                    <span className="font-bold text-[#F5C542] shrink-0">{currentDelivery.speedKph} KPH</span>
                   )}
                 </div>
                 <span className="text-slate-400 capitalize shrink-0">{bowlingSide} wicket</span>
@@ -3848,10 +4029,10 @@ export function MatchView({
                           simRef.current.bowlingSide = s;
                           setBowlingSide(s);
                         }, { immediate: true })}
-                        className={`px-2.5 py-2 min-h-[36px] rounded text-[11px] sm:text-xs font-medium capitalize cursor-pointer active:scale-[0.97] ${
+                        className={`px-2.5 py-2 min-h-[36px] rounded-lg text-[11px] sm:text-xs font-bold capitalize cursor-pointer active:scale-[0.97] border ${
                           bowlingSide === s
-                            ? 'bg-white text-[#090F1B]'
-                            : 'bg-white/10 text-slate-300 hover:text-white'
+                            ? 'bg-white border-white text-[#060E1F]'
+                            : 'bg-white/6 border-white/12 text-slate-300 hover:text-white'
                         }`}
                       >
                         {s}
@@ -3859,10 +4040,10 @@ export function MatchView({
                       </button>
                     ))}
                   </div>
-                  <div className="flex items-center gap-1 text-[11px] sm:text-xs text-slate-300 min-w-0">
-                    <Crosshair className="w-3.5 h-3.5 text-[#78FF06] shrink-0" />
-                    <span className="truncate">
-                      {cameraActive ? `Raise arm & whip down · ${camBowlKph} kph` : bowlAimTag}
+                  <div className="flex items-center gap-1 text-[11px] sm:text-xs text-slate-200 min-w-0">
+                    <Crosshair className="w-3.5 h-3.5 text-[#F5C542] shrink-0" />
+                    <span className="truncate font-mono-num">
+                      {cameraActive ? `Raise arm & whip · ${camBowlKph} kph` : bowlAimTag}
                     </span>
                   </div>
                   <button
@@ -3871,7 +4052,7 @@ export function MatchView({
                       if (simRef.current.phase === 'bowling_target') startReleaseMeter();
                     }, { immediate: true })}
                     disabled={phaseUi !== 'bowling_target'}
-                    className="px-3.5 py-1.5 min-h-[38px] rounded-lg bg-[#78FF06] text-[#090F1B] font-bold text-xs disabled:opacity-40 cursor-pointer shrink-0 active:scale-[0.97]"
+                    className="ng-gold-cta px-3.5 py-1.5 min-h-[38px] rounded-xl font-extrabold text-xs disabled:opacity-40 cursor-pointer shrink-0 active:scale-[0.97]"
                   >
                     Start Run-Up
                   </button>
@@ -3887,11 +4068,11 @@ export function MatchView({
                       key={d.kind}
                       type="button"
                       {...fastTap(() => selectBowlDelivery(d.kind), { immediate: true })}
-                      className={`px-1 sm:px-2.5 py-2 min-h-[36px] rounded-md text-[10px] sm:text-xs font-medium border cursor-pointer truncate text-center active:scale-[0.97] ${
+                      className={`px-1 sm:px-2.5 py-2 min-h-[36px] rounded-lg text-[10px] sm:text-xs font-semibold border cursor-pointer truncate text-center active:scale-[0.97] ${
                         selectedBowlKind === d.kind
                           ? d.style === 'spin'
-                            ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                            : 'bg-[#78FF06]/15 border-[#78FF06] text-[#78FF06]'
+                            ? 'bg-sky-500/22 border-sky-400 text-sky-200'
+                            : 'bg-[#F5C542]/20 border-[#F5C542] text-[#FDE047]'
                           : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
                       }`}
                     >
@@ -3916,22 +4097,31 @@ export function MatchView({
 
       {/* INNINGS BREAK OVERLAY */}
       {inningsBreak && (
-        <div className="absolute inset-0 z-40 bg-[#090F1B]/92 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0F192E] p-6 text-center">
-            <Flag className="w-9 h-9 text-[#FFC20F] mx-auto mb-2" />
-            <h2 className="font-display text-4xl text-white">{inningsBreak.title}</h2>
-            <p className="text-sm text-slate-300 mt-1">
+        <div className="absolute inset-0 z-40 bg-[#040914]/90 flex items-center justify-center p-4">
+          <div className="ng-glass-strong ng-sheet-in w-full max-w-md rounded-3xl border border-[#F5C542]/45 p-6 text-center">
+            <div className="w-12 h-12 mx-auto rounded-2xl bg-[#F5C542]/18 border border-[#F5C542]/50 flex items-center justify-center mb-3">
+              <Flag className="w-6 h-6 text-[#F5C542]" />
+            </div>
+            <div className="text-[10px] font-mono-num uppercase tracking-[0.2em] text-[#F5C542]">
+              Innings Break
+            </div>
+            <h2 className="font-display text-4xl text-white leading-none mt-1">
+              {inningsBreak.title}
+            </h2>
+            <p className="text-xs text-slate-300 mt-1.5 font-mono-num">
               {inningsBreak.firstScore} · {inningsBreak.endLabel}
             </p>
-            <div className="my-5 py-4 rounded-xl bg-white/5 border border-white/10">
-              <div className="text-xs text-slate-400">2nd Innings Target</div>
-              <div className="font-display text-5xl text-[#78FF06] tabular-nums">
+            <div className="my-5 py-4 rounded-2xl bg-[#071226] border border-[#F5C542]/28">
+              <div className="text-[11px] uppercase tracking-wider text-slate-400">
+                2nd Innings Target
+              </div>
+              <div className="font-display text-6xl text-[#F5C542] tabular-nums leading-none mt-1">
                 {inningsBreak.target}
               </div>
-              <div className="text-xs text-slate-300 mt-1">
+              <div className="text-xs text-slate-200 mt-1.5">
                 {inningsBreak.nextRole === 'batting'
-                  ? `You bat now — chase ${inningsBreak.target} in ${config.overs} overs`
-                  : `You bowl now — defend ${inningsBreak.target - 1} in ${config.overs} overs`}
+                  ? `Chase ${inningsBreak.target} in ${config.overs} overs`
+                  : `Defend ${inningsBreak.target - 1} in ${config.overs} overs`}
               </div>
             </div>
             <button
@@ -4015,7 +4205,7 @@ export function MatchView({
                   s.calibrating = true;
                 }
               }, { immediate: true })}
-              className="w-full py-3 min-h-[48px] rounded-lg bg-[#78FF06] text-[#090F1B] font-bold text-sm hover:brightness-105 cursor-pointer active:scale-[0.98]"
+              className="ng-gold-cta w-full py-3 min-h-[50px] rounded-2xl font-extrabold text-sm tracking-wide uppercase hover:brightness-105 cursor-pointer active:scale-[0.98]"
             >
               Start 2nd Innings
             </button>
@@ -4023,23 +4213,23 @@ export function MatchView({
         </div>
       )}
 
-      {/* NEW BATTER ARRIVAL & CAREER CARD (auto-continues after 2.4s, no button required) */}
+      {/* NEW BATTER ARRIVAL & CAREER CARD */}
       {incomingBatterCard && !inningsBreak && (
-        <div className="pointer-events-none absolute inset-0 z-40 bg-[#090F1B]/72 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0F192E]/96 overflow-hidden shadow-2xl">
+        <div className="pointer-events-none absolute inset-0 z-40 bg-[#040914]/76 flex items-center justify-center p-4">
+          <div className="ng-glass-strong ng-sheet-in w-full max-w-sm rounded-3xl border border-[#F5C542]/40 overflow-hidden shadow-2xl">
             <div
-              className="h-2 w-full"
+              className="h-1.5 w-full"
               style={{ backgroundColor: activeTeamObj.primary }}
             />
             <div className="p-5 text-center">
-              <div className="text-[10px] font-mono-num font-bold tracking-widest text-amber-300 uppercase">
+              <div className="text-[10px] font-mono-num font-bold tracking-[0.18em] text-[#F5C542] uppercase">
                 Wicket · No. {incomingBatterCard.battingOrder} Incoming Batter
               </div>
-              <h2 className="font-display text-4xl text-white mt-1 leading-none">
+              <h2 className="font-display text-4xl text-white mt-1.5 leading-none">
                 {incomingBatterCard.name}
               </h2>
-              <div className="mt-1.5 inline-flex items-center gap-2 text-xs font-mono-num text-slate-300">
-                <span className="px-2 py-0.5 rounded bg-white/8 border border-white/12">
+              <div className="mt-2 inline-flex items-center gap-2 text-xs font-mono-num text-slate-300">
+                <span className="px-2 py-0.5 rounded bg-white/8 border border-white/12 text-[#F5C542]">
                   {incomingBatterCard.handedness}
                 </span>
                 <span>{incomingBatterCard.role}</span>
@@ -4059,7 +4249,7 @@ export function MatchView({
                 ].map((stat) => (
                   <div
                     key={stat.label}
-                    className="rounded-lg bg-white/5 border border-white/10 py-2 px-1"
+                    className="rounded-xl bg-[#071226] border border-white/10 py-2 px-1"
                   >
                     <div className="text-[9px] font-mono-num text-slate-400 tracking-wider">
                       {stat.label}
@@ -4071,10 +4261,9 @@ export function MatchView({
                 ))}
               </div>
             </div>
-            {/* Auto-dismiss progress bar (2.4s) */}
             <div className="h-1 w-full bg-white/10 overflow-hidden">
               <div
-                className={`h-full bg-[#78FF06] transition-all duration-[2400ms] ease-linear ${
+                className={`h-full bg-[#F5C542] transition-all duration-[2400ms] ease-linear ${
                   cardBarDraining ? 'w-0' : 'w-full'
                 }`}
               />
@@ -4083,27 +4272,27 @@ export function MatchView({
         </div>
       )}
 
-      {/* OVER COMPLETE & NEW BOWLER BROADCAST CARD (auto-continues after 2.6s, no button required) */}
+      {/* OVER COMPLETE & NEW BOWLER BROADCAST CARD */}
       {overSummary && !incomingBatterCard && !inningsBreak && (
-        <div className="pointer-events-none absolute inset-0 z-40 bg-[#090F1B]/72 flex items-center justify-center p-4">
-          <div className="w-full max-w-md rounded-2xl border border-white/15 bg-[#0F192E]/96 overflow-hidden shadow-2xl">
+        <div className="pointer-events-none absolute inset-0 z-40 bg-[#040914]/76 flex items-center justify-center p-4">
+          <div className="ng-glass-strong ng-sheet-in w-full max-w-md rounded-3xl border border-[#F5C542]/40 overflow-hidden shadow-2xl">
             <div
-              className="h-2 w-full"
+              className="h-1.5 w-full"
               style={{
-                backgroundColor: overSummary.nextBowlerStyle === 'spin' ? '#38BDF8' : '#78FF06',
+                backgroundColor: overSummary.nextBowlerStyle === 'spin' ? '#38BDF8' : '#F5C542',
               }}
             />
             <div className="p-5 text-center">
-              <div className="text-[11px] font-mono-num font-bold tracking-widest text-[#78FF06] uppercase">
+              <div className="text-[11px] font-mono-num font-bold tracking-[0.16em] text-[#F5C542] uppercase">
                 Over {overSummary.overNumber} Complete · {overSummary.runsConceded} RUN{overSummary.runsConceded === 1 ? '' : 'S'}
                 {overSummary.wickets > 0 ? ` · ${overSummary.wickets} WKT${overSummary.wickets > 1 ? 'S' : ''}` : ''}
               </div>
-              <p className="text-[11px] text-slate-300 mt-0.5 font-mono-num">
+              <p className="text-[11px] text-slate-300 mt-1 font-mono-num">
                 {overSummary.bowlerName} · {overSummary.bowlerStyleLabel}
               </p>
 
               {/* Ball-by-ball summary strip */}
-              <div className="flex items-center justify-center gap-1.5 flex-wrap my-3">
+              <div className="flex items-center justify-center gap-1.5 flex-wrap my-3.5">
                 {overSummary.balls.map((b, i) => (
                   <span
                     key={i}
@@ -4112,16 +4301,16 @@ export function MatchView({
                       b.isWide || b.isNoBall ? 'min-w-[30px] px-1.5' : 'w-7'
                     } ${
                       b.isWide
-                        ? 'bg-sky-400 text-[#061224]'
+                        ? 'bg-sky-400 text-[#060E1F]'
                         : b.isNoBall
-                          ? 'bg-purple-500 text-white'
+                          ? 'bg-amber-300 text-[#060E1F]'
                           : b.dismissal
                             ? 'bg-red-600 text-white'
                             : b.isSix
-                              ? 'bg-[#FFC20F] text-[#090F1B]'
+                              ? 'bg-[#F5C542] text-[#060E1F]'
                               : b.isFour
-                                ? 'bg-[#78FF06] text-[#090F1B]'
-                                : 'bg-white/12 text-slate-200'
+                                ? 'bg-emerald-400 text-[#060E1F]'
+                                : 'bg-white/14 text-slate-100'
                     }`}
                   >
                     {b.isWide ? 'WD' : b.isNoBall ? 'NB' : b.dismissal ? 'W' : b.runs}
@@ -4130,13 +4319,13 @@ export function MatchView({
               </div>
 
               {overSummary.powerplayJustEnded && (
-                <div className="mb-3 px-3 py-1.5 rounded-lg bg-amber-500/20 border border-amber-400/50 text-xs font-semibold text-amber-200">
+                <div className="mb-3 px-3 py-1.5 rounded-xl bg-[#F5C542]/14 border border-[#F5C542]/45 text-xs font-semibold text-[#FDE047]">
                   Powerplay Complete — Field restrictions lifted
                 </div>
               )}
 
               {/* Incoming Bowler Broadcast Card */}
-              <div className="rounded-xl bg-white/5 border border-white/12 p-3.5 text-center">
+              <div className="rounded-2xl bg-[#071226] border border-white/12 p-4 text-center">
                 <div className="flex items-center justify-center gap-2 text-[10px] font-mono-num text-slate-300 uppercase">
                   <span>
                     New Bowler · Over {overSummary.overNumber + 1}
@@ -4145,38 +4334,38 @@ export function MatchView({
                   <span
                     className={`px-1.5 py-0.5 rounded font-black tracking-wider ${
                       overSummary.nextBowlerStyle === 'spin'
-                        ? 'bg-sky-500/25 text-sky-300 border border-sky-400/50'
-                        : 'bg-[#78FF06]/20 text-[#78FF06] border border-[#78FF06]/50'
+                        ? 'bg-sky-500/20 text-sky-300 border border-sky-400/50'
+                        : 'bg-[#F5C542]/18 text-[#F5C542] border border-[#F5C542]/50'
                     }`}
                   >
-                    {overSummary.nextBowlerStyle === 'spin' ? 'SLOW SPIN' : 'FAST PACE'}
+                    {overSummary.nextBowlerStyle === 'spin' ? 'SPIN' : 'PACE'}
                   </span>
                 </div>
-                <div className="font-display text-3xl text-white mt-1 leading-none">
+                <div className="font-display text-3xl text-white mt-1.5 leading-none">
                   {overSummary.nextBowlerName}
                 </div>
                 <div
                   className={`text-xs font-mono-num font-semibold mt-1 ${
-                    overSummary.nextBowlerStyle === 'spin' ? 'text-sky-300' : 'text-[#78FF06]'
+                    overSummary.nextBowlerStyle === 'spin' ? 'text-sky-300' : 'text-[#F5C542]'
                   }`}
                 >
                   {overSummary.nextBowlerRole} · {overSummary.nextBowlerStyleLabel}
                 </div>
                 {overSummary.nextBowlerMatches > 0 && (
                   <div className="grid grid-cols-3 gap-2 mt-3">
-                    <div className="rounded-lg bg-white/5 border border-white/10 py-1.5">
+                    <div className="rounded-xl bg-[#0A1830] border border-white/10 py-1.5">
                       <div className="text-[9px] font-mono-num text-slate-400">MATCHES</div>
                       <div className="font-display text-lg text-white leading-tight tabular-nums">
                         {overSummary.nextBowlerMatches}
                       </div>
                     </div>
-                    <div className="rounded-lg bg-white/5 border border-white/10 py-1.5">
+                    <div className="rounded-xl bg-[#0A1830] border border-white/10 py-1.5">
                       <div className="text-[9px] font-mono-num text-slate-400">WKTS</div>
-                      <div className="font-display text-lg text-white leading-tight tabular-nums">
+                      <div className="font-display text-lg text-[#F5C542] leading-tight tabular-nums">
                         {overSummary.nextBowlerWickets}
                       </div>
                     </div>
-                    <div className="rounded-lg bg-white/5 border border-white/10 py-1.5">
+                    <div className="rounded-xl bg-[#0A1830] border border-white/10 py-1.5">
                       <div className="text-[9px] font-mono-num text-slate-400">ECON</div>
                       <div className="font-display text-lg text-white leading-tight tabular-nums">
                         {overSummary.nextBowlerEconomy.toFixed(1)}
@@ -4186,11 +4375,10 @@ export function MatchView({
                 )}
               </div>
             </div>
-            {/* Auto-dismiss progress bar (2.6s) */}
             <div className="h-1 w-full bg-white/10 overflow-hidden">
               <div
                 className={`h-full transition-all duration-[2600ms] ease-linear ${
-                  overSummary.nextBowlerStyle === 'spin' ? 'bg-sky-400' : 'bg-[#78FF06]'
+                  overSummary.nextBowlerStyle === 'spin' ? 'bg-sky-400' : 'bg-[#F5C542]'
                 } ${cardBarDraining ? 'w-0' : 'w-full'}`}
               />
             </div>
@@ -4200,13 +4388,18 @@ export function MatchView({
 
       {/* PAUSE MODAL */}
       {paused && (
-        <div className="absolute inset-0 z-40 bg-[#090F1B]/92 flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-white/15 bg-[#0F192E] p-6">
-            <h2 className="font-display text-3xl text-white mb-4">Match Paused</h2>
+        <div className="absolute inset-0 z-40 bg-[#040914]/90 flex items-center justify-center p-4">
+          <div className="ng-glass-strong ng-sheet-in w-full max-w-sm rounded-3xl border border-[#F5C542]/40 p-6">
+            <div className="text-[10px] font-mono-num uppercase tracking-[0.2em] text-[#F5C542]">
+              {activeTeamObj.short} {activeTeamScore}/{activeTeamWkts} · {formatOvers(activeTeamBalls)} ov
+            </div>
+            <h2 className="font-display text-4xl text-white leading-none mt-1 mb-5">
+              Match Paused
+            </h2>
 
             <div className="space-y-4 mb-6">
               <div>
-                <div className="text-xs text-slate-400 mb-2">Control Mode</div>
+                <div className="text-xs font-semibold text-slate-300 mb-2">Control Mode</div>
                 <div className="grid grid-cols-2 gap-1.5">
                   {([
                     { id: 'camera' as ControlMode, label: 'Camera' },
@@ -4216,10 +4409,10 @@ export function MatchView({
                       key={m.id}
                       type="button"
                       {...fastTap(() => switchControlMode(m.id))}
-                      className={`py-2.5 min-h-[38px] rounded-lg text-xs font-medium border cursor-pointer ${
+                      className={`py-2.5 min-h-[42px] rounded-xl text-xs font-bold border cursor-pointer ${
                         controlMode === m.id
-                          ? 'bg-[#78FF06]/15 border-[#78FF06] text-[#78FF06]'
-                          : 'bg-white/5 border-white/10 text-slate-300'
+                          ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                          : 'bg-[#071226] border-white/14 text-slate-300'
                       }`}
                     >
                       {m.label}
@@ -4229,10 +4422,10 @@ export function MatchView({
               </div>
 
               <div>
-                <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                <div className="flex items-center justify-between text-xs font-semibold text-slate-300 mb-2">
                   <span>Field Preset</span>
                   {config.mode !== 'nets' && isPowerplayOver(activeTeamBalls, config.overs, config.mode) && (
-                    <span className="text-[10px] font-mono-num text-sky-300">Powerplay lock</span>
+                    <span className="text-[10px] font-mono-num text-[#F5C542]">Powerplay lock</span>
                   )}
                 </div>
                 <div className="grid grid-cols-3 gap-1.5">
@@ -4251,12 +4444,12 @@ export function MatchView({
                           simRef.current.fieldPreset = fp;
                           setFieldPreset(fp);
                         })}
-                        className={`py-2.5 min-h-[38px] rounded-lg text-xs font-medium border ${
+                        className={`py-2.5 min-h-[42px] rounded-xl text-xs font-bold border ${
                           ppLocked
                             ? 'bg-white/5 border-white/5 text-slate-500 opacity-50 cursor-not-allowed'
                             : fieldPreset === fp
-                              ? 'bg-[#78FF06]/15 border-[#78FF06] text-[#78FF06] cursor-pointer'
-                              : 'bg-white/5 border-white/10 text-slate-300 cursor-pointer'
+                              ? 'bg-[#F5C542]/20 border-[#F5C542] text-[#FDE047] cursor-pointer'
+                              : 'bg-[#071226] border-white/14 text-slate-300 cursor-pointer'
                         }`}
                       >
                         {FIELD_PRESETS[fp].label}
@@ -4267,12 +4460,14 @@ export function MatchView({
               </div>
 
               <div className="flex items-center justify-between text-sm">
-                <span className="text-slate-300">Pitch Bounce Ring</span>
+                <span className="text-slate-200">Pitch Bounce Ring</span>
                 <button
                   type="button"
                   {...fastTap(() => onUpdateSettings({ showBounceRing: !settings.showBounceRing }))}
-                  className={`px-4 py-2 min-h-[36px] rounded text-xs font-semibold cursor-pointer ${
-                    settings.showBounceRing ? 'bg-[#78FF06] text-[#090F1B]' : 'bg-white/10 text-slate-300'
+                  className={`px-4 min-h-[38px] min-w-[60px] rounded-xl text-xs font-bold border cursor-pointer ${
+                    settings.showBounceRing
+                      ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                      : 'bg-[#071226] border-white/14 text-slate-300'
                   }`}
                 >
                   {settings.showBounceRing ? 'ON' : 'OFF'}
@@ -4280,12 +4475,14 @@ export function MatchView({
               </div>
 
               <div className="flex items-center justify-between text-sm">
-                <span className="text-slate-300">Flip Camera Direction (L↔R)</span>
+                <span className="text-slate-200">Flip Camera (L↔R)</span>
                 <button
                   type="button"
                   {...fastTap(() => onUpdateSettings({ cameraInvertX: !settings.cameraInvertX }))}
-                  className={`px-4 py-2 min-h-[36px] rounded text-xs font-mono-num font-semibold cursor-pointer ${
-                    settings.cameraInvertX ? 'bg-amber-400 text-[#090F1B]' : 'bg-white/10 text-slate-300'
+                  className={`px-4 min-h-[38px] min-w-[60px] rounded-xl text-xs font-mono-num font-bold border cursor-pointer ${
+                    settings.cameraInvertX
+                      ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                      : 'bg-[#071226] border-white/14 text-slate-300'
                   }`}
                 >
                   {settings.cameraInvertX ? 'ON' : 'OFF'}
@@ -4297,8 +4494,10 @@ export function MatchView({
                 <button
                   type="button"
                   {...fastTap(() => setShowDebugOverlay((v) => !v))}
-                  className={`px-4 py-2 min-h-[36px] rounded text-xs font-mono-num font-semibold cursor-pointer ${
-                    showDebugOverlay ? 'bg-cyan-400 text-[#090F1B]' : 'bg-white/10 text-slate-300'
+                  className={`px-4 min-h-[38px] min-w-[60px] rounded-xl text-xs font-mono-num font-bold border cursor-pointer ${
+                    showDebugOverlay
+                      ? 'bg-sky-400 border-sky-400 text-[#060E1F]'
+                      : 'bg-[#071226] border-white/14 text-slate-300'
                   }`}
                 >
                   {showDebugOverlay ? 'ON' : 'OFF'}
@@ -4306,11 +4505,11 @@ export function MatchView({
               </div>
             </div>
 
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <button
                 type="button"
                 {...fastTap(() => setPaused(false))}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 min-h-[46px] rounded-lg bg-[#78FF06] text-[#090F1B] font-semibold text-sm cursor-pointer"
+                className="ng-gold-cta w-full inline-flex items-center justify-center gap-2 min-h-[48px] rounded-2xl font-extrabold text-sm tracking-wide uppercase cursor-pointer"
               >
                 <Play className="w-4 h-4 fill-current" />
                 Resume Match
@@ -4318,10 +4517,10 @@ export function MatchView({
               <button
                 type="button"
                 {...fastTap(onRestart)}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 min-h-[46px] rounded-lg bg-white/10 text-white font-medium text-sm hover:bg-white/15 cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 min-h-[46px] rounded-2xl bg-white/8 border border-white/14 text-white font-bold text-sm hover:bg-white/14 cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
-                Restart
+                Restart Match
               </button>
               <button
                 type="button"
@@ -4341,7 +4540,7 @@ export function MatchView({
                     onExit();
                   }
                 })}
-                className="w-full inline-flex items-center justify-center gap-2 py-2.5 min-h-[46px] rounded-lg border border-white/12 text-slate-300 hover:text-white font-medium text-sm cursor-pointer"
+                className="w-full inline-flex items-center justify-center gap-2 min-h-[46px] rounded-2xl bg-[#071226] border border-white/12 text-slate-300 hover:text-white hover:border-[#F5C542]/45 font-semibold text-sm cursor-pointer"
               >
                 <Home className="w-4 h-4" />
                 {config.mode === 'nets'

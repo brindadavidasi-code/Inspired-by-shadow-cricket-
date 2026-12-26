@@ -30,6 +30,7 @@ import {
   getTonePalette,
   type TonePalette,
 } from './stadiumEnvironment';
+import { createPracticeNetEnvironment } from './practiceNetEnvironment';
 import type {
   DeliverySpec,
   FieldPresetId,
@@ -1087,6 +1088,102 @@ function sampleResultBallWorldPos(
   return out.set(x, y, z);
 }
 
+function samplePracticeNetBallWorldPos(
+  o: ShotOutcome,
+  d: DeliverySpec | null,
+  t: number,
+  out: THREE.Vector3
+): THREE.Vector3 {
+  const impactX = d ? Math.max(-0.85, Math.min(0.85, d.bounceX * 0.72)) : 0;
+  const impactZ = CREASE_Z - 0.25;
+  const impactY = o.dismissal === 'BOWLED' ? 0.42 : 0.78;
+
+  if (o.distanceM <= 2) {
+    const driftZ = o.dismissal === 'BOWLED' ? PITCH_HALF_LEN + t * 2.2 : impactZ + t * 3.5;
+    const driftX = impactX + (o.isWide ? (d?.bounceX ?? 0.5) * 0.9 : 0);
+    const driftY =
+      o.dismissal === 'BOWLED'
+        ? Math.max(0.05, 0.52 * (1 - t * 0.85))
+        : Math.max(0.06, 0.72 * (1 - t * 0.45));
+    return out.set(driftX, driftY, driftZ);
+  }
+
+  const rad = (o.radarAngle * Math.PI) / 180;
+  const dirX = Math.sin(rad);
+  const dirZ = -Math.cos(rad);
+
+  const isHigh = Boolean(o.isSix || o.lofted || o.loftHeight > 0.3);
+
+  if (isHigh) {
+    // High / six / lofted shot hits the overhead cage roof or side netting and drops down
+    const hitTime = THREE.MathUtils.clamp(0.24 + (1 - o.loftHeight) * 0.08, 0.22, 0.32);
+    if (t <= hitTime) {
+      // Stage 1: Ascends rapidly toward the roof net (height ~4.12m)
+      const u = t / hitTime;
+      const x = impactX + dirX * 5.0 * u;
+      const z = impactZ + dirZ * 11.5 * u;
+      const peakY = 4.12;
+      const y = impactY + (peakY - impactY) * Math.sin(u * (Math.PI * 0.5));
+      return out.set(
+        THREE.MathUtils.clamp(x, -2.75, 2.75),
+        Math.min(peakY, y),
+        THREE.MathUtils.clamp(z, -9.8, 12.2)
+      );
+    }
+
+    // Stage 2: Net collision arrested momentum & gravity drop to turf with small soft bounce
+    const hitX = THREE.MathUtils.clamp(impactX + dirX * 5.0, -2.75, 2.75);
+    const hitZ = THREE.MathUtils.clamp(impactZ + dirZ * 11.5, -9.8, 12.2);
+    const dropU = (t - hitTime) / (1 - hitTime);
+    const reboundX = hitX * 0.90;
+    const reboundZ = hitZ + (dirZ < 0 ? 0.75 : -0.75) * Math.min(1, dropU * 1.5);
+
+    let y = 0.04;
+    if (dropU < 0.6) {
+      const v = dropU / 0.6;
+      y = Math.max(0.04, 4.12 * Math.pow(1 - v, 2));
+    } else {
+      const v = (dropU - 0.6) / 0.4;
+      y = Math.max(0.04, Math.sin(v * Math.PI) * 0.3 * (1 - v));
+    }
+
+    const x = THREE.MathUtils.lerp(hitX, reboundX, Math.min(1, dropU * 2));
+    const z = THREE.MathUtils.lerp(hitZ, reboundZ, Math.min(1, dropU * 2));
+    return out.set(
+      THREE.MathUtils.clamp(x, -2.75, 2.75),
+      y,
+      THREE.MathUtils.clamp(z, -9.8, 12.2)
+    );
+  }
+
+  // Ground shot or drive inside the net: rolls along turf and stays inside cage boundaries
+  const groundDistance = Math.min(16, Math.max(4, o.distanceM * 0.35));
+  const targetX = THREE.MathUtils.clamp(impactX + dirX * groundDistance, -2.75, 2.75);
+  const targetZ = THREE.MathUtils.clamp(impactZ + dirZ * groundDistance, -9.8, 12.2);
+
+  const easedT = 1 - Math.pow(1 - t, 1.6);
+  const x = impactX + (targetX - impactX) * easedT;
+  const z = impactZ + (targetZ - impactZ) * easedT;
+  let y = 0.04;
+  if (o.loftHeight > 0.15) {
+    const hopPeak = Math.min(1.6, 0.7 + o.loftHeight * 1.4);
+    if (t < 0.45) {
+      y = Math.max(0.04, impactY * (1 - t / 0.45) + Math.sin((t / 0.45) * Math.PI) * hopPeak);
+    } else {
+      const b = (t - 0.45) / 0.55;
+      y = Math.max(0.04, Math.abs(Math.sin(b * Math.PI * 1.2)) * hopPeak * 0.2 * (1 - b));
+    }
+  } else {
+    y = Math.max(0.04, impactY * Math.max(0, 1 - t * 4.0));
+  }
+
+  return out.set(
+    THREE.MathUtils.clamp(x, -2.75, 2.75),
+    y,
+    THREE.MathUtils.clamp(z, -9.8, 12.2)
+  );
+}
+
 export function createCricket3DScene(
   mountEl: HTMLElement,
   getState: () => RenderState,
@@ -1237,20 +1334,30 @@ export function createCricket3DScene(
   rimLight.position.set(-32, 22, 28);
   scene.add(rimLight);
 
-  // Shared semi-realistic tiered stadium, PBR turf, 22-yard pitch, instanced crowd & floodlights
-  const stadiumEnv = createStadiumEnvironment({
-    scene,
-    renderer,
-    hemiLight,
-    sunLight,
-    rimLight,
-    maxAniso,
-    includePitch: true,
-    includeSightscreen: true,
-    includeMarkings: true,
-    crowdCount: 768,
-    initialStadiumId: initState.stadiumId,
-  });
+  const isPracticeScene = Boolean(initState.isPractice);
+  // Dedicated Cricket Academy Net Practice cage for Practice Mode, full stadium for Matches
+  const stadiumEnv = isPracticeScene
+    ? createPracticeNetEnvironment({
+        scene,
+        renderer,
+        hemiLight,
+        sunLight,
+        rimLight,
+        maxAniso,
+      })
+    : createStadiumEnvironment({
+        scene,
+        renderer,
+        hemiLight,
+        sunLight,
+        rimLight,
+        maxAniso,
+        includePitch: true,
+        includeSightscreen: true,
+        includeMarkings: true,
+        crowdCount: 768,
+        initialStadiumId: initState.stadiumId,
+      });
 
   // Shared soft radial contact shadow texture & material for ball and all field actors
   const softShadowTex = createSoftShadowTexture();
@@ -1286,10 +1393,12 @@ export function createCricket3DScene(
   const umpire = createUmpireRig(sharedPlayerAssets);
   const umpireHomeZ = -PITCH_HALF_LEN - 1.55;
   umpire.root.position.set(0, 0, umpireHomeZ);
+  umpire.root.visible = !isPracticeScene;
   scene.add(umpire.root);
 
   const nonStriker = createNonStrikerRig(willowTex, sharedPlayerAssets, actorShadowMat);
   nonStriker.root.position.set(-1.18, 0, -PITCH_HALF_LEN + 1.1);
+  nonStriker.root.visible = !isPracticeScene;
   scene.add(nonStriker.root);
 
   const wicketkeeper = createWicketkeeperRig(sharedPlayerAssets, actorShadowMat);
@@ -1539,6 +1648,10 @@ export function createCricket3DScene(
       });
       for (let i = 0; i < fielderActors.length; i++) {
         const f = fielderActors[i];
+        if (isPracticeScene) {
+          f.root.visible = false;
+          continue;
+        }
         const sf = shared.fielders[i];
         if (!sf) {
           f.root.visible = false;
@@ -1554,6 +1667,10 @@ export function createCricket3DScene(
         f.root.lookAt(0, 0, CREASE_Z);
         drawFielderDebugLabel(f.debugCanvas, f.debugTex, sf.id, sf.name, sf.worldX, sf.worldZ);
       }
+    }
+    if (isPracticeScene) {
+      umpire.root.visible = false;
+      nonStriker.root.visible = false;
     }
   };
 
@@ -1844,6 +1961,7 @@ export function createCricket3DScene(
       nonStriker.leftArmPivot.rotation.x = -0.25;
       nonStriker.rightArmPivot.rotation.x = -0.45;
     } else if (
+      !isPracticeScene &&
       state.phase === 'result' &&
       state.outcome &&
       state.outcome.runs >= 1 &&
@@ -1900,6 +2018,7 @@ export function createCricket3DScene(
     // Mirror stance X by opponent handedness: RHB stands leg-side (-X), LHB stands (+X)
     const mirror = state.opponentHandedness === 'RHB' ? 1 : -1;
     const isRunning =
+      !isPracticeScene &&
       state.phase === 'result' &&
       state.phaseProgress >= 0.24 &&
       Boolean(
@@ -2982,7 +3101,7 @@ export function createCricket3DScene(
       trailLine.visible = true;
     } else if (state.phase === 'result' && state.outcome) {
       ballActive = true;
-      if (isFieldedReturnBall(state.outcome)) {
+      if (!isPracticeScene && isFieldedReturnBall(state.outcome)) {
         const lp = getResultBallLandingPoint(state.outcome);
         const activeSide = state.delivery?.side ?? state.bowlingSide;
         const sideX = activeSide === 'around' ? -0.64 : 0.64;
@@ -2998,8 +3117,13 @@ export function createCricket3DScene(
         }
         activeThrowTarget = _tmpThrowTarget;
       }
-      sampleResultBallWorldPos(state.outcome, state.delivery, state.phaseProgress, tmpBallPos, activeThrowTarget);
+      if (isPracticeScene) {
+        samplePracticeNetBallWorldPos(state.outcome, state.delivery, state.phaseProgress, tmpBallPos);
+      } else {
+        sampleResultBallWorldPos(state.outcome, state.delivery, state.phaseProgress, tmpBallPos, activeThrowTarget);
+      }
       const caughtByBowler =
+        !isPracticeScene &&
         activeThrowTarget !== null &&
         state.phaseProgress >= 0.935 &&
         !(state.outcome.runs === 1 && getResultBallLandingPoint(state.outcome).z > 2);
@@ -3038,7 +3162,11 @@ export function createCricket3DScene(
         const clampedCount = Math.min(TRAIL_MAX_POINTS, count);
         for (let i = 0; i < clampedCount; i++) {
           const tt = segStart + (i / Math.max(1, clampedCount - 1)) * span;
-          sampleResultBallWorldPos(state.outcome, state.delivery, tt, trailTmp, activeThrowTarget);
+          if (isPracticeScene) {
+            samplePracticeNetBallWorldPos(state.outcome, state.delivery, tt, trailTmp);
+          } else {
+            sampleResultBallWorldPos(state.outcome, state.delivery, tt, trailTmp, activeThrowTarget);
+          }
           trailPositions[i * 3] = trailTmp.x;
           trailPositions[i * 3 + 1] = trailTmp.y;
           trailPositions[i * 3 + 2] = trailTmp.z;
@@ -3114,7 +3242,9 @@ export function createCricket3DScene(
 
     // Update FOV smoothly for innings role OR broadcast umpire signal cutscene
     const cutsceneActive =
-      Boolean(state.umpireCutsceneActive) && state.umpireSignal !== 'idle';
+      !isPracticeScene &&
+      Boolean(state.umpireCutsceneActive) &&
+      state.umpireSignal !== 'idle';
     // Keep the follow-through bowler out of the close-up TV umpire camera lens
     bowler.root.visible = !cutsceneActive;
     const desiredFov = cutsceneActive

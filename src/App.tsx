@@ -111,7 +111,23 @@ export default function App() {
     setScreen('PLAYING');
   };
 
+  const handleResumeQuickMatch = () => {
+    if (!savedActiveMatch || savedActiveMatch.config.mode !== 'quick') return;
+    soundEngine.playClick();
+    launchMatch(savedActiveMatch.config, savedActiveMatch);
+  };
+
+  const handleDiscardSavedQuickMatch = () => {
+    soundEngine.playClick();
+    clearInProgressMatch();
+    setSavedActiveMatch(null);
+    setResumingSavedMatch(null);
+  };
+
   const launchQuickMatch = () => {
+    clearInProgressMatch();
+    setSavedActiveMatch(null);
+    setResumingSavedMatch(null);
     const opp = opponentTeamId === playerTeamId ? TEAMS.find((t) => t.id !== playerTeamId)!.id : opponentTeamId;
     launchMatch({
       mode: 'quick',
@@ -126,14 +142,17 @@ export default function App() {
     });
   };
 
-  const launchNets = (filter: 'mixed' | 'fast' | 'spin' = 'mixed') => {
+  const launchNets = (
+    filter: 'mixed' | 'fast' | 'spin' = 'mixed',
+    role: InningsRole = 'batting'
+  ) => {
     launchMatch({
       mode: 'nets',
       stadiumId,
       playerTeamId,
       opponentTeamId: opponentTeamId === playerTeamId ? 'aus' : opponentTeamId,
       overs: 99,
-      role: 'batting',
+      role,
       twoInnings: false,
       wicketsLimit: 99,
       netsFilter: filter,
@@ -306,7 +325,7 @@ export default function App() {
   // TOURNAMENT SCREEN (Selection / Dashboard / Points / Fixtures / Knockouts / Champion)
   if (screen === 'TOURNAMENT') {
     return (
-      <div className="min-h-screen bg-[#090F1B] text-slate-100">
+      <div className="min-h-screen bg-[#060E1F] text-slate-100">
         <TournamentView
           tournament={savedTournament}
           savedActiveMatch={savedActiveMatch}
@@ -336,7 +355,7 @@ export default function App() {
   // RESULTS SCREEN
   if (screen === 'RESULTS' && lastResult) {
     return (
-      <div className="min-h-screen bg-[#090F1B] text-slate-100">
+      <div className="min-h-screen bg-[#060E1F] text-slate-100">
         <ResultsView
           result={lastResult}
           handedness={settings.handedness}
@@ -378,8 +397,11 @@ export default function App() {
         onChangeStartRole={setStartRole}
         onChangeTwoInnings={setTwoInnings}
         onChangeFieldPreset={setFieldPreset}
+        savedActiveMatch={savedActiveMatch}
         onUpdateSettings={updateSettings}
         onLaunchQuickMatch={launchQuickMatch}
+        onResumeQuickMatch={handleResumeQuickMatch}
+        onDiscardSavedQuickMatch={handleDiscardSavedQuickMatch}
         onLaunchNets={launchNets}
         onLaunchScenario={launchScenario}
         onOpenTournament={() => setScreen('TOURNAMENT')}
@@ -388,32 +410,47 @@ export default function App() {
 
       {/* SETTINGS MODAL */}
       {showSettingsModal && (
-        <div className="fixed inset-0 z-50 bg-[#090F1B]/88 flex items-center justify-center pt-safe pb-safe px-safe">
-          <div className="w-full max-w-md max-h-[calc(var(--app-height,100dvh)-2rem)] overflow-y-auto rounded-2xl border border-white/15 bg-[#0F192E] p-5 sm:p-6">
+        <div
+          className="fixed inset-0 z-50 bg-[#040914]/86 flex items-end sm:items-center justify-center pt-safe pb-safe px-safe"
+          onClick={() => setShowSettingsModal(false)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="ng-glass-strong ng-sheet-in w-full max-w-md max-h-[calc(var(--app-height,100dvh)-2rem)] overflow-y-auto rounded-3xl border border-[#F5C542]/40 p-5 sm:p-6"
+          >
             <div className="flex items-center justify-between mb-5">
-              <h2 className="font-display text-3xl text-white">Settings</h2>
+              <div>
+                <div className="text-[10px] font-mono-num uppercase tracking-[0.18em] text-[#F5C542]">
+                  Preferences
+                </div>
+                <h2 className="font-display text-3xl text-white leading-none mt-0.5">Settings</h2>
+              </div>
               <button
                 type="button"
                 {...fastTap(() => setShowSettingsModal(false))}
-                className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-white/10 cursor-pointer"
+                aria-label="Close Settings"
+                className="w-11 h-11 rounded-xl bg-white/8 border border-white/12 flex items-center justify-center text-slate-200 hover:bg-white/16 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-slate-200">Batting Handedness</span>
-                <div className="flex gap-1">
+            <div className="divide-y divide-white/8">
+              <div className="flex items-center justify-between py-3.5 first:pt-0 gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-white">Batting Handedness</div>
+                  <div className="text-[11px] text-slate-400">Stance &amp; shot wheel orientation</div>
+                </div>
+                <div className="flex gap-1.5 shrink-0">
                   {(['RHB', 'LHB'] as const).map((h) => (
                     <button
                       key={h}
                       type="button"
                       {...fastTap(() => updateSettings({ handedness: h }))}
-                      className={`px-3.5 py-2 min-h-[38px] rounded text-xs font-mono-num font-bold cursor-pointer ${
+                      className={`px-3.5 min-h-[42px] rounded-xl text-xs font-mono-num font-bold border cursor-pointer transition-colors ${
                         settings.handedness === h
-                          ? 'bg-[#78FF06] text-[#090F1B]'
-                          : 'bg-white/10 text-slate-300'
+                          ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                          : 'bg-[#071226] border-white/14 text-slate-300'
                       }`}
                     >
                       {h}
@@ -422,9 +459,12 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between gap-3">
-                <span className="text-sm text-slate-200">Batting Control Mode</span>
-                <div className="flex gap-1">
+              <div className="flex items-center justify-between py-3.5 gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-white">Control Mode</div>
+                  <div className="text-[11px] text-slate-400">Motion camera or touch swipe</div>
+                </div>
+                <div className="flex gap-1.5 shrink-0">
                   {([
                     { id: 'camera' as ControlMode, label: 'Camera' },
                     { id: 'swipe' as ControlMode, label: 'Swipe' },
@@ -433,8 +473,10 @@ export default function App() {
                       key={m.id}
                       type="button"
                       {...fastTap(() => updateSettings({ controlMode: m.id }))}
-                      className={`px-3 py-2 min-h-[38px] rounded text-xs font-bold cursor-pointer ${
-                        settings.controlMode === m.id ? 'bg-[#78FF06] text-[#090F1B]' : 'bg-white/10 text-slate-300'
+                      className={`px-3.5 min-h-[42px] rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                        settings.controlMode === m.id
+                          ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                          : 'bg-[#071226] border-white/14 text-slate-300'
                       }`}
                     >
                       {m.label}
@@ -443,38 +485,59 @@ export default function App() {
                 </div>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-slate-200">Pitch Bounce Ring</span>
+              <div className="flex items-center justify-between py-3.5 gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-white">Pitch Bounce Ring</div>
+                  <div className="text-[11px] text-slate-400">Show landing marker on pitch</div>
+                </div>
                 <button
                   type="button"
                   {...fastTap(() => updateSettings({ showBounceRing: !settings.showBounceRing }))}
-                  className={`px-4 py-2 min-h-[38px] rounded text-xs font-bold cursor-pointer ${
-                    settings.showBounceRing ? 'bg-[#78FF06] text-[#090F1B]' : 'bg-white/10 text-slate-300'
+                  className={`px-4 min-h-[42px] min-w-[68px] rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                    settings.showBounceRing
+                      ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                      : 'bg-[#071226] border-white/14 text-slate-300'
                   }`}
                 >
                   {settings.showBounceRing ? 'ON' : 'OFF'}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-slate-200">SFX Audio</span>
+              <div className="flex items-center justify-between py-3.5 gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-white">Match SFX</div>
+                  <div className="text-[11px] text-slate-400">Bat, stumps &amp; UI audio</div>
+                </div>
                 <button
                   type="button"
                   {...fastTap(() => updateSettings({ soundEnabled: !settings.soundEnabled }))}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 min-h-[38px] rounded bg-white/10 text-xs font-semibold text-white cursor-pointer"
+                  className={`inline-flex items-center justify-center gap-1.5 px-3.5 min-h-[42px] rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                    settings.soundEnabled
+                      ? 'bg-[#F5C542]/18 border-[#F5C542]/60 text-[#FDE047]'
+                      : 'bg-[#071226] border-white/14 text-slate-300'
+                  }`}
                 >
-                  {settings.soundEnabled ? <Volume2 className="w-3.5 h-3.5 text-[#78FF06]" /> : <VolumeX className="w-3.5 h-3.5 text-slate-400" />}
-                  {settings.soundEnabled ? 'Enabled' : 'Muted'}
+                  {settings.soundEnabled ? (
+                    <Volume2 className="w-3.5 h-3.5 text-[#F5C542]" />
+                  ) : (
+                    <VolumeX className="w-3.5 h-3.5 text-slate-400" />
+                  )}
+                  {settings.soundEnabled ? 'ON' : 'Muted'}
                 </button>
               </div>
 
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-slate-200">Stadium Crowd Ambience</span>
+              <div className="flex items-center justify-between py-3.5 last:pb-0 gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-white">Crowd Ambience</div>
+                  <div className="text-[11px] text-slate-400">Live stadium atmosphere</div>
+                </div>
                 <button
                   type="button"
                   {...fastTap(() => updateSettings({ crowdEnabled: !settings.crowdEnabled }))}
-                  className={`px-4 py-2 min-h-[38px] rounded text-xs font-bold cursor-pointer ${
-                    settings.crowdEnabled ? 'bg-[#78FF06] text-[#090F1B]' : 'bg-white/10 text-slate-300'
+                  className={`px-4 min-h-[42px] min-w-[68px] rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                    settings.crowdEnabled
+                      ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                      : 'bg-[#071226] border-white/14 text-slate-300'
                   }`}
                 >
                   {settings.crowdEnabled ? 'ON' : 'OFF'}
@@ -485,9 +548,9 @@ export default function App() {
             <button
               type="button"
               {...fastTap(() => setShowSettingsModal(false))}
-              className="mt-6 w-full py-3 min-h-[46px] rounded-lg bg-[#78FF06] text-[#090F1B] font-bold text-sm cursor-pointer"
+              className="ng-gold-cta mt-6 w-full min-h-[48px] rounded-2xl font-extrabold text-sm tracking-wide uppercase cursor-pointer"
             >
-              Done
+              Save &amp; Close
             </button>
           </div>
         </div>

@@ -147,8 +147,9 @@ export function applyBallOutcome(
   targetRuns: number | null,
   bowlerName?: string
 ): BallResolutionResult {
-  const maxWkts = getEffectiveMaxWickets(wicketsLimit);
-  if (state.inningsEnded || state.wickets >= maxWkts) {
+  const isUnlimited = maxOvers >= 99 || wicketsLimit >= 99;
+  const maxWkts = isUnlimited ? 9999 : getEffectiveMaxWickets(wicketsLimit);
+  if (state.inningsEnded || (!isUnlimited && state.wickets >= maxWkts)) {
     return { next: state, recorded: false, record: null };
   }
 
@@ -173,9 +174,9 @@ export function applyBallOutcome(
   // No-Ball grants Free Hit; a Wide on a Free Hit keeps it alive until a legal ball is bowled
   const nextFreeHit = isNoBall ? true : isWide ? wasFreeHit : false;
 
-  const targetChased = targetRuns !== null && nextRuns >= targetRuns;
-  const allOut = nextWickets >= maxWkts;
-  const oversDone = maxOvers < 99 && nextLegalBalls >= maxOvers * 6;
+  const targetChased = !isUnlimited && targetRuns !== null && nextRuns >= targetRuns;
+  const allOut = !isUnlimited && nextWickets >= maxWkts;
+  const oversDone = !isUnlimited && maxOvers < 99 && nextLegalBalls >= maxOvers * 6;
   const inningsEnded = targetChased || allOut || oversDone;
   const endReason: InningsState['endReason'] = targetChased
     ? 'target_chased'
