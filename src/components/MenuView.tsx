@@ -577,41 +577,7 @@ export function MenuView({
         {/* LEFT-ALIGNED BROADCAST MENU STACK (keeps right side clear for live 3D striker) */}
         <main className="px-safe-home flex-1 flex flex-col justify-center min-h-0 py-1 sm:py-3">
           <div className="w-[66%] min-w-[220px] max-w-[336px] flex flex-col gap-2 sm:gap-2.5">
-            {/* QUICK MATCH RESUME CARD */}
-            {hasSavedQuickMatch && savedQuickMatchDisplay && (
-              <div className="rounded-2xl border-2 border-[#F5C542] bg-gradient-to-r from-[#2F2107]/95 via-[#181D33]/95 to-[#0A1428]/95 p-3 shadow-[0_10px_28px_rgba(245,197,66,0.35)] relative overflow-hidden">
-                <div className="flex items-center justify-between gap-1.5 mb-1.5">
-                  <span className="flex items-center gap-1.5 text-[9.5px] font-mono-num font-bold uppercase tracking-wider text-[#F5C542]">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    Match In Progress
-                  </span>
-                  <button
-                    type="button"
-                    {...fastTap(onDiscardSavedQuickMatch)}
-                    className="text-[9.5px] font-mono-num text-slate-400 hover:text-red-400 cursor-pointer"
-                  >
-                    Discard
-                  </button>
-                </div>
-                <div className="flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="text-[13px] font-extrabold text-white truncate">
-                      {savedQuickMatchDisplay.teamAShort} vs {savedQuickMatchDisplay.teamBShort}
-                    </div>
-                    <div className="text-[11px] font-mono-num text-[#FDE047] font-bold">
-                      {savedQuickMatchDisplay.summaryLine}
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    {...fastTap(onResumeQuickMatch)}
-                    className="ng-gold-cta px-3 py-2 rounded-xl font-extrabold text-xs uppercase cursor-pointer active:scale-95 transition-transform shrink-0"
-                  >
-                    Resume
-                  </button>
-                </div>
-              </div>
-            )}
+
 
             {menuButtons.map((btn) => (
               <button

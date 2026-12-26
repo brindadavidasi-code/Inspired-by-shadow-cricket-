@@ -488,13 +488,19 @@ export function QuickMatchSetup({
 
             {/* Format & Rules */}
             <section className="space-y-3">
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Swipeable Overs Selection (1 to 50 overs) */}
                 <div>
-                  <span className="text-[10.5px] text-slate-300 font-semibold block mb-1.5">
-                    Overs
-                  </span>
-                  <div className="grid grid-cols-4 gap-1">
-                    {[1, 2, 3, 5].map((ov) => (
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[10.5px] text-slate-300 font-semibold">
+                      Overs per Innings
+                    </span>
+                    <span className="text-[10px] font-mono-num font-bold text-[#F5C542]">
+                      {overs} Over{overs > 1 ? 's' : ''}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1.5 -mx-1 px-1">
+                    {[2, 5, 10, 20, 50].map((ov) => (
                       <button
                         key={ov}
                         type="button"
@@ -502,7 +508,7 @@ export function QuickMatchSetup({
                           soundEngine.playClick();
                           onChangeOvers(ov);
                         })}
-                        className={`min-h-[40px] rounded-xl font-mono-num text-xs font-bold border cursor-pointer transition-colors ${
+                        className={`flex-1 min-w-[56px] min-h-[40px] px-3 rounded-xl font-mono-num text-xs font-bold border cursor-pointer transition-colors flex items-center justify-center ${
                           overs === ov
                             ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
                             : 'bg-[#071226] border-white/14 text-slate-200 hover:border-white/30'
@@ -513,6 +519,8 @@ export function QuickMatchSetup({
                     ))}
                   </div>
                 </div>
+
+                {/* Start Role */}
                 <div>
                   <span className="text-[10.5px] text-slate-300 font-semibold block mb-1.5">
                     Start Role
@@ -539,12 +547,18 @@ export function QuickMatchSetup({
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {/* Swipeable Difficulty Selection (Club, Pro, Legend) */}
                 <div>
-                  <span className="text-[10.5px] text-slate-300 font-semibold block mb-1.5">
-                    Difficulty
-                  </span>
-                  <div className="grid grid-cols-3 gap-1">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-[10.5px] text-slate-300 font-semibold">
+                      Difficulty Level
+                    </span>
+                    <span className="text-[10px] font-mono-num font-bold uppercase text-[#F5C542]">
+                      {settings.difficulty}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 -mx-1 px-1">
                     {(['club', 'pro', 'legend'] as Difficulty[]).map((d) => (
                       <button
                         key={d}
@@ -553,7 +567,7 @@ export function QuickMatchSetup({
                           soundEngine.playClick();
                           onUpdateSettings({ difficulty: d });
                         })}
-                        className={`min-h-[40px] rounded-xl font-bold capitalize border cursor-pointer transition-colors ${
+                        className={`flex-1 min-w-[90px] min-h-[40px] px-3 rounded-xl font-bold capitalize border cursor-pointer transition-colors flex items-center justify-center ${
                           settings.difficulty === d
                             ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
                             : 'bg-[#071226] border-white/14 text-slate-200 hover:border-white/30'
