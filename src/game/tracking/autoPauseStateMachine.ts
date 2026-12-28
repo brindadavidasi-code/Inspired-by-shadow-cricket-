@@ -35,7 +35,7 @@ export interface CameraAutoPauseSnapshot {
  * Pure, deterministic state machine for camera-based player detection & safe auto-pause.
  * - Tolerates brief dropouts / lighting flickers using a configurable grace window.
  * - Pauses match once without emitting duplicate pause events.
- * - When the player returns, signals `player_detected` and stays paused until the user resumes.
+ * - When the player returns steadily into view, automatically resumes gameplay with a short cooldown.
  */
 export class CameraAutoPauseController {
   private readonly cfg: CameraAutoPauseConfig;
@@ -119,7 +119,7 @@ export class CameraAutoPauseController {
       return this.getSnapshot(didJustPause, false);
     }
 
-    // Currently paused due to missing player: never silently unpause gameplay!
+    // Currently paused due to missing player: auto-resume once back steadily in view.
     if (!inPosition) {
       this.recoverInFrameMs = 0;
       this.state = 'paused_lost';
@@ -131,13 +131,20 @@ export class CameraAutoPauseController {
       this.recoverInFrameMs += safeDt;
       this.command = 'Player returning — hold steady…';
       if (this.recoverInFrameMs >= this.cfg.recoverConfirmMs) {
-        this.state = 'player_detected';
-        this.command = 'Player detected — tap Resume when ready';
+        this.state = 'active';
+        this.outOfFrameMs = 0;
+        this.recoverInFrameMs = 0;
+        this.command = '';
+        this.lastResumeTs = nowMs;
         didJustDetectPlayer = true;
       }
-    } else {
-      // Remain in player_detected state until the user explicitly resumes
-      this.command = 'Player detected — tap Resume when ready';
+    } else if (this.state === 'player_detected') {
+      this.state = 'active';
+      this.outOfFrameMs = 0;
+      this.recoverInFrameMs = 0;
+      this.command = '';
+      this.lastResumeTs = nowMs;
+      didJustDetectPlayer = true;
     }
 
     return this.getSnapshot(false, didJustDetectPlayer);

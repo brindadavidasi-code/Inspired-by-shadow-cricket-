@@ -47,7 +47,7 @@ test('sustained player absence triggers auto-pause exactly once (no duplicates)'
   assert.equal(ctrl.isPaused(), true);
 });
 
-test('returning player transitions to player_detected and stays paused until explicit resume', () => {
+test('returning player automatically resumes after recoverConfirmMs with cooldown', () => {
   const ctrl = new CameraAutoPauseController();
   let t = 0;
   for (let i = 0; i < 12; i++) {
@@ -60,26 +60,29 @@ test('returning player transitions to player_detected and stays paused until exp
   const mid = ctrl.updateFrame(150, true, '', t + 150);
   assert.equal(mid.state, 'paused_lost');
   assert.equal(mid.isPaused, true);
-  assert.equal(mid.playerDetected, false);
+  assert.equal(mid.didJustDetectPlayer, false);
 
-  // Player holds steady -> transitions to player_detected AND stays paused
-  const detected = ctrl.updateFrame(250, true, '', t + 400);
-  assert.equal(detected.state, 'player_detected');
-  assert.equal(detected.playerDetected, true);
-  assert.equal(detected.isPaused, true);
-  assert.equal(detected.didJustDetectPlayer, true);
-
-  // Subsequent frames while detected still stay paused until user clicks Resume
-  const held = ctrl.updateFrame(200, true, '', t + 600);
-  assert.equal(held.state, 'player_detected');
-  assert.equal(held.isPaused, true);
-  assert.equal(held.didJustDetectPlayer, false);
-
-  // Explicit user resume unlocks gameplay
-  const resumed = ctrl.resume(t + 650);
+  // Player holds steady -> automatically resumes into active state
+  const resumed = ctrl.updateFrame(250, true, '', t + 400);
   assert.equal(resumed.state, 'active');
   assert.equal(resumed.isPaused, false);
   assert.equal(resumed.playerDetected, false);
+  assert.equal(resumed.didJustDetectPlayer, true);
+
+  // Brief flicker immediately after auto-resume is ignored by cooldown
+  const cooldownTick = ctrl.updateFrame(100, false, 'Step back', t + 500);
+  assert.equal(cooldownTick.state, 'active');
+  assert.equal(cooldownTick.isPaused, false);
+
+  // After cooldown expires, leaving frame triggers grace period again normally
+  const afterCooldown = ctrl.updateFrame(
+    100,
+    false,
+    'Step back',
+    t + 400 + CAMERA_AUTO_PAUSE_CONFIG.pauseCooldownMs + 50
+  );
+  assert.equal(afterCooldown.state, 'grace');
+  assert.equal(afterCooldown.isPaused, false);
 });
 
 test('manual resume applies cooldown to avoid immediate bounce-back pause', () => {

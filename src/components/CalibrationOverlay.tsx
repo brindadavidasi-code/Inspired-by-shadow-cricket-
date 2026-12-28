@@ -204,9 +204,9 @@ export function CalibrationOverlay({
           navigator.mediaDevices.getUserMedia({
             video: {
               facingMode: 'user',
-              width: isMobile ? { ideal: 360, max: 480 } : { ideal: 480, max: 640 },
-              height: isMobile ? { ideal: 270, max: 360 } : { ideal: 360, max: 480 },
-              frameRate: { ideal: 30, min: 18 },
+              width: isMobile ? { ideal: 320, max: 480 } : { ideal: 480, max: 640 },
+              height: isMobile ? { ideal: 240, max: 360 } : { ideal: 360, max: 480 },
+              frameRate: { ideal: 30, min: 15 },
             },
             audio: false,
           }),
@@ -301,7 +301,7 @@ export function CalibrationOverlay({
               onCalibratedRef.current(stream, evalRes.completedBaseline);
             }
           },
-          24,
+          isMobile ? 36 : 24,
           (errMsg) => {
             console.warn('[Calibration] Pose frame error:', errMsg);
           }

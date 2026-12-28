@@ -290,6 +290,15 @@ export function MatchView({
     source: 'camera' | 'manual';
     speedSec: number;
   } | null>(null);
+  const pendingOutcomeRef = useRef<{
+    outcome: ShotOutcome;
+    delivery: DeliverySpec;
+    commitAtProg: number;
+  } | null>(null);
+  const pipCtxRef = useRef<{
+    canvas: HTMLCanvasElement;
+    ctx: CanvasRenderingContext2D;
+  } | null>(null);
 
   const initialControlMode: ControlMode = cameraEnabled ? 'camera' : 'swipe';
   const initialPreMatchQueue = buildPreMatchSequence(
@@ -1554,7 +1563,6 @@ export function MatchView({
       s.shotTriggered = true;
       s.activeShotZone = zone;
       s.activeLofted = isLoft;
-      s.swingAnim = 0.01;
       soundEngine.playWhoosh();
 
       const nowMs = performance.now();
@@ -1610,7 +1618,18 @@ export function MatchView({
       lastSwingDxRef.current = null;
       setShotDebugSnap(shotDebugRef.current);
 
-      commitOutcome(outcome, s.delivery);
+      if (curFlightProg < 0.94) {
+        // Defer result transition until the ball naturally arrives at the crease so early swings never teleport the ball.
+        // Timing offset/delta above already captured the exact instant the player swung.
+        pendingOutcomeRef.current = {
+          outcome,
+          delivery: s.delivery,
+          commitAtProg: outcome.contactResult === 'MISS' ? 1.0 : 0.96,
+        };
+      } else {
+        s.swingAnim = outcome.contactResult !== 'MISS' ? 0.18 : 0.08;
+        commitOutcome(outcome, s.delivery);
+      }
       return true;
     },
     [commitOutcome, config.stadiumId]
@@ -1691,6 +1710,7 @@ export function MatchView({
           s.role = nextRole;
           s.delivery = null;
           s.outcome = null;
+          pendingOutcomeRef.current = null;
           s.shotTriggered = false;
           s.ballResolved = false;
           s.activeShotZone = null;
@@ -1845,6 +1865,7 @@ export function MatchView({
       aimDragPointerRef.current = null;
       bowlingRunupRef.current = 0;
       pendingBowlReleaseRef.current = null;
+      pendingOutcomeRef.current = null;
       setBowlCueText(null);
       setBowlReleaseSweetSpot(false);
       setShowBowlTelemetry(false);
@@ -2163,9 +2184,8 @@ export function MatchView({
       const isMobile =
         typeof navigator !== 'undefined' &&
         (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || navigator.maxTouchPoints > 1);
-      // With off-main-thread worker inference, process every fresh frame immediately (gated by inFlight).
-      // On main-thread fallback, keep a light cap so Three.js rendering stays fluid.
-      const minIntervalMs = isMobile ? (isPoseWorkerActive() ? 16 : 30) : 16;
+      // Match typical Android front-camera 30fps hardware cadence so pose inference never starves 3D rendering.
+      const minIntervalMs = isMobile ? (isPoseWorkerActive() ? 33 : 48) : 16;
       let consecutiveInferErrs = 0;
       let cpuFallbackTriggered = false;
 
@@ -2306,6 +2326,9 @@ export function MatchView({
             } else if (outPausedUiRef.current) {
               outPausedUiRef.current = false;
               s.outOfPosition = false;
+              if (snap.didJustDetectPlayer) {
+                soundEngine.playCalibLock();
+              }
               setOutOfPositionBanner({ active: false, command: '', playerDetected: false });
             }
           }
@@ -2530,13 +2553,21 @@ export function MatchView({
           if (canvas && showPipRef.current) {
             const vw = video.videoWidth || 320;
             const vh = video.videoHeight || 240;
-            const targetW = Math.min(vw, 240);
+            const maxPipW = isMobile ? 180 : 240;
+            const targetW = Math.min(vw, maxPipW);
             const targetH = Math.max(1, Math.round((vh * targetW) / vw));
             if (canvas.width !== targetW || canvas.height !== targetH) {
               canvas.width = targetW;
               canvas.height = targetH;
             }
-            const ctx = canvas.getContext('2d');
+            let ctx = pipCtxRef.current?.canvas === canvas ? pipCtxRef.current.ctx : null;
+            if (!ctx) {
+              const nextCtx = canvas.getContext('2d');
+              if (nextCtx) {
+                pipCtxRef.current = { canvas, ctx: nextCtx };
+                ctx = nextCtx;
+              }
+            }
             if (ctx) {
               drawPoseSkeleton(
                 ctx,
@@ -3017,6 +3048,16 @@ export function MatchView({
                 s.swingAnim = 0.01;
               }
               commitOutcome(outcome, s.delivery);
+            } else if (
+              s.role === 'batting' &&
+              pendingOutcomeRef.current &&
+              prog >= pendingOutcomeRef.current.commitAtProg &&
+              !s.ballResolved
+            ) {
+              const pending = pendingOutcomeRef.current;
+              pendingOutcomeRef.current = null;
+              s.swingAnim = pending.outcome.contactResult !== 'MISS' ? 0.18 : 0.08;
+              commitOutcome(pending.outcome, pending.delivery);
             } else if (s.role === 'batting' && prog >= 1.30 && s.delivery && !s.ballResolved && !s.shotTriggered) {
               const outcome = evaluateShot(
                 s.delivery,
@@ -4903,6 +4944,7 @@ export function MatchView({
                 s.inningsTransitioned = false;
                 s.ballResolved = false;
                 s.shotTriggered = false;
+                pendingOutcomeRef.current = null;
                 s.activeShotZone = null;
                 s.outcome = null;
                 s.bouncePlayed = false;

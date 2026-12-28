@@ -507,22 +507,44 @@ type VfcVideo = HTMLVideoElement & {
   cancelVideoFrameCallback?: (id: number) => void;
 };
 
+let resizeBitmapSupported: boolean | null = null;
+let fallbackScaleCanvas: OffscreenCanvas | null = null;
+let fallbackScaleCtx: OffscreenCanvasRenderingContext2D | null = null;
+
 async function createScaledFrameBitmap(video: HTMLVideoElement): Promise<ImageBitmap> {
   const vw = video.videoWidth;
   const vh = video.videoHeight;
   if (vw > WORKER_MAX_BITMAP_WIDTH && vh > 0) {
     const targetW = WORKER_MAX_BITMAP_WIDTH;
     const targetH = Math.max(1, Math.round((vh * targetW) / vw));
-    try {
-      return await createImageBitmap(video, {
-        resizeWidth: targetW,
-        resizeHeight: targetH,
-        resizeQuality: 'low',
-      });
-    } catch {
-      // Fallback for WebViews that ignore resize options in createImageBitmap
-      return await createImageBitmap(video);
+    if (resizeBitmapSupported !== false) {
+      try {
+        const bmp = await createImageBitmap(video, {
+          resizeWidth: targetW,
+          resizeHeight: targetH,
+          resizeQuality: 'low',
+        });
+        resizeBitmapSupported = true;
+        return bmp;
+      } catch {
+        resizeBitmapSupported = false;
+      }
     }
+    if (typeof OffscreenCanvas !== 'undefined') {
+      try {
+        if (!fallbackScaleCanvas || fallbackScaleCanvas.width !== targetW || fallbackScaleCanvas.height !== targetH) {
+          fallbackScaleCanvas = new OffscreenCanvas(targetW, targetH);
+          fallbackScaleCtx = fallbackScaleCanvas.getContext('2d');
+        }
+        if (fallbackScaleCtx) {
+          fallbackScaleCtx.drawImage(video, 0, 0, targetW, targetH);
+          return await createImageBitmap(fallbackScaleCanvas);
+        }
+      } catch {
+        // Fall through to full-size bitmap
+      }
+    }
+    return await createImageBitmap(video);
   }
   return await createImageBitmap(video);
 }

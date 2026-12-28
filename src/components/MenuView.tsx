@@ -1040,13 +1040,13 @@ export function MenuView({
           alt="NextGen Cricket"
           className="w-24 h-24 sm:w-28 sm:h-28 rounded-[24px] shadow-[0_14px_34px_rgba(0,0,0,0.65)] border border-[#F5C542]/45 mb-5 object-cover"
         />
-        <div className="w-full max-w-xs text-center font-sans font-extrabold text-2xl sm:text-3xl tracking-tight text-white leading-none whitespace-nowrap">
+        <div className="w-full max-w-xs text-center ng-loading-font font-extrabold text-2xl sm:text-3xl tracking-tight text-white leading-none whitespace-nowrap">
           NEXTGEN <span className="text-[#F5C542]">CRICKET</span>
         </div>
         <div className="mt-4 w-48 max-w-[70vw] h-1.5 rounded-full bg-white/12 overflow-hidden">
           <div className="ng-load-bar h-full w-1/2 rounded-full bg-gradient-to-r from-[#B47D0E] via-[#F5C542] to-[#FEF08A]" />
         </div>
-        <div className="mt-3 w-full max-w-xs text-center font-sans text-[11px] font-semibold tracking-[0.18em] uppercase text-slate-300">
+        <div className="mt-3 w-full max-w-xs text-center ng-loading-font text-[11px] font-semibold tracking-[0.18em] uppercase text-slate-300">
           Loading Stadium &amp; Players
         </div>
       </div>

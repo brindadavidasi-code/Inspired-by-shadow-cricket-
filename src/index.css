@@ -59,6 +59,10 @@
   letter-spacing: 0.03em;
 }
 
+.ng-loading-font {
+  font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif;
+}
+
 .font-mono-num {
   font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;

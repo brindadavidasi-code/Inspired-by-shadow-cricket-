@@ -11,8 +11,8 @@ export interface BatExtensionSignal {
   confidence: number;
 }
 
-const GRID_W = 96;
-const GRID_H = 72;
+const GRID_W = 48;
+const GRID_H = 36;
 const L_ELBOW = 13;
 const R_ELBOW = 14;
 const L_WRIST = 15;
@@ -28,7 +28,10 @@ const R_WRIST = 16;
 export class BatExtensionDetector {
   private canvas: OffscreenCanvas | null = null;
   private ctx: OffscreenCanvasRenderingContext2D | null = null;
-  private prevLuma: Uint8Array | null = null;
+  private bufA = new Uint8Array(GRID_W * GRID_H);
+  private bufB = new Uint8Array(GRID_W * GRID_H);
+  private useBufA = true;
+  private hasPrev = false;
   private smoothedConf = 0;
 
   private ensureContext(): OffscreenCanvasRenderingContext2D | null {
@@ -44,7 +47,7 @@ export class BatExtensionDetector {
   }
 
   public reset(): void {
-    this.prevLuma = null;
+    this.hasPrev = false;
     this.smoothedConf = 0;
   }
 
@@ -53,19 +56,31 @@ export class BatExtensionDetector {
     landmarks: NormalizedLandmark[] | null,
     timestampMs: number
   ): BatExtensionSignal | null {
+    if (!landmarks || landmarks.length < 17) {
+      this.hasPrev = false;
+      this.smoothedConf *= 0.9;
+      return {
+        detected: this.smoothedConf >= 0.35,
+        energy: 0,
+        timestampMs,
+        confidence: this.smoothedConf,
+      };
+    }
+
     const ctx = this.ensureContext();
     if (!ctx) return null;
 
     ctx.drawImage(bitmap, 0, 0, GRID_W, GRID_H);
     const img = ctx.getImageData(0, 0, GRID_W, GRID_H).data;
-    const curr = new Uint8Array(GRID_W * GRID_H);
+    const curr = this.useBufA ? this.bufA : this.bufB;
+    const prev = this.useBufA ? this.bufB : this.bufA;
+    this.useBufA = !this.useBufA;
     for (let i = 0, p = 0; i < curr.length; i += 1, p += 4) {
       curr[i] = (img[p] * 77 + img[p + 1] * 150 + img[p + 2] * 29) >> 8;
     }
 
-    const prev = this.prevLuma;
-    this.prevLuma = curr;
-    if (!prev || !landmarks || landmarks.length < 17) {
+    if (!this.hasPrev) {
+      this.hasPrev = true;
       this.smoothedConf *= 0.9;
       return {
         detected: this.smoothedConf >= 0.35,

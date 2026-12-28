@@ -64,6 +64,8 @@ const workerScope = globalThis as unknown as WorkerScopeLike;
 let landmarker: PoseLandmarker | null = null;
 let disposed = false;
 const batDetector = new BatExtensionDetector();
+let lastBatAnalyzeTs = 0;
+let lastBatSignal: BatExtensionSignal | null = null;
 
 async function handleInit(
   wasmRoots: string[],
@@ -132,6 +134,8 @@ workerScope.onmessage = (ev: MessageEvent<PoseWorkerRequest>) => {
   if (msg.type === 'dispose') {
     disposed = true;
     batDetector.reset();
+    lastBatAnalyzeTs = 0;
+    lastBatSignal = null;
     if (landmarker) {
       try {
         landmarker.close();
@@ -158,11 +162,18 @@ workerScope.onmessage = (ev: MessageEvent<PoseWorkerRequest>) => {
       const res = landmarker.detectForVideo(bitmap, timestampMs);
       const inferenceMs = Math.max(0.1, performance.now() - t0);
       const primaryPose = res.landmarks && res.landmarks.length > 0 ? res.landmarks[0] : null;
-      let batExtension: BatExtensionSignal | null = null;
-      try {
-        batExtension = batDetector.analyze(bitmap, primaryPose, timestampMs);
-      } catch {
+      let batExtension: BatExtensionSignal | null = lastBatSignal;
+      if (!primaryPose || primaryPose.length < 17) {
         batExtension = null;
+        lastBatSignal = null;
+      } else if (timestampMs - lastBatAnalyzeTs >= 60) {
+        lastBatAnalyzeTs = timestampMs;
+        try {
+          batExtension = batDetector.analyze(bitmap, primaryPose, timestampMs);
+          lastBatSignal = batExtension;
+        } catch {
+          batExtension = null;
+        }
       }
       workerScope.postMessage({
         type: 'result',
