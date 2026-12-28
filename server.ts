@@ -134,7 +134,14 @@ interface SanitizedGenerateBody {
   language: 'en' | 'hi';
   eventType: string;
   subType?: string;
+  category?: string;
+  topic?: string;
+  conversationStyle?: string;
+  startingSpeaker?: 'lead' | 'analyst';
+  targetTurns: number;
   preferPair: boolean;
+  includeScore: boolean;
+  avoidPlayerNames: string[];
   ballSeq: number;
   context: {
     battingTeam: string;
@@ -148,8 +155,16 @@ interface SanitizedGenerateBody {
     strikerRuns: number;
     strikerBalls: number;
     nonStrikerName: string;
+    nonStrikerRuns: number;
+    nonStrikerBalls: number;
     bowlerName: string;
     bowlerStyle: string;
+    bowlerOvers: string;
+    bowlerRunsConceded: number;
+    bowlerWickets: number;
+    fieldPreset: string;
+    momentum: string;
+    overHistorySummary: string;
     partnershipRuns: number;
     partnershipBalls: number;
     consecutiveDots: number;
@@ -179,16 +194,34 @@ function validateGenerateBody(raw: unknown): SanitizedGenerateBody | null {
   const subTypeRaw = clampString(body.subType, 40);
   const subType = subTypeRaw && /^[a-z0-9_]+$/i.test(subTypeRaw) ? subTypeRaw : undefined;
 
+  const category = clampString(body.category, 32) || undefined;
+  const topic = clampString(body.topic, 32) || undefined;
+  const conversationStyle = clampString(body.conversationStyle, 32) || undefined;
+  const startingSpeaker = body.startingSpeaker === 'analyst' ? 'analyst' : 'lead';
+  const targetTurns = clampInt(
+    body.targetTurns,
+    1,
+    4,
+    body.preferPair ? 2 : 1
+  );
+  const includeScore = body.includeScore !== false;
+  const avoidPlayerNames = Array.isArray(body.avoidPlayerNames)
+    ? body.avoidPlayerNames
+        .slice(0, 4)
+        .map((n) => clampString(n, 40))
+        .filter(Boolean)
+    : [];
+
   if (!body.context || typeof body.context !== 'object') return null;
   const c = body.context as Record<string, unknown>;
 
-  const rawTurns = Array.isArray(body.recentTurns) ? body.recentTurns.slice(-6) : [];
+  const rawTurns = Array.isArray(body.recentTurns) ? body.recentTurns.slice(-8) : [];
   const recentTurns = rawTurns
     .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === 'object'))
     .map((item) => ({
       speaker: item.speaker === 'analyst' ? ('analyst' as const) : ('lead' as const),
       eventType: clampString(item.eventType, 32, 'runs'),
-      summary: clampString(item.summary, 64),
+      summary: clampString(item.summary, 96),
     }));
 
   const targetRuns =
@@ -196,11 +229,30 @@ function validateGenerateBody(raw: unknown): SanitizedGenerateBody | null {
       ? clampInt(c.targetRuns, 1, 1000, 1)
       : null;
 
+  const rawOverHistory = Array.isArray(c.overHistory) ? c.overHistory.slice(-4) : [];
+  const overHistorySummary = rawOverHistory
+    .filter((o): o is Record<string, unknown> => Boolean(o && typeof o === 'object'))
+    .map((o) => {
+      const ov = clampInt(o.overNumber, 1, 50, 1);
+      const r = clampInt(o.runs, 0, 40, 0);
+      const w = clampInt(o.wickets, 0, 6, 0);
+      const bn = clampString(o.bowlerName, 30, 'Bowler');
+      return `Ov${ov}:${r}/${w}(${bn})`;
+    })
+    .join(', ');
+
   return {
     language,
     eventType,
     subType,
+    category,
+    topic,
+    conversationStyle,
+    startingSpeaker,
+    targetTurns,
     preferPair: Boolean(body.preferPair),
+    includeScore,
+    avoidPlayerNames,
     ballSeq: clampInt(body.ballSeq, 0, 10_000, 0),
     context: {
       battingTeam: clampString(c.battingTeam, 40, 'Batting XI'),
@@ -214,8 +266,16 @@ function validateGenerateBody(raw: unknown): SanitizedGenerateBody | null {
       strikerRuns: clampInt(c.strikerRuns, 0, 500, 0),
       strikerBalls: clampInt(c.strikerBalls, 0, 350, 0),
       nonStrikerName: clampString(c.nonStrikerName, 40, 'Partner'),
+      nonStrikerRuns: clampInt(c.nonStrikerRuns, 0, 500, 0),
+      nonStrikerBalls: clampInt(c.nonStrikerBalls, 0, 350, 0),
       bowlerName: clampString(c.bowlerName, 40, 'Bowler'),
       bowlerStyle: clampString(c.bowlerStyle, 24, 'fast'),
+      bowlerOvers: clampString(c.bowlerOvers, 10, '0.0'),
+      bowlerRunsConceded: clampInt(c.bowlerRunsConceded, 0, 300, 0),
+      bowlerWickets: clampInt(c.bowlerWickets, 0, 10, 0),
+      fieldPreset: clampString(c.fieldPreset, 24, 'balanced'),
+      momentum: clampString(c.momentum, 24, 'balanced'),
+      overHistorySummary,
       partnershipRuns: clampInt(c.partnershipRuns, 0, 600, 0),
       partnershipBalls: clampInt(c.partnershipBalls, 0, 400, 0),
       consecutiveDots: clampInt(c.consecutiveDots, 0, 60, 0),
@@ -241,11 +301,11 @@ function validateTtsBody(raw: unknown): SanitizedTtsBody | null {
 
   if (!Array.isArray(body.turns) || body.turns.length === 0) return null;
   const turns: SanitizedTtsBody['turns'] = [];
-  for (const item of body.turns.slice(0, 2)) {
+  for (const item of body.turns.slice(0, 4)) {
     if (!item || typeof item !== 'object') return null;
     const t = item as Record<string, unknown>;
     const speaker = t.speaker === 'analyst' ? 'analyst' : 'lead';
-    const text = clampString(t.text, 260);
+    const text = clampString(t.text, 280);
     if (!text) return null;
 
     // Enforce strict language purity before synthesizing speech
@@ -325,24 +385,46 @@ function ensureGeminiClients(): { ai: GoogleGenAI; audioAi: GoogleGenAI } | null
   return { ai: geminiClient, audioAi: audioAiClient };
 }
 
-function buildSystemInstruction(language: 'en' | 'hi', preferPair: boolean): string {
+function buildSystemInstruction(req: SanitizedGenerateBody): string {
   const langRule =
-    language === 'hi'
+    req.language === 'hi'
       ? 'Respond strictly in natural spoken Hindi using Devanagari script only. Never write English words in Latin script or Hinglish.'
-      : 'Respond strictly in natural broadcast English. Never include Hindi or Devanagari script.';
+      : 'Respond strictly in natural television cricket broadcast English. Never include Hindi or Devanagari script.';
 
-  const pairRule = preferPair
-    ? 'Return 2 short conversational turns: first "lead" (play-by-play energy), then "analyst" (crisp tactical reaction responding to lead). Keep delayMs 300-420 on the second turn.'
-    : 'Return 1 crisp spoken turn from "lead" (or occasionally "analyst" for calm dot-ball observation).';
+  const count = req.targetTurns;
+  const styleDesc =
+    req.conversationStyle === 'disagreement'
+      ? 'Have Nitin ("lead") and Jocelyn ("analyst") politely disagree or debate tactics naturally across turns.'
+      : req.conversationStyle === 'extended_discussion'
+        ? 'Build a fluid multi-turn television broadcast exchange that flows smoothly across turns with follow-ups and callbacks.'
+        : req.conversationStyle === 'solo_analyst'
+          ? 'Return 1 insightful spontaneous tactical observation from Jocelyn ("analyst").'
+          : req.conversationStyle === 'followup'
+            ? `Continue the ongoing commentary thread smoothly starting with "${req.startingSpeaker}", adding tactical or situational depth.`
+            : count >= 2
+              ? `Return ${count} natural conversational turns starting with "${req.startingSpeaker}". Do not fall into robotic Q&A loops.`
+              : `Return 1 crisp spoken turn from "${req.startingSpeaker}".`;
+
+  const scoreRule = req.includeScore
+    ? 'You may mention the score naturally if relevant.'
+    : 'Do NOT repeat the team score — it was just announced recently.';
+
+  const nameRule =
+    req.avoidPlayerNames.length > 0
+      ? `Avoid repeating these names too often (use pronouns or roles instead): ${req.avoidPlayerNames.join(', ')}.`
+      : 'Use player names sparingly and naturally rather than repeating them every line.';
 
   return [
-    'You are the live cricket broadcast commentary writers for a fast-paced mobile stadium game.',
-    'Sound like authentic television commentators — lively, concise, conversational, never robotic.',
-    'Never use abbreviations like RRR, CRR, kph, or LBW verbatim; speak naturally like a broadcaster.',
-    'Each turn must be 6 to 20 words, easy to listen to with zero captions.',
+    'You are Nitin ("lead" commentator — warm, energetic, authoritative storyteller) and Jocelyn ("analyst" — sharp, observant tactician analyzing bowling variations, technique, partnerships, and match momentum) on a live professional cricket TV broadcast.',
+    'Commentary must feel like an ongoing live conversation between colleagues, NEVER isolated robotic sentences or generic AI clichés.',
+    'STRICT FACTUALITY RULE: Use ONLY facts provided in the prompt. Never invent injuries, weather, dropped catches, unverified stats, or specific fielder placements beyond the given field setting.',
+    'Never read abbreviations like RRR, CRR, kph, or LBW as raw acronyms; speak naturally.',
+    'Keep each turn 7 to 24 words, spoken naturally with contractions and varied openings.',
     langRule,
-    pairRule,
-    'Avoid repeating phrasing from recent turns.',
+    styleDesc,
+    scoreRule,
+    nameRule,
+    'Avoid repeating phrasing or ideas already covered in recentTurns.',
   ].join(' ');
 }
 
@@ -353,22 +435,28 @@ function buildMatchPrompt(req: SanitizedGenerateBody): string {
   const chaseLine =
     c.targetRuns !== null
       ? `Chasing ${c.targetRuns}, needs ${Math.max(0, c.targetRuns - c.runs)} off ${ballsLeft} balls.`
-      : `Setting a first-innings target (${c.maxOvers} overs).`;
+      : `First innings (${c.maxOvers} overs).`;
   const recent =
     req.recentTurns.length > 0
-      ? req.recentTurns.map((t) => `${t.speaker}:${t.eventType}`).join(', ')
+      ? req.recentTurns
+          .map((t) => `${t.speaker === 'analyst' ? 'Jocelyn' : 'Nitin'}(${t.eventType}): ${t.summary}`)
+          .join(' | ')
       : 'none';
 
   return [
-    `Event: ${req.eventType}${req.subType ? ` (${req.subType})` : ''}`,
+    `Event: ${req.eventType}${req.subType ? ` (${req.subType})` : ''} | Category: ${req.category ?? 'live_ball'} | Topic: ${req.topic ?? 'ball_action'}`,
+    `Conversation Goal: ${req.conversationStyle ?? (req.preferPair ? 'short_exchange' : 'solo_lead')} (${req.targetTurns} turns, start=${req.startingSpeaker})`,
     `Language: ${req.language === 'hi' ? 'Hindi (Devanagari)' : 'English'}`,
-    `Innings: ${c.inningsNum}${c.isSuperOver ? ' (Super Over)' : ''}${c.isPowerplay ? ' (Powerplay)' : ''}`,
+    `Innings: ${c.inningsNum}${c.isSuperOver ? ' (Super Over)' : ''}${c.isPowerplay ? ' (Powerplay)' : ''} | Field Preset: ${c.fieldPreset} | Momentum: ${c.momentum}`,
     `Score: ${c.battingTeam} ${c.runs}/${c.wickets} in ${overs} overs vs ${c.bowlingTeam}. ${chaseLine}`,
-    `Striker: ${c.strikerName} (${c.strikerRuns} off ${c.strikerBalls}), Partner: ${c.nonStrikerName}`,
-    `Bowler: ${c.bowlerName} (${c.bowlerStyle})`,
-    `Partnership: ${c.partnershipRuns} off ${c.partnershipBalls} balls. Consecutive dots: ${c.consecutiveDots}. Wickets in last 12 balls: ${c.recentWicketsIn12Balls}.`,
-    `Recent turns (do not repeat): ${recent}`,
-  ].join('\n');
+    `Striker: ${c.strikerName} (${c.strikerRuns} off ${c.strikerBalls}), Non-Striker: ${c.nonStrikerName} (${c.nonStrikerRuns} off ${c.nonStrikerBalls})`,
+    `Bowler: ${c.bowlerName} (${c.bowlerStyle}, figures ${c.bowlerWickets}-${c.bowlerRunsConceded} in ${c.bowlerOvers} overs)`,
+    `Partnership: ${c.partnershipRuns} off ${c.partnershipBalls} balls. Consecutive dots: ${c.consecutiveDots}. Recent wickets (12 balls): ${c.recentWicketsIn12Balls}.`,
+    c.overHistorySummary ? `Recent Overs: ${c.overHistorySummary}` : '',
+    `Recent Broadcast History (do NOT repeat): ${recent}`,
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 async function createApp() {
@@ -431,7 +519,7 @@ async function createApp() {
       const interaction = await clients.ai.interactions.create({
         model: COMMENTARY_LLM_MODEL,
         input: buildMatchPrompt(sanitized),
-        system_instruction: buildSystemInstruction(sanitized.language, sanitized.preferPair),
+        system_instruction: buildSystemInstruction(sanitized),
         generation_config: {
           thinking_level: 'minimal',
         },
@@ -469,7 +557,7 @@ async function createApp() {
         delayMs?: number;
       }> = [];
 
-      for (const item of parsed.turns.slice(0, 2)) {
+      for (const item of parsed.turns.slice(0, 4)) {
         if (!item || typeof item !== 'object') continue;
         const turn = item as Record<string, unknown>;
         const speaker = turn.speaker === 'analyst' ? 'analyst' : 'lead';

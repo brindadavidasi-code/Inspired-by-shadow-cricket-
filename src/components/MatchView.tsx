@@ -606,6 +606,19 @@ export function MatchView({
   const [phaseUi, setPhaseUi] = useState<RenderState['phase']>(
     initialRole === 'batting' ? 'ready' : 'bowling_target'
   );
+
+  useEffect(() => {
+    if (config.mode === 'nets') return;
+    if (inningsBreak) {
+      commentaryManagerRef.current?.setLifecyclePhase('innings_break');
+      return;
+    }
+    if (overSummary || incomingBatterCard) {
+      commentaryManagerRef.current?.setLifecyclePhase('over_break');
+      return;
+    }
+    commentaryManagerRef.current?.setLifecyclePhase(phaseUi);
+  }, [config.mode, incomingBatterCard, inningsBreak, overSummary, phaseUi]);
   const [resultBannerState, setResultBannerState] = useState<'hidden' | 'in' | 'out'>('hidden');
   const resultBannerVisible = resultBannerState !== 'hidden';
 
@@ -1577,8 +1590,11 @@ export function MatchView({
             strikerRuns: updatedScoringBatter?.runs ?? prevStriker.runs,
             strikerBalls: updatedScoringBatter?.balls ?? prevStriker.balls,
             nonStrikerName: res.next.nonStriker.name,
+            nonStrikerRuns: res.next.nonStriker.runs,
+            nonStrikerBalls: res.next.nonStriker.balls,
             bowlerName: currentBowlerRef.current.name,
             bowlerStyle: currentBowlerRef.current.style,
+            fieldPreset: s.fieldPreset,
             isPowerplay: nextIsPp,
             isSuperOver: activeMaxOvers === 1,
             inningsNum: s.inningsNum,
@@ -1884,8 +1900,11 @@ export function MatchView({
           strikerRuns: 0,
           strikerBalls: 0,
           nonStrikerName: cur.nonStriker.name,
+          nonStrikerRuns: cur.nonStriker.runs,
+          nonStrikerBalls: cur.nonStriker.balls,
           bowlerName: currentBowlerRef.current.name,
           bowlerStyle: currentBowlerRef.current.style,
+          fieldPreset: s.fieldPreset,
           isPowerplay: isPowerplayOver(cur.legalBalls, config.overs, config.mode),
           isSuperOver: config.overs === 1,
           inningsNum: s.inningsNum,
@@ -1953,8 +1972,11 @@ export function MatchView({
             strikerRuns: cur.striker.runs,
             strikerBalls: cur.striker.balls,
             nonStrikerName: cur.nonStriker.name,
+            nonStrikerRuns: cur.nonStriker.runs,
+            nonStrikerBalls: cur.nonStriker.balls,
             bowlerName: completedBowler.name,
             bowlerStyle: completedBowler.style,
+            fieldPreset: s.fieldPreset,
             isPowerplay: isNextPP,
             isSuperOver: config.overs === 1,
             inningsNum: s.inningsNum,

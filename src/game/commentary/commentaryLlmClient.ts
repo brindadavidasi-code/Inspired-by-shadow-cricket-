@@ -1,16 +1,30 @@
 import type { CommentaryMatchContext } from './commentaryGenerator';
 import type { ActiveSpeechLanguage } from './commentaryLanguageManager';
-import type { CommentaryTurnMemory, GeneratedDialogueTurn } from './commentaryTypes';
+import type {
+  CommentaryCategory,
+  CommentarySpeaker,
+  CommentaryTurnMemory,
+  ConversationStyle,
+  GeneratedDialogueTurn,
+  TopicCategory,
+} from './commentaryTypes';
 import { resolveCommentaryApiBaseUrl } from './commentaryTypes';
 
 const HAS_DEVANAGARI = /[\u0900-\u097F]/;
-const LLM_TIMEOUT_MS = 4_500;
+const LLM_TIMEOUT_MS = 4_800;
 
 export interface LlmCommentaryRequest {
   language: ActiveSpeechLanguage;
   eventType: string;
   subType?: string;
+  category?: CommentaryCategory;
+  topic?: TopicCategory;
+  conversationStyle?: ConversationStyle;
+  startingSpeaker?: CommentarySpeaker;
+  targetTurns?: number;
   preferPair: boolean;
+  includeScore?: boolean;
+  avoidPlayerNames?: string[];
   ballSeq: number;
   context: CommentaryMatchContext;
   recentTurns: ReadonlyArray<CommentaryTurnMemory>;
@@ -23,9 +37,10 @@ export interface LlmCommentaryResult {
 
 /**
  * Option A dynamic LLM commentary client.
- * - Talks ONLY to our backend proxy route (/api/commentary/generate) — zero API keys in frontend/APK.
+ * - Talks ONLY to backend proxy route (/api/commentary/generate) — zero API keys in frontend/APK.
+ * - Supports 1..4 turn continuous broadcast exchanges between Nitin (lead) and Jocelyn (analyst).
  * - Aborts cleanly on timeout or newer delivery so late responses never collide.
- * - Validates strict JSON shape and EN/HI language purity before passing audio text to Gemini 3.8 TTS.
+ * - Enforces strict JSON shape and EN/HI language purity.
  */
 export class CommentaryLlmClient {
   private readonly baseUrl: string;
@@ -83,12 +98,12 @@ export class CommentaryLlmClient {
       if (!Array.isArray(data?.turns) || data.turns.length === 0) return null;
 
       const validTurns: GeneratedDialogueTurn[] = [];
-      for (const raw of data.turns.slice(0, 2)) {
+      for (const raw of data.turns.slice(0, 4)) {
         if (!raw || typeof raw !== 'object') continue;
         const turn = raw as Record<string, unknown>;
-        const speaker = turn.speaker === 'analyst' ? 'analyst' : 'lead';
+        const speaker: CommentarySpeaker = turn.speaker === 'analyst' ? 'analyst' : 'lead';
         const text = typeof turn.text === 'string' ? turn.text.trim() : '';
-        if (!text || text.length > 260) continue;
+        if (!text || text.length > 280) continue;
 
         // Enforce strict language purity so English and Hindi never mix unintentionally
         if (req.language === 'en' && HAS_DEVANAGARI.test(text)) return null;
@@ -106,7 +121,7 @@ export class CommentaryLlmClient {
           typeof turn.delayMs === 'number' && Number.isFinite(turn.delayMs)
             ? Math.max(0, Math.min(800, Math.round(turn.delayMs)))
             : validTurns.length > 0
-              ? 380
+              ? 340
               : 0;
 
         validTurns.push({ speaker, text, emotion, delayMs });

@@ -4,8 +4,15 @@ import {
   type ActiveSpeechLanguage,
 } from './commentaryLanguageManager';
 import type { CommentaryPriority, CommentaryTone } from './commentaryQueue';
+import type {
+  CommentaryDecision,
+  CommentaryMatchContextExtras,
+  CommentarySpeaker,
+  GeneratedDialogueTurn,
+  TopicCategory,
+} from './commentaryTypes';
 
-export interface CommentaryMatchContext {
+export interface CommentaryMatchContext extends CommentaryMatchContextExtras {
   battingTeam: string;
   bowlingTeam: string;
   runs: number;
@@ -822,5 +829,698 @@ export class CommentaryGenerator {
         ? `मिसफील्ड! ${fielderName} से गेंद फिसल गई और अतिरिक्त रन चले गए।`
         : `Rare misfield from ${fielderName}, letting a clean chance slip through.`;
     return this.makeLine(lang, 'fielding_save', text, 3, 'focused');
+  }
+
+  /**
+   * Generates a natural 1..4 turn broadcast conversation between Nitin ('lead')
+   * and Jocelyn ('analyst') for a delivery, avoiding repetitive score/name loops
+   * and weaving in tactical follow-ups, agreements, and disagreements.
+   */
+  public generateConversationalBallDialogue(params: {
+    outcome: ShotOutcome;
+    delivery: DeliverySpec | null;
+    ctx: CommentaryMatchContext;
+    lang: ActiveSpeechLanguage;
+    decision: CommentaryDecision;
+    speakerSequence: CommentarySpeaker[];
+    includeScore: boolean;
+    useStrikerName: boolean;
+    useBowlerName: boolean;
+    recentStems?: ReadonlyArray<string>;
+  }): GeneratedDialogueTurn[] {
+    const {
+      outcome,
+      delivery,
+      ctx,
+      lang,
+      decision,
+      speakerSequence,
+      includeScore,
+      useStrikerName,
+      useBowlerName,
+    } = params;
+
+    const baseLine = this.generateBallCommentary(outcome, delivery, ctx, lang);
+    const batterRef = useStrikerName
+      ? ctx.strikerName
+      : lang === 'hi'
+        ? 'बल्लेबाज'
+        : 'the batter';
+    const bowlerRef = useBowlerName
+      ? ctx.bowlerName
+      : lang === 'hi'
+        ? 'गेंदबाज'
+        : ctx.bowlerStyle === 'spin'
+          ? 'the spinner'
+          : 'the seamer';
+    const delText = describeDelivery(delivery, lang);
+    const emotion: GeneratedDialogueTurn['emotion'] =
+      decision.tone === 'climactic'
+        ? 'climactic'
+        : decision.tone === 'excited'
+          ? 'excited'
+          : decision.tone === 'focused'
+            ? 'focused'
+            : 'calm';
+
+    // If Jocelyn opens spontaneously on a tactical dot/beaten delivery
+    if (speakerSequence.length === 1 && speakerSequence[0] === 'analyst') {
+      const analystLine = this.buildAnalystObservation({
+        outcome,
+        delivery,
+        ctx,
+        lang,
+        topic: decision.topic,
+        batterRef,
+        bowlerRef,
+      });
+      return [{ speaker: 'analyst', text: analystLine, emotion: 'focused', delayMs: 0 }];
+    }
+
+    const leadText = this.trimRedundantScore(baseLine.text, includeScore, lang);
+    const turns: GeneratedDialogueTurn[] = [
+      {
+        speaker: speakerSequence[0] ?? 'lead',
+        text: leadText,
+        emotion,
+        delayMs: 0,
+      },
+    ];
+
+    if (speakerSequence.length >= 2) {
+      const secondSpeaker = speakerSequence[1];
+      const secondText =
+        secondSpeaker === 'analyst'
+          ? this.buildAnalystReactionToBall({
+              outcome,
+              delivery,
+              ctx,
+              lang,
+              style: decision.conversationStyle,
+              batterRef,
+              bowlerRef,
+              delText,
+            })
+          : this.buildLeadPickup({ ctx, lang, batterRef, bowlerRef });
+      turns.push({
+        speaker: secondSpeaker,
+        text: secondText,
+        emotion: decision.tone === 'climactic' ? 'excited' : 'focused',
+        delayMs: 320,
+      });
+    }
+
+    if (speakerSequence.length >= 3) {
+      const thirdSpeaker = speakerSequence[2];
+      const thirdText =
+        thirdSpeaker === 'lead'
+          ? this.buildLeadReplyToDisagreementOrExtension({
+              outcome,
+              ctx,
+              lang,
+              style: decision.conversationStyle,
+              includeScore,
+            })
+          : this.buildAnalystSecondObservation({ ctx, lang, bowlerRef });
+      turns.push({
+        speaker: thirdSpeaker,
+        text: thirdText,
+        emotion: 'focused',
+        delayMs: 340,
+      });
+    }
+
+    if (speakerSequence.length >= 4) {
+      const fourthSpeaker = speakerSequence[3];
+      const fourthText =
+        fourthSpeaker === 'analyst'
+          ? this.buildAnalystSecondObservation({ ctx, lang, bowlerRef })
+          : this.buildLeadPickup({ ctx, lang, batterRef, bowlerRef });
+      turns.push({
+        speaker: fourthSpeaker,
+        text: fourthText,
+        emotion: 'calm',
+        delayMs: 320,
+      });
+    }
+
+    return turns;
+  }
+
+  /**
+   * Generates multi-turn tactical, general cricket, between-ball, and special-event
+   * conversations grounded strictly in verified MatchContext values.
+   */
+  public generateConversationalTopicDialogue(params: {
+    topic: TopicCategory;
+    ctx: CommentaryMatchContext | null;
+    lang: ActiveSpeechLanguage;
+    decision: CommentaryDecision;
+    speakerSequence: CommentarySpeaker[];
+    includeScore: boolean;
+    extra?: {
+      batterName?: string;
+      bowlerName?: string;
+      nextBowlerName?: string;
+      overNumber?: number;
+      overRuns?: number;
+      overWickets?: number;
+      powerplayLimit?: number;
+      winnerTeam?: string | null;
+      isTie?: boolean;
+      summaryDetail?: string;
+      tossDecision?: 'bat' | 'bowl';
+    };
+  }): GeneratedDialogueTurn[] {
+    const { topic, ctx, lang, decision, speakerSequence, includeScore, extra } = params;
+    const emotion: GeneratedDialogueTurn['emotion'] =
+      decision.tone === 'climactic'
+        ? 'climactic'
+        : decision.tone === 'excited'
+          ? 'excited'
+          : decision.tone === 'focused'
+            ? 'focused'
+            : 'calm';
+
+    const script = this.pickTopicExchange({
+      topic,
+      ctx,
+      lang,
+      style: decision.conversationStyle,
+      includeScore,
+      extra,
+    });
+
+    const turns: GeneratedDialogueTurn[] = [];
+    for (let i = 0; i < speakerSequence.length; i += 1) {
+      const speaker = speakerSequence[i];
+      const chosenText =
+        script[i] ??
+        (speaker === 'analyst'
+          ? this.buildGenericAnalystBackup(ctx, lang)
+          : this.buildGenericLeadBackup(ctx, lang));
+      turns.push({
+        speaker,
+        text: chosenText,
+        emotion: i === 0 ? emotion : 'focused',
+        delayMs: i > 0 ? 330 : 0,
+      });
+    }
+    return turns;
+  }
+
+  private trimRedundantScore(
+    text: string,
+    includeScore: boolean,
+    lang: ActiveSpeechLanguage
+  ): string {
+    if (includeScore) return text;
+    if (lang === 'en') {
+      return text
+        .replace(/\s*[A-Za-z .]+ (?:now |are |remain on |slip to )?\d+\s+for\s+\d+\.?/gi, '.')
+        .replace(/\.\.+/g, '.')
+        .trim();
+    }
+    return text.trim();
+  }
+
+  private buildAnalystObservation(params: {
+    outcome: ShotOutcome;
+    delivery: DeliverySpec | null;
+    ctx: CommentaryMatchContext;
+    lang: ActiveSpeechLanguage;
+    topic: TopicCategory;
+    batterRef: string;
+    bowlerRef: string;
+  }): string {
+    const { outcome, delivery, ctx, lang, batterRef, bowlerRef } = params;
+    const crr = ctx.currentRunRate ?? safeRate(ctx.runs, ctx.legalBalls);
+
+    if (lang === 'hi') {
+      if (ctx.consecutiveDots >= 3) {
+        return this.pickTemplate('hi:analyst_dot_obs', [
+          `${bowlerRef} लगातार एक ही चैनल में गेंदबाजी कर रहे हैं, जिससे ${batterRef} पर दबाव बढ़ रहा है।`,
+          `लगातार डॉट गेंदें खेल का रुख बदलती हैं — अब बल्लेबाज को कुछ अलग सोचना होगा।`,
+        ]);
+      }
+      if (delivery?.style === 'spin') {
+        return this.pickTemplate('hi:analyst_spin_obs', [
+          `रफ़्तार में हल्का बदलाव करके ${bowlerRef} ने बल्लेबाज को क्रीज़ पर रोक रखा है।`,
+          `स्पिन को थोड़ा हवा देकर बल्लेबाज के पैर परखना एक समझदारी भरी रणनीति है।`,
+        ]);
+      }
+      return this.pickTemplate('hi:analyst_gen_obs', [
+        `यहाँ रन रेट ${crr.toFixed(1)} के आसपास है, दोनों छोर से अनुशासन साफ दिख रहा है।`,
+        `${batterRef} अभी जल्दबाज़ी नहीं कर रहे, सही गेंद का इंतज़ार कर रहे हैं।`,
+      ]);
+    }
+
+    if (ctx.consecutiveDots >= 3) {
+      return this.pickTemplate('en:analyst_dot_obs', [
+        `${bowlerRef} is refusing to offer any width here, and you can feel ${batterRef} getting a little restless.`,
+        `That's ${ctx.consecutiveDots} dots in a row now — subtle squeeze, and the captain doesn't even need to chase wickets.`,
+      ]);
+    }
+    if (outcome.contactResult === 'EDGE' || outcome.contactResult === 'MISS') {
+      return this.pickTemplate('en:analyst_beat_obs', [
+        `Look at the seam position from ${bowlerRef} — just enough movement off the surface to keep ${batterRef} guessing.`,
+        `He's playing slightly away from his body there, and that's the exact window ${bowlerRef} is hunting.`,
+      ]);
+    }
+    if (delivery?.style === 'spin') {
+      return this.pickTemplate('en:analyst_spin_obs', [
+        `Nice subtle change of pace there — forcing ${batterRef} to manufacture all the power.`,
+        `Dragging the length slightly shorter keeps both the sweep and the drive under control.`,
+      ]);
+    }
+    return this.pickTemplate('en:analyst_gen_obs', [
+      `Calm game management here — at ${crr.toFixed(1)} an over, neither side wants to blink first.`,
+      `Notice how steady the batting base looks, waiting for the ball in their scoring arc rather than forcing it.`,
+    ]);
+  }
+
+  private buildAnalystReactionToBall(params: {
+    outcome: ShotOutcome;
+    delivery: DeliverySpec | null;
+    ctx: CommentaryMatchContext;
+    lang: ActiveSpeechLanguage;
+    style: string;
+    batterRef: string;
+    bowlerRef: string;
+    delText: string;
+  }): string {
+    const { outcome, delivery, ctx, lang, style, batterRef, bowlerRef, delText } = params;
+
+    if (lang === 'hi') {
+      if (outcome.dismissal) {
+        return this.pickTemplate('hi:analyst_wkt_react', [
+          `बिल्कुल सही प्लान काम कर गया — ${bowlerRef} ने अपनी लाइन से बल्लेबाज को गलती करने पर मजबूर किया।`,
+          `इसी मौके का इंतज़ार था। लगातार दबाव बनाने का फायदा आखिरकार विकेट के रूप में मिला।`,
+        ]);
+      }
+      if (outcome.isSix || outcome.isFour) {
+        return style === 'disagreement'
+          ? `हाँ, शॉट शानदार था, लेकिन ${bowlerRef} की लेंथ थोड़ी ज्यादा ऊपर थी और वही चूक भारी पड़ी।`
+          : `संतुलन कमाल का था! गेंद की लाइन में आकर बिल्कुल सीधा और साफ प्रहार किया।`;
+      }
+      return `यहाँ से ${bowlerRef} को थोड़ा और सटीक रहने की ज़रूरत है।`;
+    }
+
+    if (outcome.dismissal) {
+      if (outcome.dismissal === 'BOWLED') {
+        return this.pickTemplate('en:analyst_wkt_bowled', [
+          `He set that up brilliantly — kept teasing outside off before tucking this ${delText} back into the stumps.`,
+          `There was a slight gap between bat and pad, and ${bowlerRef} exploited it ruthlessly.`,
+        ]);
+      }
+      if (outcome.dismissal === 'LBW') {
+        return this.pickTemplate('en:analyst_wkt_lbw', [
+          `He got caught deep in the crease there — never quite got forward enough to deal with the straighter line.`,
+          `That's smart bowling, attacking the front pad when the batter expects width.`,
+        ]);
+      }
+      return this.pickTemplate('en:analyst_wkt_caught', [
+        `That shot was always risky against this line — didn't quite get to the pitch of it.`,
+        `Brilliant setup from ${bowlerRef}; built just enough pressure to force the false stroke.`,
+      ]);
+    }
+
+    if (style === 'disagreement' && (outcome.isSix || outcome.isFour)) {
+      return this.pickTemplate('en:analyst_disagree_bnd', [
+        `Credit the shot, sure, though I think the bowler actually helped him out by straying right into the arc.`,
+        `Fair play for putting it away, Nitin, though from a bowling perspective that length needed another half-meter forward.`,
+      ]);
+    }
+
+    if (outcome.isSix) {
+      return this.pickTemplate('en:analyst_six_react', [
+        `What's impressive is how still his head stayed — pure timing, didn't even overhit it.`,
+        `Picked the length so early! Once he got his front foot clear, that was always travelling.`,
+      ]);
+    }
+
+    if (outcome.isFour) {
+      return this.pickTemplate('en:analyst_four_react', [
+        `He didn't try to hit that too hard — just used the pace and pierced the gap cleanly.`,
+        `Smart cricketing awareness, waiting until the ball arrived under his eyes before committing.`,
+      ]);
+    }
+
+    if (ctx.consecutiveDots >= 3) {
+      return this.pickTemplate('en:analyst_pressure_react', [
+        `The squeeze is working — ${batterRef} hasn't found a single clean release shot in this mini-spell.`,
+        `Look at ${bowlerRef}'s discipline: three straight dots and now the batter has to take a gamble.`,
+      ]);
+    }
+
+    return delivery?.style === 'spin'
+      ? `Good drift and subtle turn — making ${batterRef} earn every single run.`
+      : `Solid channel bowling, keeping ${batterRef} honest without giving away width.`;
+  }
+
+  private buildLeadPickup(params: {
+    ctx: CommentaryMatchContext;
+    lang: ActiveSpeechLanguage;
+    batterRef: string;
+    bowlerRef: string;
+  }): string {
+    const { ctx, lang, bowlerRef } = params;
+    if (lang === 'hi') {
+      return `और अब देखना होगा कि ${bowlerRef} अगली गेंद पर क्या बदलाव लाते हैं।`;
+    }
+    if (ctx.fieldPreset === 'aggressive') {
+      return this.pickTemplate('en:lead_pickup_agg', [
+        `And with the ring up aggressively, there isn't much margin for error on either side.`,
+        `Right, and you can sense the captain backing ${bowlerRef} with an attacking field set.`,
+      ]);
+    }
+    return this.pickTemplate('en:lead_pickup_gen', [
+      `And that brings an intriguing tactical battle right back to the next delivery.`,
+      `Definitely — every ball feels like it's carrying extra weight in this spell.`,
+    ]);
+  }
+
+  private buildLeadReplyToDisagreementOrExtension(params: {
+    outcome: ShotOutcome;
+    ctx: CommentaryMatchContext;
+    lang: ActiveSpeechLanguage;
+    style: string;
+    includeScore: boolean;
+  }): string {
+    const { outcome, ctx, lang, style, includeScore } = params;
+    if (lang === 'hi') {
+      return `सही कहा जौसलिन, और यही इस मुकाबले को और दिलचस्प बना रहा है।`;
+    }
+    if (style === 'disagreement') {
+      return this.pickTemplate('en:lead_reply_disagree', [
+        `Fair point, Jocelyn — miss your spot by inches here and good batters punish it immediately.`,
+        `True enough, though you still need the courage to commit to that stroke under pressure.`,
+      ]);
+    }
+    if (outcome.dismissal && includeScore) {
+      return `Huge moment in the context of the innings — ${ctx.battingTeam} now ${ctx.runs} for ${ctx.wickets}.`;
+    }
+    return this.pickTemplate('en:lead_reply_ext', [
+      `And that's why this phase could shape the whole innings from here.`,
+      `Spot on — let's see how the batting side responds over the next couple of balls.`,
+    ]);
+  }
+
+  private buildAnalystSecondObservation(params: {
+    ctx: CommentaryMatchContext;
+    lang: ActiveSpeechLanguage;
+    bowlerRef: string;
+  }): string {
+    const { ctx, lang, bowlerRef } = params;
+    if (lang === 'hi') {
+      return `${bowlerRef} अगर इसी लेंथ पर टिके रहे तो अगले ओवर में भी मौके बनेंगे।`;
+    }
+    if (ctx.runsNeeded !== null && ctx.runsNeeded > 0 && (ctx.ballsRemaining ?? 99) <= 18) {
+      return `With ${ctx.runsNeeded} still needed off ${ctx.ballsRemaining} balls, every dot ball doubles the pressure.`;
+    }
+    return `If ${bowlerRef} holds that exact length, the fielding side stays right on top.`;
+  }
+
+  private buildGenericAnalystBackup(
+    ctx: CommentaryMatchContext | null,
+    lang: ActiveSpeechLanguage
+  ): string {
+    if (lang === 'hi') {
+      return `रणनीतिक लिहाज़ से यह चरण दोनों टीमों के लिए बेहद अहम है।`;
+    }
+    if (ctx?.fieldPreset === 'defensive') {
+      return `With protection pushed back to the rope, singles are there, so timing the big hit matters even more.`;
+    }
+    return `From a tactical standpoint, this next phase is going to tell us who controls the tempo.`;
+  }
+
+  private buildGenericLeadBackup(
+    ctx: CommentaryMatchContext | null,
+    lang: ActiveSpeechLanguage
+  ): string {
+    if (lang === 'hi') {
+      return `मैच में हर ओवर के साथ रोमांच बढ़ता जा रहा है।`;
+    }
+    if (ctx && ctx.runsNeeded !== null && ctx.runsNeeded > 0) {
+      return `Things are finely poised here with ${ctx.runsNeeded} needed from ${ctx.ballsRemaining ?? 0} balls.`;
+    }
+    return `Every delivery carries plenty of intrigue right now as both teams look for an opening.`;
+  }
+
+  private pickTopicExchange(params: {
+    topic: TopicCategory;
+    ctx: CommentaryMatchContext | null;
+    lang: ActiveSpeechLanguage;
+    style: string;
+    includeScore: boolean;
+    extra?: {
+      batterName?: string;
+      bowlerName?: string;
+      nextBowlerName?: string;
+      overNumber?: number;
+      overRuns?: number;
+      overWickets?: number;
+      powerplayLimit?: number;
+      winnerTeam?: string | null;
+      isTie?: boolean;
+      summaryDetail?: string;
+      tossDecision?: 'bat' | 'bowl';
+    };
+  }): string[] {
+    const { topic, ctx, lang, style, includeScore, extra } = params;
+    const batTeam = ctx
+      ? this.langManager.getTeamDisplayName(ctx.battingTeam, lang)
+      : '';
+
+    if (lang === 'hi') {
+      if (topic === 'over_review' && ctx && extra?.overNumber) {
+        const line = this.generateOverComplete(
+          extra.overNumber,
+          extra.overRuns ?? 0,
+          extra.overWickets ?? 0,
+          extra.bowlerName ?? ctx.bowlerName,
+          extra.nextBowlerName ?? '',
+          ctx,
+          lang
+        ).text;
+        return [
+          line,
+          (extra.overRuns ?? 0) >= 11
+            ? `गेंदबाजों को अब लाइन बदलनी होगी, वरना रन गति तेजी से आगे बढ़ जाएगी।`
+            : `बेहतरीन नियंत्रण — ऐसे ही कसे हुए ओवर मैच का रुख पलटते हैं।`,
+          `बिल्कुल, अगले ओवर की शुरुआत बहुत कुछ तय करेगी।`,
+        ];
+      }
+      if (topic === 'chase_equation' && ctx && ctx.runsNeeded !== null) {
+        return [
+          `अब ${ctx.ballsRemaining ?? 0} गेंदों में ${ctx.runsNeeded} रन चाहिए और आवश्यक गति ${(ctx.requiredRunRate ?? 0).toFixed(1)} है।`,
+          `यहाँ जोखिम और समझदारी के बीच सही संतुलन रखना सबसे बड़ी कुंजी होगी।`,
+        ];
+      }
+      return [
+        `${batTeam || 'बल्लेबाजी टीम'} इस समय संभलकर पारी आगे बढ़ा रही है।`,
+        `सही कहा, बीच के ओवरों में स्ट्राइक रोटेट करना बेहद ज़रूरी होता है।`,
+      ];
+    }
+
+    // ENGLISH rich multi-turn conversations
+    switch (topic) {
+      case 'bowler_spell': {
+        if (!ctx) break;
+        const fig = `${ctx.bowlerWickets ?? 0} for ${ctx.bowlerRunsConceded ?? 0}`;
+        const spellRef = (ctx.bowlerOvers ?? '0.0') !== '0.0' ? ` (${fig} in ${ctx.bowlerOvers})` : '';
+        if (style === 'disagreement') {
+          return [
+            `${ctx.bowlerName} is keeping it tight${spellRef} — looks like the batter may have to manufacture something risky soon.`,
+            `I'm not sure he needs to force it yet, Nitin. Wait for one slightly full and ${ctx.strikerName} can still score cleanly.`,
+            `True, patience pays off if the bowler strays even a fraction too straight.`,
+          ];
+        }
+        return [
+          `Looking closely at ${ctx.bowlerName}'s spell${spellRef} — that consistency on a good length is really asking questions.`,
+          `And notice the discipline: varying the ${ctx.bowlerStyle === 'spin' ? 'flight and pace' : 'seam and pace'} just enough so the batter can't pre-meditate.`,
+        ];
+      }
+
+      case 'batter_form': {
+        if (!ctx) break;
+        const sr = ctx.strikerStrikeRate ?? (ctx.strikerBalls > 0 ? Math.round((ctx.strikerRuns / ctx.strikerBalls) * 100) : 0);
+        return [
+          `${ctx.strikerName} is looking very assured out there now — ${ctx.strikerRuns} off ${ctx.strikerBalls} at a strike rate near ${Math.round(sr)}.`,
+          `What stands out is how balanced he looks at the crease. He's picking length early and refusing to let ${ctx.bowlerName} settle.`,
+          ctx.nonStrikerName
+            ? `Plus ${ctx.nonStrikerName} (${ctx.nonStrikerRuns ?? 0}) at the other end is rotating strike smoothly to keep the rhythm alive.`
+            : `That kind of clarity really lifts the whole dressing room.`,
+        ];
+      }
+
+      case 'partnership': {
+        if (!ctx) break;
+        return [
+          `This stand is quietly becoming the backbone of the innings — ${ctx.partnershipRuns} together off ${ctx.partnershipBalls} deliveries.`,
+          `What's smart about ${ctx.strikerName} and ${ctx.nonStrikerName} is their strike rotation; they haven't let dot balls stack up.`,
+          `Exactly. Once you deny the bowlers a quiet spell, the gaps naturally start opening up.`,
+        ];
+      }
+
+      case 'chase_equation': {
+        if (!ctx || ctx.runsNeeded === null) break;
+        const rrr = (ctx.requiredRunRate ?? 0).toFixed(1);
+        const balls = ctx.ballsRemaining ?? 0;
+        if (style === 'disagreement') {
+          return [
+            `They need ${ctx.runsNeeded} from ${balls} balls now at ${rrr} an over — feels like it's time to target one boundary every few deliveries.`,
+            `Possibly, though with ${Math.max(0, 10 - ctx.wickets)} wickets still in hand, keeping composure for one more over could set up a cleaner launch.`,
+            `Fair call — panic turns tough chases into impossible ones.`,
+          ];
+        }
+        return [
+          `Let's check the equation: ${batTeam} need ${ctx.runsNeeded} off ${balls} deliveries, asking for ${rrr} an over.`,
+          `It's still gettable if they protect wickets through this spell and cash in on anything slightly off line.`,
+        ];
+      }
+
+      case 'final_overs': {
+        if (!ctx) break;
+        const balls = ctx.ballsRemaining ?? 0;
+        if (ctx.runsNeeded !== null && ctx.runsNeeded > 0) {
+          return [
+            `Right down to the business end now — ${ctx.runsNeeded} needed from the final ${balls} deliveries!`,
+            `This is pure nerve vs execution: yorkers and slower variations against clear-headed hitting.`,
+            `Hold your breath — one clean strike or one crisp delivery swings this whole contest.`,
+          ];
+        }
+        return [
+          `Into the final stretch with ${balls} balls left in the innings — every boundary here feels like gold dust.`,
+          `Expect the bowlers to go fuller and wider, forcing the batters to hit to the longer pockets.`,
+        ];
+      }
+
+      case 'powerplay_tactics':
+      case 'field_restrictions': {
+        if (!ctx) break;
+        const ppText = ctx.isPowerplay
+          ? `Still inside the powerplay with only two out — ${batTeam} have space over the inner ring.`
+          : `Now that the field has opened up, clearing the infield isn't automatic anymore.`;
+        const analystText =
+          ctx.fieldPreset === 'aggressive'
+            ? `And with an attacking ring set, hitting straight or finding sharp angles becomes much more rewarding than slogging blindly.`
+            : `Smart captaincy placing sweepers on the boundary — forcing the batters to run hard for twos.`;
+        return [ppText, analystText];
+      }
+
+      case 'over_review': {
+        if (!ctx) break;
+        const ovNum = extra?.overNumber ?? ctx.overHistory?.[ctx.overHistory.length - 1]?.overNumber ?? Math.floor(ctx.legalBalls / 6);
+        const ovRuns = extra?.overRuns ?? ctx.overHistory?.[ctx.overHistory.length - 1]?.runs ?? 0;
+        const ovWkts = extra?.overWickets ?? ctx.overHistory?.[ctx.overHistory.length - 1]?.wickets ?? 0;
+        const prevBowler = extra?.bowlerName ?? ctx.lastBowlerName ?? ctx.bowlerName;
+        const nextBowler = extra?.nextBowlerName ?? '';
+        const scorePart = includeScore ? ` ${batTeam} are ${ctx.runs} for ${ctx.wickets}.` : '';
+
+        return [
+          `End of over ${ovNum} — ${ovRuns} runs${ovWkts > 0 ? ` and ${ovWkts} ${ovWkts === 1 ? 'wicket' : 'wickets'}` : ''} from ${prevBowler}.${scorePart}${nextBowler ? ` ${nextBowler} is coming into the attack.` : ''}`,
+          ovRuns >= 11
+            ? `Momentum clearly swung with the bat in that over — ${nextBowler || 'the new bowler'} needs an immediate calm start.`
+            : `Really disciplined over that. Didn't give away anything cheap and kept the scoring rate under check.`,
+          nextBowler
+            ? `Interesting switch too — let's see how quickly the batters adjust to ${nextBowler}.`
+            : `And the tactical battle shifts right into the next six deliveries.`,
+        ];
+      }
+
+      case 'new_batter': {
+        if (!ctx) break;
+        const name = extra?.batterName ?? ctx.strikerName;
+        const scoreNote = includeScore ? ` at ${ctx.runs} for ${ctx.wickets}` : '';
+        return [
+          `${name} walks out to the middle${scoreNote}, and immediately faces a crucial first few deliveries.`,
+          `Key thing early on is footwork — get a quick single to get off the mark and take the pressure out of the over.`,
+        ];
+      }
+
+      case 'momentum_shift': {
+        if (!ctx) break;
+        if (ctx.momentum === 'batting_surge') {
+          return [
+            `You can feel the tempo shifting sharply toward ${batTeam} over the last few deliveries.`,
+            `Absolutely — they've started reading the pace off the surface and making the bowlers adjust their lengths.`,
+          ];
+        }
+        if (ctx.momentum === 'bowling_squeeze') {
+          return [
+            `The bowling unit has quietly wrestled back control of this innings.`,
+            `Yes, stringing dots together and building genuine uncertainty — that's textbook pressure cricket.`,
+          ];
+        }
+        const crr = (ctx.currentRunRate ?? safeRate(ctx.runs, ctx.legalBalls)).toFixed(1);
+        return [
+          `Nicely poised contest at the moment, ${batTeam} ticking along at ${crr} an over.`,
+          `Both sides are waiting for the other to blink — one big over either way opens this match wide open.`,
+        ];
+      }
+
+      case 'drinks_break': {
+        if (!ctx) break;
+        return [
+          `Quick breather out in the middle, giving both camps a chance to catch their breath and reset plans.`,
+          `In games like this, those brief tactical chats can completely change how the next three or four overs unfold.`,
+        ];
+      }
+
+      case 'innings_break': {
+        const overs = ctx?.maxOvers ?? 20;
+        const runs = ctx?.runs ?? 0;
+        const rpo = runs / Math.max(1, overs);
+        return [
+          `That's the end of the first innings — ${runs} on the board from ${overs} overs.`,
+          rpo >= 9.5
+            ? `That's a formidable total! The chase is going to demand fearless hitting right from over one.`
+            : rpo <= 6.2
+              ? `Disciplined bowling kept that total modest, though early wickets in the chase could still make it spicy.`
+              : `Very competitive score — there's enough on the board to keep the bowlers interested if they start sharply.`,
+          `Let's see how the chasing side approaches the powerplay when play resumes.`,
+        ];
+      }
+
+      case 'collapse': {
+        if (!ctx) break;
+        return [
+          `Big trouble for ${batTeam} — ${ctx.recentWicketsIn12Balls} wickets in quick succession has flipped this innings upside down!`,
+          `When wickets tumble in clusters like this, someone simply has to drop anchor and absorb ten or twelve balls.`,
+          `And the fielding side smells blood right now — expect aggressive fields to stay locked in.`,
+        ];
+      }
+
+      case 'match_conclusion': {
+        const detail = extra?.summaryDetail ?? '';
+        const winLine = extra?.isTie
+          ? `What an extraordinary finish — scores level, this ends in a thrilling tie!`
+          : `That wraps up a terrific contest! ${extra?.winnerTeam ? `${extra.winnerTeam} seal victory` : 'Victory sealed'}${detail ? ` — ${detail}` : '.'}`;
+        return [
+          winLine,
+          `In the crucial phases, execution and composure made all the difference today.`,
+        ];
+      }
+
+      case 'milestone': {
+        const msRuns = extra?.overRuns ?? 50;
+        const name = extra?.batterName ?? ctx?.strikerName ?? 'The batter';
+        return [
+          msRuns >= 100
+            ? `What a knock! ${name} raises the bat for a memorable hundred!`
+            : `Half-century for ${name}! Measured, classy, and vital for the side.`,
+          `What's stood out is how cleanly he paced the innings — never looked hurried even when the bowlers pressed.`,
+        ];
+      }
+
+      default:
+        break;
+    }
+
+    return [
+      this.buildGenericLeadBackup(ctx, lang),
+      this.buildGenericAnalystBackup(ctx, lang),
+    ];
   }
 }

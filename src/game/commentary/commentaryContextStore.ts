@@ -1,11 +1,15 @@
 import type { CommentaryMatchContext } from './commentaryGenerator';
 import type {
+  BowlerSpellStats,
   CommentaryTurnMemory,
+  MatchMomentum,
   MatchPhase,
+  OverHistoryEntry,
   PressureLevel,
 } from './commentaryTypes';
 
 const MAX_TURN_MEMORY = 6;
+const MAX_OVER_HISTORY = 20;
 
 export function classifyMatchPhase(ctx: CommentaryMatchContext): MatchPhase {
   if (ctx.isPowerplay) return 'powerplay';
@@ -40,10 +44,47 @@ export function classifyPressureLevel(ctx: CommentaryMatchContext): PressureLeve
   return 'low';
 }
 
+export function classifyMatchMomentum(
+  ctx: Pick<
+    CommentaryMatchContext,
+    'runs' | 'legalBalls' | 'maxOvers' | 'targetRuns' | 'inningsNum' | 'consecutiveDots' | 'recentWicketsIn12Balls'
+  >,
+  recentBoundariesIn12Balls: number
+): MatchMomentum {
+  if (ctx.targetRuns !== null && ctx.inningsNum === 2) {
+    const ballsLeft = Math.max(1, ctx.maxOvers * 6 - ctx.legalBalls);
+    const runsNeeded = Math.max(0, ctx.targetRuns - ctx.runs);
+    const rrr = (runsNeeded / ballsLeft) * 6;
+    if (ballsLeft <= 18 && runsNeeded > 0 && rrr >= 8.5 && rrr <= 14.5) {
+      return 'tense_chase';
+    }
+  }
+  if (ctx.recentWicketsIn12Balls >= 2 || ctx.consecutiveDots >= 4) {
+    return 'bowling_squeeze';
+  }
+  const crr = ctx.legalBalls > 0 ? (ctx.runs / ctx.legalBalls) * 6 : 0;
+  if (recentBoundariesIn12Balls >= 3 || (ctx.legalBalls >= 12 && crr >= 9.8)) {
+    return 'batting_surge';
+  }
+  return 'balanced';
+}
+
+export type PartialCommentaryContext = Omit<
+  CommentaryMatchContext,
+  | 'partnershipRuns'
+  | 'partnershipBalls'
+  | 'previousBallRuns'
+  | 'previousBallWasWicket'
+  | 'previousBallWasBoundary'
+  | 'consecutiveDots'
+  | 'recentWicketsIn12Balls'
+>;
+
 /**
- * Single canonical context store shared between Option A (LLM) and Option B (local clips).
- * Decoupled from the match engine — holds verified match snapshots, short-term turn memory,
- * and forward-only recovery checkpoints so mode switches never repeat or lag behind play.
+ * MatchContextManager / CommentaryContextStore:
+ * Single canonical context manager maintaining verified match stats, partnership,
+ * bowler spell figures, over-by-over history, momentum, and forward-only checkpoints.
+ * Never fabricates stats, injuries, fielding changes, or events not supplied by the match engine.
  */
 export class CommentaryContextStore {
   private partnershipRuns = 0;
@@ -56,11 +97,17 @@ export class CommentaryContextStore {
   private consecutiveBoundaries = 0;
   private consecutiveSilentBalls = 0;
   private wicketBallsLog: number[] = [];
+  private boundaryBallsLog: number[] = [];
   private lastPowerplayState: boolean | null = null;
   private lastSituationBracket: string | null = null;
   private lastProcessedBallSeq = 0;
   private lastSpokenAtMs = 0;
   private turnMemory: CommentaryTurnMemory[] = [];
+  private overHistory: OverHistoryEntry[] = [];
+  private bowlerSpells = new Map<string, BowlerSpellStats>();
+  private lastBowlerName: string | undefined;
+  private lastBowlerStyle: 'fast' | 'spin' | undefined;
+  private latestContext: CommentaryMatchContext | null = null;
 
   public resetInnings(): void {
     this.partnershipRuns = 0;
@@ -73,15 +120,25 @@ export class CommentaryContextStore {
     this.consecutiveBoundaries = 0;
     this.consecutiveSilentBalls = 0;
     this.wicketBallsLog = [];
+    this.boundaryBallsLog = [];
     this.lastPowerplayState = null;
     this.lastSituationBracket = null;
     this.lastProcessedBallSeq = 0;
     this.lastSpokenAtMs = 0;
     this.turnMemory = [];
+    this.overHistory = [];
+    this.bowlerSpells.clear();
+    this.lastBowlerName = undefined;
+    this.lastBowlerStyle = undefined;
+    this.latestContext = null;
   }
 
   public resetMatch(): void {
     this.resetInnings();
+  }
+
+  public getLatestContext(): CommentaryMatchContext | null {
+    return this.latestContext;
   }
 
   public getPartnershipStats(): { runs: number; balls: number } {
@@ -134,8 +191,36 @@ export class CommentaryContextStore {
     return this.lastSpokenAtMs;
   }
 
+  public getOverHistory(): ReadonlyArray<OverHistoryEntry> {
+    return this.overHistory;
+  }
+
+  public getBowlerSpell(bowlerName: string): BowlerSpellStats | null {
+    return this.bowlerSpells.get(bowlerName) ?? null;
+  }
+
   public recordSilentBall(): void {
     this.consecutiveSilentBalls += 1;
+  }
+
+  public recordOverCompleted(entry: OverHistoryEntry): void {
+    const existingIdx = this.overHistory.findIndex((o) => o.overNumber === entry.overNumber);
+    if (existingIdx >= 0) {
+      this.overHistory[existingIdx] = entry;
+    } else {
+      this.overHistory.push(entry);
+      if (this.overHistory.length > MAX_OVER_HISTORY) {
+        this.overHistory.shift();
+      }
+    }
+    if (entry.runs === 0) {
+      const spell = this.bowlerSpells.get(entry.bowlerName);
+      if (spell) {
+        spell.maidens += 1;
+      }
+    }
+    this.lastBowlerName = entry.bowlerName;
+    this.lastBowlerStyle = entry.bowlerStyle;
   }
 
   public recordSpokenTurn(turn: CommentaryTurnMemory): void {
@@ -151,22 +236,77 @@ export class CommentaryContextStore {
     return this.turnMemory.slice(-limit);
   }
 
-  public buildContext(
-    partial: Omit<
-      CommentaryMatchContext,
-      | 'partnershipRuns'
-      | 'partnershipBalls'
-      | 'previousBallRuns'
-      | 'previousBallWasWicket'
-      | 'previousBallWasBoundary'
-      | 'consecutiveDots'
-      | 'recentWicketsIn12Balls'
-    >
-  ): CommentaryMatchContext {
+  public buildContext(partial: PartialCommentaryContext): CommentaryMatchContext {
     const recentWickets = this.wicketBallsLog.filter(
       (ballNum) => partial.legalBalls - ballNum <= 12
     ).length;
-    return {
+    const recentBoundaries = this.boundaryBallsLog.filter(
+      (ballNum) => partial.legalBalls - ballNum <= 12
+    ).length;
+
+    const spell = this.bowlerSpells.get(partial.bowlerName);
+    const bowlerLegalBalls = spell?.legalBalls ?? 0;
+    const bowlerRunsConceded = partial.bowlerRunsConceded ?? spell?.runsConceded ?? 0;
+    const bowlerWickets = partial.bowlerWickets ?? spell?.wickets ?? 0;
+    const bowlerOvers =
+      partial.bowlerOvers ??
+      `${Math.floor(bowlerLegalBalls / 6)}.${bowlerLegalBalls % 6}`;
+    const bowlerEconomy =
+      partial.bowlerEconomy ??
+      (bowlerLegalBalls > 0 ? Number(((bowlerRunsConceded / bowlerLegalBalls) * 6).toFixed(2)) : 0);
+
+    const maxBalls = Math.max(6, partial.maxOvers * 6);
+    const ballsRemaining = Math.max(0, maxBalls - partial.legalBalls);
+    const currentRunRate =
+      partial.legalBalls > 0 ? Number(((partial.runs / partial.legalBalls) * 6).toFixed(2)) : 0;
+    const runsNeeded =
+      partial.targetRuns !== null && partial.inningsNum === 2
+        ? Math.max(0, partial.targetRuns - partial.runs)
+        : null;
+    const requiredRunRate =
+      runsNeeded !== null
+        ? ballsRemaining > 0
+          ? Number(((runsNeeded / ballsRemaining) * 6).toFixed(2))
+          : runsNeeded > 0
+            ? 99
+            : 0
+        : null;
+
+    const strikerStrikeRate =
+      partial.strikerBalls > 0
+        ? Number(((partial.strikerRuns / partial.strikerBalls) * 100).toFixed(1))
+        : 0;
+    const nonStrikerBalls = partial.nonStrikerBalls ?? 0;
+    const nonStrikerRuns = partial.nonStrikerRuns ?? 0;
+    const nonStrikerStrikeRate =
+      nonStrikerBalls > 0 ? Number(((nonStrikerRuns / nonStrikerBalls) * 100).toFixed(1)) : 0;
+
+    const ppLimit =
+      partial.powerplayOversLimit ??
+      (partial.maxOvers >= 20
+        ? 6
+        : partial.maxOvers >= 10
+          ? Math.max(2, Math.round(partial.maxOvers * 0.3))
+          : partial.maxOvers >= 5
+            ? 2
+            : 1);
+    const currentOverIdx = Math.floor(partial.legalBalls / 6);
+    const ppRemaining = partial.isPowerplay ? Math.max(0, ppLimit - currentOverIdx) : 0;
+
+    const momentum = classifyMatchMomentum(
+      {
+        runs: partial.runs,
+        legalBalls: partial.legalBalls,
+        maxOvers: partial.maxOvers,
+        targetRuns: partial.targetRuns,
+        inningsNum: partial.inningsNum,
+        consecutiveDots: this.consecutiveDots,
+        recentWicketsIn12Balls: recentWickets,
+      },
+      recentBoundaries
+    );
+
+    const built: CommentaryMatchContext = {
       ...partial,
       partnershipRuns: this.partnershipRuns,
       partnershipBalls: this.partnershipBalls,
@@ -175,7 +315,29 @@ export class CommentaryContextStore {
       previousBallWasBoundary: this.previousBallWasBoundary,
       consecutiveDots: this.consecutiveDots,
       recentWicketsIn12Balls: recentWickets,
+      strikerStrikeRate: partial.strikerStrikeRate ?? strikerStrikeRate,
+      nonStrikerRuns,
+      nonStrikerBalls,
+      nonStrikerStrikeRate,
+      bowlerOvers,
+      bowlerRunsConceded,
+      bowlerWickets,
+      bowlerEconomy,
+      overHistory: partial.overHistory ?? [...this.overHistory],
+      lastBowlerName: partial.lastBowlerName ?? this.lastBowlerName,
+      lastBowlerStyle: partial.lastBowlerStyle ?? this.lastBowlerStyle,
+      powerplayOversLimit: ppLimit,
+      powerplayOversRemaining: ppRemaining,
+      currentRunRate,
+      requiredRunRate,
+      runsNeeded,
+      ballsRemaining,
+      momentum,
+      recentBoundariesIn12Balls: recentBoundaries,
     };
+
+    this.latestContext = built;
+    return built;
   }
 
   public applyPreBallState(
@@ -183,9 +345,34 @@ export class CommentaryContextStore {
     isWide: boolean,
     isNoBall: boolean,
     hasDismissal: boolean,
-    legalBallsAfter: number
+    legalBallsAfter: number,
+    bowlerName?: string,
+    bowlerStyle: 'fast' | 'spin' = 'fast',
+    isBoundary = false
   ): void {
     const isLegal = !isWide && !isNoBall;
+    if (bowlerName) {
+      const existing = this.bowlerSpells.get(bowlerName) ?? {
+        name: bowlerName,
+        style: bowlerStyle,
+        legalBalls: 0,
+        runsConceded: 0,
+        wickets: 0,
+        maidens: 0,
+      };
+      existing.runsConceded += runs;
+      if (isLegal) existing.legalBalls += 1;
+      if (hasDismissal) existing.wickets += 1;
+      this.bowlerSpells.set(bowlerName, existing);
+    }
+
+    if (isBoundary) {
+      this.boundaryBallsLog.push(legalBallsAfter);
+      if (this.boundaryBallsLog.length > 12) {
+        this.boundaryBallsLog.shift();
+      }
+    }
+
     if (hasDismissal) {
       this.wicketBallsLog.push(legalBallsAfter);
       if (this.wicketBallsLog.length > 10) {
@@ -230,3 +417,5 @@ export class CommentaryContextStore {
     }
   }
 }
+
+export { CommentaryContextStore as MatchContextManager };

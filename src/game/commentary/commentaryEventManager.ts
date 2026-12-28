@@ -4,9 +4,12 @@ import { CommentaryClipSelector } from './commentaryClipSelector';
 import { CommentaryConnectivityMonitor } from './commentaryConnectivity';
 import {
   CommentaryContextStore,
+  type PartialCommentaryContext,
   classifyMatchPhase,
   classifyPressureLevel,
 } from './commentaryContextStore';
+import { CommentaryConversationManager } from './commentaryConversationManager';
+import { CommentaryDecisionEngine } from './commentaryDecisionEngine';
 import {
   CommentaryGenerator,
   type CommentaryMatchContext,
@@ -14,14 +17,21 @@ import {
 } from './commentaryGenerator';
 import { CommentaryLanguageManager } from './commentaryLanguageManager';
 import { CommentaryLlmClient } from './commentaryLlmClient';
+import { CommentaryMemoryManager } from './commentaryMemory';
 import { CommentaryPacing } from './commentaryPacing';
 import { CommentaryQueue, type CommentaryPriority, type CommentaryTone } from './commentaryQueue';
+import { CommentaryScheduler } from './commentaryScheduler';
 import type { CommentaryConfig, CommentaryLanguage } from './commentarySettings';
 import type {
+  ActiveConversationThread,
   AudioOnlyUiSnapshot,
+  CommentaryDecision,
   CommentaryMode,
   CommentarySpeaker,
   CommentaryUtteranceRequest,
+  GeneratedDialogueTurn,
+  MatchLifecyclePhase,
+  TopicCategory,
 } from './commentaryTypes';
 
 export type CommentaryUiSnapshot = AudioOnlyUiSnapshot;
@@ -30,16 +40,16 @@ type UiListener = (snapshot: AudioOnlyUiSnapshot) => void;
 
 const PARTNERSHIP_MILESTONES = [25, 50, 75, 100, 150];
 
-type PartialMatchCtx = Omit<
-  CommentaryMatchContext,
-  | 'partnershipRuns'
-  | 'partnershipBalls'
-  | 'previousBallRuns'
-  | 'previousBallWasWicket'
-  | 'previousBallWasBoundary'
-  | 'consecutiveDots'
-  | 'recentWicketsIn12Balls'
->;
+export interface PlannedBroadcastRecord {
+  eventKey: string;
+  eventType: string;
+  decision: CommentaryDecision;
+  mode: CommentaryMode;
+  turns: GeneratedDialogueTurn[];
+  ballSeq: number;
+  timestampMs: number;
+  source: CommentaryUtteranceRequest['source'] | 'deterministic_script_only';
+}
 
 function deriveSubType(
   eventType: string,
@@ -87,19 +97,25 @@ function deriveSubType(
 }
 
 /**
- * Audio-only, auto-switching cricket commentary orchestrator.
- * - Modes: live | cloud_voice | device_voice | offline | off (no manual A/B toggle).
- * - Zero captions, subtitles, transcripts, or commentary text ever exposed to UI.
- * - Zero Web Speech API usage anywhere.
- * - Device Voice mode skips LLM API calls completely to avoid unnecessary cost & latency.
- * - Silently skips any moment whose audio is unavailable or fails playback.
+ * EventReactionManager & Advanced Realistic Cricket Commentary Orchestrator.
+ * - Coordinates MatchContextManager, CommentaryMemoryManager, CommentaryDecisionEngine,
+ *   CommentaryConversationManager, CommentaryScheduler, CommentaryLlmClient,
+ *   CommentaryGenerator (deterministic offline conversation engine), and AudioQueue/AudioEngine.
+ * - Supports Online (Gemini LLM + TTS) and Offline (deterministic conversational engine + local clips)
+ *   with automatic connectivity detection and non-disruptive switching.
+ * - Preserves audio-only UI invariant (zero captions/subtitles/transcripts in UI).
+ * - Preserves Nitin (lead) and Jocelyn (analyst) voice identities without Web Speech API.
  */
 export class CommentaryEventManager {
   public readonly languageManager: CommentaryLanguageManager;
   public readonly generator: CommentaryGenerator;
   public readonly queue: CommentaryQueue;
   public readonly contextStore: CommentaryContextStore;
+  public readonly memory: CommentaryMemoryManager;
   public readonly pacing: CommentaryPacing;
+  public readonly decisionEngine: CommentaryDecisionEngine;
+  public readonly conversationManager: CommentaryConversationManager;
+  public readonly scheduler: CommentaryScheduler;
   public readonly connectivity: CommentaryConnectivityMonitor;
   public readonly clipSelector: CommentaryClipSelector;
   public readonly llmClient: CommentaryLlmClient;
@@ -110,11 +126,15 @@ export class CommentaryEventManager {
   private seq = 0;
   private dispatchInFlight = false;
   private readonly offlineOnly: boolean;
+  private plannedHistory: PlannedBroadcastRecord[] = [];
+  private decisionHistory: CommentaryDecision[] = [];
+  private betweenBallSeq = 0;
 
   constructor(
     initialConfig: CommentaryConfig = { language: 'en', enabled: true, volume: 0.9 },
     deps?: {
       offlineOnly?: boolean;
+      rng?: () => number;
       connectivity?: CommentaryConnectivityMonitor;
       clipSelector?: CommentaryClipSelector;
       llmClient?: CommentaryLlmClient;
@@ -122,18 +142,23 @@ export class CommentaryEventManager {
       audio?: CommentaryAudioEngine;
     }
   ) {
-    // Offline-first by default: zero background API calls, zero quota use, instant local MP3 broadcast
-    this.offlineOnly = deps?.offlineOnly ?? (deps?.connectivity ? false : true);
+    this.offlineOnly =
+      deps?.offlineOnly ?? (deps?.connectivity ? false : typeof window === 'undefined');
     const initLang: CommentaryLanguage = initialConfig.enabled ? initialConfig.language : 'off';
+    const rng = deps?.rng ?? Math.random;
+
     this.languageManager = new CommentaryLanguageManager(initLang);
-    this.generator = new CommentaryGenerator(this.languageManager);
+    this.generator = new CommentaryGenerator(this.languageManager, rng);
     this.queue = new CommentaryQueue(4);
     this.contextStore = new CommentaryContextStore();
-    this.pacing = deps?.pacing ?? new CommentaryPacing();
+    this.memory = new CommentaryMemoryManager();
+    this.pacing = deps?.pacing ?? new CommentaryPacing(rng);
+    this.decisionEngine = new CommentaryDecisionEngine(this.pacing, rng);
+    this.conversationManager = new CommentaryConversationManager();
     this.connectivity =
       deps?.connectivity ?? new CommentaryConnectivityMonitor({ offlineOnly: this.offlineOnly });
     this.connectivity.setEnabled(initLang !== 'off');
-    this.clipSelector = deps?.clipSelector ?? new CommentaryClipSelector();
+    this.clipSelector = deps?.clipSelector ?? new CommentaryClipSelector(undefined, rng);
     this.llmClient = deps?.llmClient ?? new CommentaryLlmClient();
     this.audio =
       deps?.audio ??
@@ -142,13 +167,24 @@ export class CommentaryEventManager {
         onTtsSuccess: (ttfb) => this.connectivity.recordTtsSuccess(ttfb),
         onTtsFailure: (hard, rateLimited) =>
           this.connectivity.recordTtsFailure(hard, Date.now(), rateLimited ? 60_000 : undefined),
-        onPlaybackComplete: () => this.emitUi(),
+        onPlaybackComplete: () => {
+          this.scheduler.notifyPlaybackFinished();
+          this.emitUi();
+        },
       });
+
+    this.scheduler = new CommentaryScheduler({
+      isPaused: () => this.paused,
+      isEnabled: () => this.languageManager.isEnabled(),
+      isSpeaking: () => this.audio.isSpeaking() || this.dispatchInFlight,
+      onBetweenBallTrigger: () => {
+        void this.evaluateAndDispatchBetweenBall();
+      },
+    });
 
     this.audio.configure(initLang !== 'off', initialConfig.volume);
     this.connectivity.subscribeMode(() => this.emitUi());
 
-    // Preload metadata-only local clip manifest and warm-cache playable MP3s for instant playback
     void this.clipSelector.loadFromUrl().then((ok) => {
       if (ok) {
         const activeLang = this.languageManager.getActiveSpeechLanguage();
@@ -170,6 +206,7 @@ export class CommentaryEventManager {
     this.audio.configure(nextLang !== 'off', config.volume);
 
     if (nextLang === 'off') {
+      this.scheduler.cancelPending();
       this.llmClient.abortActive();
       this.queue.clear(true);
       this.audio.cancel();
@@ -178,7 +215,7 @@ export class CommentaryEventManager {
     }
 
     if (langChanged) {
-      // Cancel active audio & abort in-flight LLM immediately so EN and HI never mix
+      this.scheduler.cancelPending();
       this.llmClient.abortActive();
       this.queue.clear(true);
       this.audio.cancel();
@@ -196,11 +233,28 @@ export class CommentaryEventManager {
     return this.connectivity.getEffectiveMode();
   }
 
+  public setLifecyclePhase(phase: MatchLifecyclePhase): void {
+    if (phase === 'flight' || phase === 'bowling_release') {
+      this.conversationManager.markInterruptedByLiveBall();
+      const active = this.queue.getActive();
+      if (active && active.eventType.startsWith('between_ball')) {
+        this.llmClient.abortActive();
+        this.audio.cancel();
+        this.queue.markActiveComplete(active.id);
+      }
+    }
+    this.scheduler.setLifecyclePhase(phase);
+  }
+
   public resetInnings(): void {
+    this.scheduler.cancelPending();
     this.llmClient.abortActive();
     this.contextStore.resetInnings();
+    this.memory.resetInnings();
+    this.conversationManager.resetInnings();
     this.queue.resetAll();
     this.audio.cancel();
+    this.betweenBallSeq = 0;
     this.emitUi();
   }
 
@@ -208,19 +262,26 @@ export class CommentaryEventManager {
     this.resetInnings();
     this.generator.reset();
     this.clipSelector.resetHistory();
+    this.conversationManager.resetMatch();
+    this.plannedHistory = [];
+    this.decisionHistory = [];
     this.emitUi();
   }
 
   public setPaused(paused: boolean): void {
     this.paused = paused;
     if (paused) {
+      this.scheduler.cancelPending();
       this.llmClient.abortActive();
+    } else {
+      this.scheduler.notifyPlaybackFinished(1_400);
     }
     this.audio.setPaused(paused);
     this.emitUi();
   }
 
   public stop(): void {
+    this.scheduler.cancelPending();
     this.llmClient.abortActive();
     this.queue.clear(true);
     this.audio.cancel();
@@ -228,6 +289,7 @@ export class CommentaryEventManager {
   }
 
   public destroy(): void {
+    this.scheduler.destroy();
     this.llmClient.abortActive();
     this.queue.resetAll();
     this.audio.destroy();
@@ -259,6 +321,22 @@ export class CommentaryEventManager {
     return this.contextStore.getPartnershipStats();
   }
 
+  public getPlannedHistory(): ReadonlyArray<PlannedBroadcastRecord> {
+    return this.plannedHistory;
+  }
+
+  public getLastPlannedBroadcast(): PlannedBroadcastRecord | null {
+    return this.plannedHistory[this.plannedHistory.length - 1] ?? null;
+  }
+
+  public getDecisionHistory(): ReadonlyArray<CommentaryDecision> {
+    return this.decisionHistory;
+  }
+
+  public getActiveThread(): ActiveConversationThread | null {
+    return this.conversationManager.getActiveThread();
+  }
+
   private emitUi(): void {
     const snap = this.getSnapshot();
     for (const listener of this.listeners) {
@@ -271,7 +349,6 @@ export class CommentaryEventManager {
     if (!this.audio.isSpeaking()) {
       this.connectivity.commitPendingPromotion();
     }
-    // Non-blocking background health probe according to backoff schedule
     void this.connectivity.probeHealth(false);
   }
 
@@ -302,17 +379,23 @@ export class CommentaryEventManager {
     return { accepted: res.accepted, shouldPreemptActive: res.shouldPreemptActive, id };
   }
 
+  private recordPlannedBroadcast(record: PlannedBroadcastRecord): void {
+    this.plannedHistory.push(record);
+    if (this.plannedHistory.length > 200) {
+      this.plannedHistory.shift();
+    }
+  }
+
   private async dispatchMoment(params: {
     eventKey: string;
     eventType: string;
     subType?: string;
-    priority: CommentaryPriority;
-    tone: CommentaryTone;
+    decision: CommentaryDecision;
     maxAgeMs: number;
     ballSeq: number;
-    preferPair: boolean;
     ctx: CommentaryMatchContext | null;
-    optionBLine: GeneratedCommentaryLine | null;
+    deterministicTurns: GeneratedDialogueTurn[];
+    clipEventType?: string;
   }): Promise<void> {
     const lang = this.languageManager.getActiveSpeechLanguage();
     if (!lang || this.paused) return;
@@ -322,8 +405,8 @@ export class CommentaryEventManager {
     const dedupe = this.enqueueDedupe(
       params.eventKey,
       params.eventType,
-      params.priority,
-      params.tone,
+      params.decision.priority,
+      params.decision.tone,
       params.maxAgeMs
     );
     if (!dedupe.accepted) return;
@@ -332,54 +415,75 @@ export class CommentaryEventManager {
       this.llmClient.abortActive();
       this.audio.cancel();
       this.queue.markActiveComplete();
-    } else if (this.dispatchInFlight && params.priority > 2) {
+    } else if (this.dispatchInFlight && params.decision.priority > 2) {
       this.queue.markActiveComplete(dedupe.id);
       return;
     }
 
-    // Staleness guard: never speak old events after connectivity recovery
     if (Date.now() - createdAtMs > params.maxAgeMs) {
       this.queue.markActiveComplete(dedupe.id);
       return;
     }
 
     const mode = this.getMode();
-    if (mode === 'off') return;
+    if (mode === 'off') {
+      this.queue.markActiveComplete(dedupe.id);
+      return;
+    }
 
     const phase = params.ctx ? classifyMatchPhase(params.ctx) : 'middle';
     const pressure = params.ctx ? classifyPressureLevel(params.ctx) : 'medium';
+    const preferPair = params.decision.targetTurns >= 2;
+    const clipEvent = params.clipEventType ?? params.eventType;
 
-    // Always select a local matched clip metadata entry for zero-cost fallback or offline playback
     const localMatch = this.clipSelector.select({
       lang,
-      eventType: params.eventType,
+      eventType: clipEvent,
       subType: params.subType,
       phase,
       pressure,
-      preferPair: params.preferPair,
+      preferPair,
     });
     const fallbackLocalFiles = localMatch?.clips.map((c) => ({
       speaker: c.speaker,
       file: c.file,
     }));
 
+    const avoidNames: string[] = [];
+    if (params.ctx) {
+      if (!this.memory.shouldUsePlayerName(params.ctx.strikerName, params.ballSeq, 2)) {
+        avoidNames.push(params.ctx.strikerName);
+      }
+      if (!this.memory.shouldUsePlayerName(params.ctx.bowlerName, params.ballSeq, 2)) {
+        avoidNames.push(params.ctx.bowlerName);
+      }
+    }
+
     this.dispatchInFlight = true;
     try {
       let request: CommentaryUtteranceRequest | null = null;
+      let resolvedTurns: GeneratedDialogueTurn[] = params.deterministicTurns;
+      let resolvedSource: PlannedBroadcastRecord['source'] = 'deterministic_script_only';
 
-      // Mode: Live -> Option A (Gemini LLM) + Gemini 3.8 TTS (solo or dual-speaker)
+      // ONLINE MODE -> Option A (Gemini LLM dynamic multi-turn conversation) + Gemini TTS
       if (mode === 'live' && params.ctx) {
         const llmRes = await this.llmClient.generate({
           language: lang,
           eventType: params.eventType,
           subType: params.subType,
-          preferPair: params.preferPair,
+          category: params.decision.category,
+          topic: params.decision.topic,
+          conversationStyle: params.decision.conversationStyle,
+          startingSpeaker: params.decision.startingSpeaker,
+          targetTurns: Math.max(1, Math.min(4, params.decision.targetTurns)),
+          preferPair,
+          includeScore: this.memory.shouldMentionScore(params.ballSeq, 4),
+          avoidPlayerNames: avoidNames,
           ballSeq: params.ballSeq,
           context: params.ctx,
-          recentTurns: this.contextStore.getRecentTurns(6),
+          recentTurns: this.memory.getRecentTurns(6),
         });
 
-        // Guard against stale late LLM response after language switch or newer delivery
         if (
           this.languageManager.getActiveSpeechLanguage() !== lang ||
           this.paused ||
@@ -391,12 +495,14 @@ export class CommentaryEventManager {
 
         if (llmRes && llmRes.turns.length > 0) {
           this.connectivity.recordLlmSuccess(llmRes.latencyMs);
+          resolvedTurns = llmRes.turns;
+          resolvedSource = 'gemini_llm_tts';
           request = {
             eventKey: `${lang}:${params.eventKey}`,
             eventType: params.eventType,
             language: lang,
-            priority: params.priority,
-            tone: params.tone,
+            priority: params.decision.priority,
+            tone: params.decision.tone,
             ballSeq: params.ballSeq,
             createdAtMs,
             maxAgeMs: params.maxAgeMs,
@@ -404,7 +510,7 @@ export class CommentaryEventManager {
             turns: llmRes.turns.map((t, idx) => ({
               speaker: t.speaker,
               text: t.text,
-              delayMs: idx > 0 ? (t.delayMs ?? 340) : 0,
+              delayMs: idx > 0 ? (t.delayMs ?? 330) : 0,
             })),
           };
         } else {
@@ -416,30 +522,44 @@ export class CommentaryEventManager {
         }
       }
 
-      // Mode: Cloud Voice (or Live fallback when LLM failed while Gemini TTS is healthy)
-      if (!this.offlineOnly && !request && this.connectivity.isTtsAvailable() && params.optionBLine?.text) {
+      // CLOUD VOICE (or Online fallback if LLM failed while Gemini TTS healthy):
+      // Deterministic multi-turn Nitin + Jocelyn dialogue voiced by Gemini TTS
+      if (
+        !this.offlineOnly &&
+        !request &&
+        this.connectivity.isTtsAvailable() &&
+        params.deterministicTurns.length > 0
+      ) {
+        resolvedTurns = params.deterministicTurns;
+        resolvedSource = 'gemini_option_b_tts';
         request = {
           eventKey: `${lang}:${params.eventKey}`,
           eventType: params.eventType,
           language: lang,
-          priority: params.priority,
-          tone: params.tone,
+          priority: params.decision.priority,
+          tone: params.decision.tone,
           ballSeq: params.ballSeq,
           createdAtMs,
           maxAgeMs: params.maxAgeMs,
           source: 'gemini_option_b_tts',
-          turns: [{ speaker: 'lead', text: params.optionBLine.text, delayMs: 0 }],
+          turns: params.deterministicTurns.map((t, idx) => ({
+            speaker: t.speaker,
+            text: t.text,
+            delayMs: idx > 0 ? (t.delayMs ?? 330) : 0,
+          })),
         };
       }
 
-      // Modes: Device Voice & Offline -> Local prerecorded MP3 (NO LLM calls, NO Web Speech API)
+      // OFFLINE / DEVICE VOICE -> Local prerecorded MP3 clips + full memory/conversation tracking
       if (!request && localMatch && localMatch.clips.length > 0) {
+        resolvedTurns = params.deterministicTurns;
+        resolvedSource = 'local_clip';
         request = {
           eventKey: `${lang}:${params.eventKey}`,
           eventType: params.eventType,
           language: lang,
-          priority: params.priority,
-          tone: params.tone,
+          priority: params.decision.priority,
+          tone: params.decision.tone,
           ballSeq: params.ballSeq,
           createdAtMs,
           maxAgeMs: params.maxAgeMs,
@@ -447,27 +567,61 @@ export class CommentaryEventManager {
           turns: localMatch.clips.map((c, idx) => ({
             speaker: c.speaker,
             file: c.file,
-            delayMs: idx > 0 ? 380 : 0,
+            delayMs: idx > 0 ? 360 : 0,
           })),
         };
       }
 
+      const nowMs = Date.now();
+      const overNum = params.ctx ? Math.floor(params.ctx.legalBalls / 6) : 0;
+      const playerNames = params.ctx
+        ? [params.ctx.strikerName, params.ctx.nonStrikerName, params.ctx.bowlerName]
+        : [];
+
+      if (resolvedTurns.length > 0) {
+        this.memory.recordDialogueTurns({
+          eventKey: `${lang}:${params.eventKey}`,
+          eventType: params.eventType,
+          category: params.decision.category,
+          topic: params.decision.topic,
+          style: params.decision.conversationStyle,
+          lang,
+          mode,
+          ballSeq: params.ballSeq,
+          overNumber: overNum,
+          timestampMs: nowMs,
+          turns: resolvedTurns,
+          playerNamesInContext: playerNames,
+        });
+        this.recordPlannedBroadcast({
+          eventKey: `${lang}:${params.eventKey}`,
+          eventType: params.eventType,
+          decision: params.decision,
+          mode,
+          turns: resolvedTurns,
+          ballSeq: params.ballSeq,
+          timestampMs: nowMs,
+          source: resolvedSource,
+        });
+      }
+
       if (!request) {
-        // Silent skip when no audio is available — zero text fallback
         return;
       }
 
       const played = await this.audio.play(request, fallbackLocalFiles);
+      const lastSpeaker: CommentarySpeaker =
+        resolvedTurns[resolvedTurns.length - 1]?.speaker ?? 'lead';
       if (played) {
-        const lastSpeaker: CommentarySpeaker =
-          request.turns[request.turns.length - 1]?.speaker ?? 'lead';
         this.contextStore.recordSpokenTurn({
           eventKey: request.eventKey,
           eventType: request.eventType,
+          category: params.decision.category,
+          topic: params.decision.topic,
           speaker: lastSpeaker,
           lang,
           mode: this.getMode(),
-          summary: `${params.eventType}:${params.subType ?? 'general'}`,
+          summary: resolvedTurns.map((t) => t.text).join(' ').slice(0, 80),
           ballSeq: params.ballSeq,
           timestampMs: Date.now(),
         });
@@ -482,75 +636,120 @@ export class CommentaryEventManager {
   public processDeliveryOutcome(
     outcome: ShotOutcome,
     delivery: DeliverySpec | null,
-    partialCtx: PartialMatchCtx,
+    partialCtx: PartialCommentaryContext,
     ballSeq: number
   ): void {
+    this.scheduler.setLifecyclePhase('result');
     this.contextStore.applyPreBallState(
       outcome.runs,
       outcome.isWide,
-      outcome.isNoBall,
+      outcome.isNoBall ?? false,
       Boolean(outcome.dismissal),
-      partialCtx.legalBalls
+      partialCtx.legalBalls,
+      partialCtx.bowlerName,
+      partialCtx.bowlerStyle,
+      Boolean(outcome.isFour || outcome.isSix)
     );
     this.contextStore.markBallProcessed(ballSeq);
 
     const fullCtx = this.contextStore.buildContext(partialCtx);
     const lang = this.languageManager.getActiveSpeechLanguage();
 
-    if (lang) {
-      const ballLine = this.generator.generateBallCommentary(outcome, delivery, fullCtx, lang);
-      const decision = this.pacing.evaluate({
-        eventType: ballLine.eventType,
+    if (lang && !this.paused) {
+      const baseLine = this.generator.generateBallCommentary(outcome, delivery, fullCtx, lang);
+      const decision = this.decisionEngine.evaluateDelivery({
+        eventType: baseLine.eventType,
+        outcome,
+        delivery,
         ctx: fullCtx,
+        memory: this.memory,
+        ballSeq,
         consecutiveSilentBalls: this.contextStore.getConsecutiveSilentBalls(),
         timeSinceLastSpokenMs:
           this.contextStore.getLastSpokenAtMs() > 0
             ? Date.now() - this.contextStore.getLastSpokenAtMs()
             : 99_999,
+        lifecyclePhase: this.scheduler.getLifecyclePhase(),
       });
+      this.decisionHistory.push(decision);
+      if (this.decisionHistory.length > 200) this.decisionHistory.shift();
 
       if (decision.shouldSpeak) {
-        const subType = deriveSubType(ballLine.eventType, outcome, delivery, fullCtx);
+        const subType = deriveSubType(baseLine.eventType, outcome, delivery, fullCtx);
+        const { speakers } = this.conversationManager.planSpeakerSequence(decision, ballSeq);
+        const includeScore =
+          decision.priority <= 1 || this.memory.shouldMentionScore(ballSeq, 4);
+        const turns = this.generator.generateConversationalBallDialogue({
+          outcome,
+          delivery,
+          ctx: fullCtx,
+          lang,
+          decision,
+          speakerSequence: speakers,
+          includeScore,
+          useStrikerName: this.memory.shouldUsePlayerName(fullCtx.strikerName, ballSeq, 2),
+          useBowlerName: this.memory.shouldUsePlayerName(fullCtx.bowlerName, ballSeq, 2),
+          recentStems: this.memory.getRecentStems(),
+        });
+
+        this.contextStore.recordSpokenTurn({
+          eventKey: `${lang}:ball:${ballSeq}`,
+          eventType: baseLine.eventType,
+          category: decision.category,
+          topic: decision.topic,
+          speaker: speakers[speakers.length - 1] ?? 'lead',
+          lang,
+          mode: this.getMode(),
+          summary: turns[0]?.text ?? baseLine.text,
+          ballSeq,
+          timestampMs: Date.now(),
+        });
+
         void this.dispatchMoment({
           eventKey: `ball:${ballSeq}`,
-          eventType: ballLine.eventType,
+          eventType: baseLine.eventType,
           subType,
-          priority: ballLine.priority,
-          tone: ballLine.tone,
+          decision,
           maxAgeMs: 7_500,
           ballSeq,
-          preferPair: decision.preferPair,
           ctx: fullCtx,
-          optionBLine: ballLine,
+          deterministicTurns: turns,
         });
       } else {
         this.contextStore.recordSilentBall();
       }
 
-      // Partnership milestone (mandatory)
+      // Partnership milestone
       if (!outcome.dismissal) {
         const pStats = this.contextStore.getPartnershipStats();
         for (const ms of PARTNERSHIP_MILESTONES) {
           if (pStats.runs >= ms && this.contextStore.getLastPartnershipMilestone() < ms) {
             this.contextStore.setLastPartnershipMilestone(ms);
-            const msLine = this.generator.generateMilestone(
-              'partnership',
-              '',
-              ms,
-              pStats.balls,
-              lang
-            );
+            const msDecision = this.decisionEngine.evaluateSpecialEvent({
+              eventType: 'partnership',
+              ctx: fullCtx,
+              memory: this.memory,
+              ballSeq,
+              preferPair: ms >= 50,
+            });
+            const { speakers } = this.conversationManager.planSpeakerSequence(msDecision, ballSeq);
+            const turns = this.generator.generateConversationalTopicDialogue({
+              topic: 'partnership',
+              ctx: fullCtx,
+              lang,
+              decision: msDecision,
+              speakerSequence: speakers,
+              includeScore: false,
+            });
             void this.dispatchMoment({
               eventKey: `partnership:${partialCtx.inningsNum}:${partialCtx.wickets}:${ms}`,
               eventType: 'partnership',
               subType: `stand_${ms}`,
-              priority: msLine.priority,
-              tone: msLine.tone,
+              decision: msDecision,
               maxAgeMs: 11_000,
               ballSeq,
-              preferPair: ms >= 50,
               ctx: fullCtx,
-              optionBLine: msLine,
+              deterministicTurns: turns,
             });
             break;
           }
@@ -559,22 +758,31 @@ export class CommentaryEventManager {
 
       // Collapse alert (3+ wickets in last 12 legal balls)
       if (outcome.dismissal && fullCtx.recentWicketsIn12Balls >= 3) {
-        const colLine = this.generator.generateCollapseWarning(
-          fullCtx.recentWicketsIn12Balls,
-          fullCtx,
-          lang
-        );
+        const colDecision = this.decisionEngine.evaluateSpecialEvent({
+          eventType: 'collapse',
+          ctx: fullCtx,
+          memory: this.memory,
+          ballSeq,
+          preferPair: true,
+        });
+        const { speakers } = this.conversationManager.planSpeakerSequence(colDecision, ballSeq);
+        const turns = this.generator.generateConversationalTopicDialogue({
+          topic: 'collapse',
+          ctx: fullCtx,
+          lang,
+          decision: colDecision,
+          speakerSequence: speakers,
+          includeScore: true,
+        });
         void this.dispatchMoment({
           eventKey: `collapse:${partialCtx.inningsNum}:${partialCtx.wickets}`,
           eventType: 'collapse',
           subType: 'collapse',
-          priority: colLine.priority,
-          tone: colLine.tone,
+          decision: colDecision,
           maxAgeMs: 9_500,
           ballSeq,
-          preferPair: true,
           ctx: fullCtx,
-          optionBLine: colLine,
+          deterministicTurns: turns,
         });
       }
     }
@@ -584,9 +792,74 @@ export class CommentaryEventManager {
       outcome.isFour,
       outcome.isSix,
       outcome.isWide,
-      outcome.isNoBall,
+      Boolean(outcome.isNoBall),
       Boolean(outcome.dismissal)
     );
+  }
+
+  /**
+   * Evaluates & optionally dispatches continuous between-ball analysis or
+   * thread continuation during safe gaps ('ready', 'over_break', 'innings_break').
+   * Returns true if commentary was triggered, false if skipped cleanly.
+   */
+  public async evaluateAndDispatchBetweenBall(nowMs = Date.now()): Promise<boolean> {
+    const lang = this.languageManager.getActiveSpeechLanguage();
+    if (!lang || this.paused) return false;
+
+    const ctx = this.contextStore.getLatestContext();
+    const ballSeq = this.contextStore.getLastProcessedBallSeq();
+    const decision = this.decisionEngine.evaluateBetweenBallGap({
+      ctx,
+      memory: this.memory,
+      activeThread: this.conversationManager.getActiveThread(),
+      lifecyclePhase: this.scheduler.getLifecyclePhase(),
+      ballSeq,
+      timeSinceLastSpokenMs:
+        this.contextStore.getLastSpokenAtMs() > 0
+          ? nowMs - this.contextStore.getLastSpokenAtMs()
+          : 99_999,
+    });
+
+    if (!decision.shouldSpeak || !decision.factVerified || decision.yieldToLiveBall) {
+      return false;
+    }
+
+    this.decisionHistory.push(decision);
+    if (this.decisionHistory.length > 200) this.decisionHistory.shift();
+
+    const { speakers } = this.conversationManager.planSpeakerSequence(decision, ballSeq, nowMs);
+    const includeScore = this.memory.shouldMentionScore(ballSeq, 4);
+    const turns = this.generator.generateConversationalTopicDialogue({
+      topic: decision.topic,
+      ctx,
+      lang,
+      decision,
+      speakerSequence: speakers,
+      includeScore,
+    });
+
+    const seqId = ++this.betweenBallSeq;
+    const clipFallbackEvent =
+      decision.topic === 'chase_equation'
+        ? 'run_chase'
+        : decision.topic === 'final_overs'
+          ? 'last_over'
+          : decision.topic === 'partnership'
+            ? 'partnership'
+            : 'situation';
+
+    await this.dispatchMoment({
+      eventKey: `between_ball:${ballSeq}:${seqId}:${decision.topic}`,
+      eventType: 'between_ball',
+      subType: decision.topic,
+      clipEventType: clipFallbackEvent,
+      decision,
+      maxAgeMs: 9_000,
+      ballSeq,
+      ctx,
+      deterministicTurns: turns,
+    });
+    return true;
   }
 
   public emitMilestone(
@@ -598,18 +871,37 @@ export class CommentaryEventManager {
   ): void {
     const lang = this.languageManager.getActiveSpeechLanguage();
     if (!lang) return;
+    const ctx = this.contextStore.getLatestContext();
+    const ballSeq = this.contextStore.getLastProcessedBallSeq();
+    const decision = this.decisionEngine.evaluateSpecialEvent({
+      eventType: type,
+      ctx,
+      memory: this.memory,
+      ballSeq,
+      preferPair: true,
+    });
+    const { speakers } = this.conversationManager.planSpeakerSequence(decision, ballSeq);
     const line = this.generator.generateMilestone(type, batterName, runs, balls, lang);
+    const turns = this.generator.generateConversationalTopicDialogue({
+      topic: 'milestone',
+      ctx,
+      lang,
+      decision,
+      speakerSequence: speakers,
+      includeScore: false,
+      extra: { batterName, overRuns: runs },
+    });
+    if (turns.length > 0) turns[0].text = line.text;
+
     void this.dispatchMoment({
       eventKey: `milestone:${type}:${batterName}:${runs}`,
       eventType: type,
       subType: type,
-      priority: line.priority,
-      tone: line.tone,
+      decision,
       maxAgeMs: 14_000,
-      ballSeq: this.contextStore.getLastProcessedBallSeq(),
-      preferPair: true,
-      ctx: null,
-      optionBLine: line,
+      ballSeq,
+      ctx,
+      deterministicTurns: turns,
     });
   }
 
@@ -619,21 +911,46 @@ export class CommentaryEventManager {
     overWickets: number,
     bowlerName: string,
     nextBowlerName: string,
-    partialCtx: PartialMatchCtx,
+    partialCtx: PartialCommentaryContext,
     powerplayOversLimit: number
   ): void {
     const lang = this.languageManager.getActiveSpeechLanguage();
-    if (!lang) return;
-    const fullCtx = this.contextStore.buildContext(partialCtx);
-    const line = this.generator.generateOverComplete(
+    this.contextStore.recordOverCompleted({
       overNumber,
-      overRuns,
-      overWickets,
+      runs: overRuns,
+      wickets: overWickets,
       bowlerName,
-      nextBowlerName,
-      fullCtx,
-      lang
-    );
+      bowlerStyle: partialCtx.bowlerStyle,
+    });
+
+    if (!lang) return;
+    this.scheduler.setLifecyclePhase('over_break');
+    const fullCtx = this.contextStore.buildContext(partialCtx);
+    const ballSeq = this.contextStore.getLastProcessedBallSeq();
+
+    const decision = this.decisionEngine.evaluateSpecialEvent({
+      eventType: 'over_complete',
+      ctx: fullCtx,
+      memory: this.memory,
+      ballSeq,
+      preferPair: overRuns >= 10 || overRuns <= 5 || overWickets > 0,
+    });
+    const { speakers } = this.conversationManager.planSpeakerSequence(decision, ballSeq);
+    const turns = this.generator.generateConversationalTopicDialogue({
+      topic: 'over_review',
+      ctx: fullCtx,
+      lang,
+      decision,
+      speakerSequence: speakers,
+      includeScore: true,
+      extra: {
+        overNumber,
+        overRuns,
+        overWickets,
+        bowlerName,
+        nextBowlerName,
+      },
+    });
 
     const subType =
       overRuns === 0
@@ -648,28 +965,42 @@ export class CommentaryEventManager {
       eventKey: `over:${partialCtx.inningsNum}:${overNumber}`,
       eventType: 'over_complete',
       subType,
-      priority: line.priority,
-      tone: line.tone,
+      decision,
       maxAgeMs: 12_000,
-      ballSeq: this.contextStore.getLastProcessedBallSeq(),
-      preferPair: overRuns >= 12 || overRuns <= 4,
+      ballSeq,
       ctx: fullCtx,
-      optionBLine: line,
+      deterministicTurns: turns,
     });
 
     if (this.contextStore.getLastPowerplayState() === true && !partialCtx.isPowerplay) {
+      const ppDecision = this.decisionEngine.evaluateSpecialEvent({
+        eventType: 'powerplay_end',
+        ctx: fullCtx,
+        memory: this.memory,
+        ballSeq,
+        preferPair: true,
+      });
+      const { speakers: ppSpeakers } = this.conversationManager.planSpeakerSequence(ppDecision, ballSeq);
       const ppLine = this.generator.generatePowerplayEvent(false, powerplayOversLimit, lang);
+      const ppTurns = this.generator.generateConversationalTopicDialogue({
+        topic: 'powerplay_tactics',
+        ctx: fullCtx,
+        lang,
+        decision: ppDecision,
+        speakerSequence: ppSpeakers,
+        includeScore: false,
+      });
+      if (ppTurns.length > 0) ppTurns[0].text = ppLine.text;
+
       void this.dispatchMoment({
         eventKey: `pp_end:${partialCtx.inningsNum}`,
         eventType: 'powerplay_end',
         subType: 'pp_end',
-        priority: ppLine.priority,
-        tone: ppLine.tone,
+        decision: ppDecision,
         maxAgeMs: 12_000,
-        ballSeq: this.contextStore.getLastProcessedBallSeq(),
-        preferPair: true,
+        ballSeq,
         ctx: fullCtx,
-        optionBLine: ppLine,
+        deterministicTurns: ppTurns,
       });
     }
     this.contextStore.setLastPowerplayState(partialCtx.isPowerplay);
@@ -689,56 +1020,114 @@ export class CommentaryEventManager {
       const sitLine = this.generator.generateSituationLine(fullCtx, lang);
       if (sitLine) {
         this.contextStore.setLastSituationBracket(bracket);
+        const ev = sitLine.eventType as 'situation' | 'last_over' | 'run_chase';
+        const sitDecision = this.decisionEngine.evaluateSpecialEvent({
+          eventType: ev,
+          ctx: fullCtx,
+          memory: this.memory,
+          ballSeq,
+          preferPair: ballsLeft === 6,
+        });
+        const { speakers: sitSpeakers } = this.conversationManager.planSpeakerSequence(
+          sitDecision,
+          ballSeq
+        );
+        const topic: TopicCategory =
+          ballsLeft <= 6 ? 'final_overs' : partialCtx.targetRuns !== null ? 'chase_equation' : 'momentum_shift';
+        const sitTurns = this.generator.generateConversationalTopicDialogue({
+          topic,
+          ctx: fullCtx,
+          lang,
+          decision: sitDecision,
+          speakerSequence: sitSpeakers,
+          includeScore: false,
+        });
+        if (sitTurns.length > 0) sitTurns[0].text = sitLine.text;
+
         void this.dispatchMoment({
           eventKey: `sit:${partialCtx.inningsNum}:${bracket}`,
           eventType: sitLine.eventType,
           subType: ballsLeft === 6 ? 'final_over' : undefined,
-          priority: sitLine.priority,
-          tone: sitLine.tone,
+          decision: sitDecision,
           maxAgeMs: 12_000,
-          ballSeq: this.contextStore.getLastProcessedBallSeq(),
-          preferPair: ballsLeft === 6,
+          ballSeq,
           ctx: fullCtx,
-          optionBLine: sitLine,
+          deterministicTurns: sitTurns,
         });
       }
     }
   }
 
-  public emitNewBatter(batterName: string, partialCtx: PartialMatchCtx): void {
+  public emitNewBatter(batterName: string, partialCtx: PartialCommentaryContext): void {
     const lang = this.languageManager.getActiveSpeechLanguage();
     if (!lang) return;
     const fullCtx = this.contextStore.buildContext(partialCtx);
-    const line = this.generator.generateNewBatter(batterName, fullCtx, lang);
+    const ballSeq = this.contextStore.getLastProcessedBallSeq();
+    const decision = this.decisionEngine.evaluateSpecialEvent({
+      eventType: 'new_batter',
+      ctx: fullCtx,
+      memory: this.memory,
+      ballSeq,
+      preferPair: classifyPressureLevel(fullCtx) !== 'low',
+    });
+    const { speakers } = this.conversationManager.planSpeakerSequence(decision, ballSeq);
+    const turns = this.generator.generateConversationalTopicDialogue({
+      topic: 'new_batter',
+      ctx: fullCtx,
+      lang,
+      decision,
+      speakerSequence: speakers,
+      includeScore: true,
+      extra: { batterName },
+    });
+
     void this.dispatchMoment({
       eventKey: `new_batter:${partialCtx.inningsNum}:${partialCtx.wickets}`,
       eventType: 'new_batter',
-      subType: classifyPressureLevel(fullCtx) === 'high' || classifyPressureLevel(fullCtx) === 'clutch' ? 'pressure' : 'calm',
-      priority: line.priority,
-      tone: line.tone,
+      subType:
+        classifyPressureLevel(fullCtx) === 'high' || classifyPressureLevel(fullCtx) === 'clutch'
+          ? 'pressure'
+          : 'calm',
+      decision,
       maxAgeMs: 10_000,
-      ballSeq: this.contextStore.getLastProcessedBallSeq(),
-      preferPair: false,
+      ballSeq,
       ctx: fullCtx,
-      optionBLine: line,
+      deterministicTurns: turns,
     });
   }
 
-  public emitToss(winnerTeam: string, decision: 'bat' | 'bowl'): void {
+  public emitToss(winnerTeam: string, decisionChoice: 'bat' | 'bowl'): void {
     const lang = this.languageManager.getActiveSpeechLanguage();
     if (!lang) return;
-    const line = this.generator.generateToss(winnerTeam, decision, lang);
-    void this.dispatchMoment({
-      eventKey: `toss:${winnerTeam}:${decision}`,
+    const line = this.generator.generateToss(winnerTeam, decisionChoice, lang);
+    const decision = this.decisionEngine.evaluateSpecialEvent({
       eventType: 'toss',
-      subType: decision === 'bat' ? 'bat_first' : 'bowl_first',
-      priority: line.priority,
-      tone: line.tone,
-      maxAgeMs: 12_000,
+      ctx: null,
+      memory: this.memory,
       ballSeq: 0,
       preferPair: true,
+    });
+    const turns: GeneratedDialogueTurn[] = [
+      { speaker: 'lead', text: line.text, emotion: 'focused', delayMs: 0 },
+      {
+        speaker: 'analyst',
+        text:
+          lang === 'hi'
+            ? 'पिच और हालात को देखते हुए यह फैसला काफी रोचक साबित हो सकता है।'
+            : `Interesting call given the surface — those first two overs will tell us plenty.`,
+        emotion: 'focused',
+        delayMs: 320,
+      },
+    ];
+    void this.dispatchMoment({
+      eventKey: `toss:${winnerTeam}:${decisionChoice}`,
+      eventType: 'toss',
+      subType: decisionChoice === 'bat' ? 'bat_first' : 'bowl_first',
+      decision,
+      maxAgeMs: 12_000,
+      ballSeq: 0,
       ctx: null,
-      optionBLine: line,
+      deterministicTurns: turns,
     });
   }
 
@@ -753,36 +1142,98 @@ export class CommentaryEventManager {
     if (!lang) return;
     this.contextStore.setLastPowerplayState(powerplayOversLimit > 0);
     const line = this.generator.generateInningsStart(inningsNum, battingTeam, overs, targetRuns, lang);
+    const decision = this.decisionEngine.evaluateSpecialEvent({
+      eventType: 'innings_start',
+      ctx: null,
+      memory: this.memory,
+      ballSeq: 0,
+      preferPair: true,
+    });
+    const turns: GeneratedDialogueTurn[] = [
+      { speaker: 'lead', text: line.text, emotion: 'focused', delayMs: 0 },
+      {
+        speaker: 'analyst',
+        text:
+          lang === 'hi'
+            ? inningsNum === 2
+              ? 'लक्ष्य सामने है, अब शुरुआत में संभलकर और तेज़ी के बीच संतुलन बनाना होगा।'
+              : 'नए बल्लेबाज और नई गेंद — शुरुआती ओवर दोनों टीमों के लिए अहम होंगे।'
+            : inningsNum === 2 && targetRuns !== null
+              ? `With ${targetRuns} on the board, a clean powerplay foundation makes all the difference.`
+              : `Fresh ball, fresh pitch — setting the right tempo early is the priority.`,
+        emotion: 'calm',
+        delayMs: 330,
+      },
+    ];
     void this.dispatchMoment({
       eventKey: `inn_start:${inningsNum}`,
       eventType: 'innings_start',
       subType: inningsNum === 2 ? 'second_chase' : 'first',
-      priority: line.priority,
-      tone: line.tone,
+      decision,
       maxAgeMs: 12_000,
       ballSeq: 0,
-      preferPair: true,
       ctx: null,
-      optionBLine: line,
+      deterministicTurns: turns,
     });
   }
 
   public emitInningsBreak(firstInningsRuns: number, maxOvers: number): void {
     const lang = this.languageManager.getActiveSpeechLanguage();
     if (!lang) return;
+    this.scheduler.setLifecyclePhase('innings_break');
     const rpo = firstInningsRuns / Math.max(1, maxOvers);
     const subType = rpo >= 9.5 ? 'big_total' : rpo <= 6.2 ? 'low_total' : 'competitive';
+    const ctx = this.contextStore.getLatestContext();
+    const ballSeq = this.contextStore.getLastProcessedBallSeq();
+    const decision = this.decisionEngine.evaluateSpecialEvent({
+      eventType: 'innings_break',
+      ctx,
+      memory: this.memory,
+      ballSeq,
+      preferPair: true,
+    });
+    const { speakers } = this.conversationManager.planSpeakerSequence(decision, ballSeq);
+    const turns = this.generator.generateConversationalTopicDialogue({
+      topic: 'innings_break',
+      ctx: ctx ?? {
+        battingTeam: 'Batting XI',
+        bowlingTeam: 'Bowling XI',
+        runs: firstInningsRuns,
+        wickets: 0,
+        legalBalls: maxOvers * 6,
+        maxOvers,
+        targetRuns: null,
+        strikerName: '',
+        strikerRuns: 0,
+        strikerBalls: 0,
+        nonStrikerName: '',
+        bowlerName: '',
+        bowlerStyle: 'fast',
+        partnershipRuns: 0,
+        partnershipBalls: 0,
+        previousBallRuns: null,
+        previousBallWasWicket: false,
+        previousBallWasBoundary: false,
+        consecutiveDots: 0,
+        recentWicketsIn12Balls: 0,
+        isPowerplay: false,
+        inningsNum: 1,
+      },
+      lang,
+      decision,
+      speakerSequence: speakers,
+      includeScore: true,
+    });
+
     void this.dispatchMoment({
       eventKey: `inn_break:${firstInningsRuns}`,
       eventType: 'innings_break',
       subType,
-      priority: 3,
-      tone: 'calm',
+      decision,
       maxAgeMs: 16_000,
-      ballSeq: this.contextStore.getLastProcessedBallSeq(),
-      preferPair: true,
-      ctx: null,
-      optionBLine: null,
+      ballSeq,
+      ctx,
+      deterministicTurns: turns,
     });
   }
 
@@ -794,18 +1245,38 @@ export class CommentaryEventManager {
   ): void {
     const lang = this.languageManager.getActiveSpeechLanguage();
     if (!lang) return;
+    this.scheduler.setLifecyclePhase('match_end');
+    const ctx = this.contextStore.getLatestContext();
+    const ballSeq = this.contextStore.getLastProcessedBallSeq();
     const line = this.generator.generateMatchEnd(winnerTeam, isTie, summaryDetail, lang);
+    const decision = this.decisionEngine.evaluateSpecialEvent({
+      eventType: isTie ? 'match_end' : 'match_win',
+      ctx,
+      memory: this.memory,
+      ballSeq,
+      preferPair: true,
+    });
+    const { speakers } = this.conversationManager.planSpeakerSequence(decision, ballSeq);
+    const turns = this.generator.generateConversationalTopicDialogue({
+      topic: 'match_conclusion',
+      ctx,
+      lang,
+      decision,
+      speakerSequence: speakers,
+      includeScore: false,
+      extra: { winnerTeam, isTie, summaryDetail },
+    });
+    if (turns.length > 0) turns[0].text = line.text;
+
     void this.dispatchMoment({
       eventKey: `match_end:${winnerTeam ?? 'tie'}`,
       eventType: isTie ? 'match_end' : 'match_win',
       subType: isTie ? 'tie' : 'close_win',
-      priority: line.priority,
-      tone: line.tone,
+      decision,
       maxAgeMs: 16_000,
-      ballSeq: this.contextStore.getLastProcessedBallSeq(),
-      preferPair: true,
-      ctx: null,
-      optionBLine: line,
+      ballSeq,
+      ctx,
+      deterministicTurns: turns,
     });
   }
 }
