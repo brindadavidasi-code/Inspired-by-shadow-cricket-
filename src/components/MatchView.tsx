@@ -138,6 +138,7 @@ import { CalibrationOverlay } from './CalibrationOverlay';
 import {
   CinematicPresentation,
   type CenturyBatterSummary,
+  type WicketCrossingSummary,
 } from './CinematicPresentation';
 import { WagonWheel } from './WagonWheel';
 import { TeamCrest } from './tournament/TournamentShared';
@@ -359,6 +360,14 @@ export function MatchView({
   const pendingCenturyBatterRef = useRef<
     (CenturyBatterSummary & { cueId: 'fifty_celebration' | 'century_celebration' }) | null
   >(null);
+  const pendingDismissedRef = useRef<{
+    name: string;
+    runs: number;
+    balls: number;
+    dismissal: string;
+    teamShort: string;
+  } | null>(null);
+  const crossingIncomingRef = useRef<SquadPlayer | null>(null);
   const winCuePlayedRef = useRef<boolean>(false);
   const isAutoTossAtMount =
     !resumeSnap &&
@@ -391,6 +400,7 @@ export function MatchView({
     queueTotal: number;
     winSummary: MatchResultSummary | null;
     centuryBatter?: CenturyBatterSummary | null;
+    wicketCrossing?: WicketCrossingSummary | null;
   } | null>(() =>
     initialPreMatchQueue[0]
       ? {
@@ -418,10 +428,13 @@ export function MatchView({
     broadcastAudioRef.current = new BroadcastAudioController();
   }
   const broadcastMatchStartSpokenRef = useRef(false);
+  const innings1StartSpokenRef = useRef<boolean>(Boolean(resumeSnap || config.mode === 'nets'));
 
   const commentaryManagerRef = useRef<CommentaryEventManager | null>(null);
   if (!commentaryManagerRef.current) {
-    commentaryManagerRef.current = new CommentaryEventManager(resolveCommentaryConfig(settings));
+    commentaryManagerRef.current = new CommentaryEventManager(resolveCommentaryConfig(settings), {
+      offlineOnly: true,
+    });
   }
   const [commentaryUi, setCommentaryUi] = useState<CommentaryUiSnapshot>(() =>
     commentaryManagerRef.current!.getSnapshot()
@@ -900,6 +913,7 @@ export function MatchView({
     const ist = inningsStateRef.current;
     const incomingOrder =
       incomingBatterCardRef.current?.battingOrder ??
+      crossingIncomingRef.current?.battingOrder ??
       pendingIncomingBatterRef.current?.battingOrder ??
       null;
 
@@ -1014,6 +1028,7 @@ export function MatchView({
       simRef.current.umpireAnim = 0;
       broadcastAudioRef.current?.stopAll();
       commentaryManagerRef.current?.destroy();
+      commentaryManagerRef.current = null;
       soundEngine.stopAmbientCrowd();
       stopCameraResources();
     };
@@ -1185,6 +1200,7 @@ export function MatchView({
 
   const finishActiveCinematic = useCallback(
     (skipAll: boolean) => {
+      commentaryManagerRef.current?.audio.unlockAudioContext();
       const pendingResult = pendingMatchResultRef.current;
       const activeCue = cinematicActiveCueRef.current;
       if (!activeCue) return;
@@ -1229,6 +1245,22 @@ export function MatchView({
         return;
       }
 
+      if (activeCue === 'batter_crossing') {
+        broadcastAudioRef.current?.stopAll();
+        cinematicQueueRef.current = [];
+        cinematicIndexRef.current = 0;
+        cinematicElapsedRef.current = 0;
+        cinematicActiveCueRef.current = null;
+        cinematicProgressRef.current = 0;
+        cinematicLastUiProgressRef.current = 0;
+        tossAnimRef.current = null;
+        crossingIncomingRef.current = null;
+        simRef.current.cinematicActive = false;
+        setCinematicUi(null);
+        startNextBallOrTransitionRef.current(false, true);
+        return;
+      }
+
       const nextIdx = skipAll
         ? cinematicQueueRef.current.length
         : cinematicIndexRef.current + 1;
@@ -1257,6 +1289,9 @@ export function MatchView({
 
       const wasBlocking = CINEMATIC_CUE_SPECS[activeCue].blocking;
       broadcastAudioRef.current?.stopAll();
+      if (skipAll) {
+        commentaryManagerRef.current?.skipPreMatchCutscenes();
+      }
       cinematicQueueRef.current = [];
       cinematicIndexRef.current = 0;
       cinematicElapsedRef.current = 0;
@@ -1277,12 +1312,32 @@ export function MatchView({
   );
   finishActiveCinematicRef.current = finishActiveCinematic;
 
-  // Sync broadcast music bed, crowd swells, and soft PA chimes with active cinematic cue (NO TTS voice)
+  // Sync broadcast music bed, crowd swells, PA chimes, and Nitin/Jocelyn broadcast commentary from cutscenes through Innings 1 start
   useEffect(() => {
     broadcastAudioRef.current?.setPaused(paused);
     commentaryManagerRef.current?.setPaused(paused);
+    if (!paused) {
+      commentaryManagerRef.current?.audio.unlockAudioContext();
+    }
     if (!cinematicUi) {
       broadcastAudioRef.current?.stopMusicBed();
+      if (
+        !paused &&
+        !innings1StartSpokenRef.current &&
+        inningsNum === 1 &&
+        !inningsBreak &&
+        config.mode !== 'nets'
+      ) {
+        innings1StartSpokenRef.current = true;
+        const activeBatTeamName = role === 'batting' ? playerTeam.name : opponentTeam.name;
+        commentaryManagerRef.current?.emitInningsStart(
+          1,
+          activeBatTeamName,
+          config.overs,
+          targetRuns,
+          getPowerplayOvers(config.overs)
+        );
+      }
       return;
     }
     if (paused) return;
@@ -1292,22 +1347,93 @@ export function MatchView({
       audio?.startMusicBed();
     }
 
+    const activeBatTeamName = role === 'batting' ? playerTeam.name : opponentTeam.name;
+    const activeBowlTeamName = role === 'batting' ? opponentTeam.name : playerTeam.name;
+
     switch (cinematicUi.cueId) {
       case 'stadium_opening':
         audio?.playPaChime('welcome');
         audio?.playSwell('opening');
+        commentaryManagerRef.current?.emitPreMatchCue({
+          cueId: 'stadium_opening',
+          stadiumName: stadium.name,
+          city: stadium.city,
+          pitchLabel: stadium.pitchLabel,
+          conditions: stadium.conditions,
+          battingTeam: activeBatTeamName,
+          bowlingTeam: activeBowlTeamName,
+          overs: config.overs,
+        });
         break;
       case 'pitch_report':
         audio?.playPaChime('announce');
+        commentaryManagerRef.current?.emitPreMatchCue({
+          cueId: 'pitch_report',
+          stadiumName: stadium.name,
+          city: stadium.city,
+          pitchLabel: stadium.pitchLabel,
+          conditions: stadium.conditions,
+          battingTeam: activeBatTeamName,
+          bowlingTeam: activeBowlTeamName,
+          overs: config.overs,
+        });
+        break;
+      case 'squad_intro':
+        audio?.playPaChime('announce');
+        commentaryManagerRef.current?.emitPreMatchCue({
+          cueId: 'squad_intro',
+          stadiumName: stadium.name,
+          city: stadium.city,
+          pitchLabel: stadium.pitchLabel,
+          conditions: stadium.conditions,
+          battingTeam: activeBatTeamName,
+          bowlingTeam: activeBowlTeamName,
+          overs: config.overs,
+        });
         break;
       case 'toss_ceremony':
         audio?.playSwell('toss');
         break;
       case 'team_walkout':
         audio?.playSwell('walkout');
+        commentaryManagerRef.current?.emitPreMatchCue({
+          cueId: 'team_walkout',
+          stadiumName: stadium.name,
+          city: stadium.city,
+          pitchLabel: stadium.pitchLabel,
+          conditions: stadium.conditions,
+          battingTeam: activeBatTeamName,
+          bowlingTeam: activeBowlTeamName,
+          overs: config.overs,
+        });
         break;
       case 'batsman_walkout':
         audio?.playSwell('intro');
+        commentaryManagerRef.current?.emitPreMatchCue({
+          cueId: 'batsman_walkout',
+          stadiumName: stadium.name,
+          city: stadium.city,
+          pitchLabel: stadium.pitchLabel,
+          conditions: stadium.conditions,
+          battingTeam: activeBatTeamName,
+          bowlingTeam: activeBowlTeamName,
+          overs: config.overs,
+          strikerName: inningsStateRef.current.striker.name,
+          nonStrikerName: inningsStateRef.current.nonStriker.name,
+          bowlerName: currentBowlerRef.current.name,
+        });
+        break;
+      case 'practice_intro':
+        commentaryManagerRef.current?.emitPreMatchCue({
+          cueId: 'practice_intro',
+          stadiumName: stadium.name,
+          city: stadium.city,
+          pitchLabel: stadium.pitchLabel,
+          conditions: stadium.conditions,
+          battingTeam: activeBatTeamName,
+          bowlingTeam: activeBowlTeamName,
+          overs: config.overs,
+        });
         break;
       case 'match_win':
         audio?.playPaChime('start');
@@ -1315,7 +1441,22 @@ export function MatchView({
       default:
         break;
     }
-  }, [cinematicUi?.cueId, paused]);
+  }, [
+    cinematicUi?.cueId,
+    config.mode,
+    config.overs,
+    inningsBreak,
+    inningsNum,
+    opponentTeam.name,
+    paused,
+    playerTeam.name,
+    role,
+    stadium.city,
+    stadium.conditions,
+    stadium.name,
+    stadium.pitchLabel,
+    targetRuns,
+  ]);
 
   // Trigger subtle stadium start cue on the final beat of batsman_walkout
   useEffect(() => {
@@ -1436,12 +1577,20 @@ export function MatchView({
         res.next.legalBalls % 6 === 0;
       pendingOverSummaryRef.current = isOverComplete;
 
-      // Capture incoming batter career profile when a wicket falls mid-innings
+      // Capture incoming batter career profile and outgoing dismissed batter stats when a wicket falls mid-innings
       if (!res.next.inningsEnded && res.record.dismissal !== null) {
         const incomingOrder = Math.min(11, Math.max(1, res.next.nextBatterIdx - 1));
         pendingIncomingBatterRef.current = getSquadBatter(activeTeamShort, incomingOrder);
+        pendingDismissedRef.current = {
+          name: prevStriker.name,
+          runs: prevStriker.runs,
+          balls: prevStriker.balls + 1,
+          dismissal: res.record.dismissal,
+          teamShort: activeTeamShort,
+        };
       } else {
         pendingIncomingBatterRef.current = null;
+        pendingDismissedRef.current = null;
       }
 
       const normalizedOutcome: ShotOutcome =
@@ -1830,6 +1979,8 @@ export function MatchView({
           pendingOverSummaryRef.current = false;
           setIncomingBatterCard(null);
           pendingIncomingBatterRef.current = null;
+          pendingDismissedRef.current = null;
+          crossingIncomingRef.current = null;
           pendingCenturyBatterRef.current = null;
           setInningsEndReason(null);
           setCurrentDelivery(null);
@@ -1879,15 +2030,14 @@ export function MatchView({
       const bowlingTeamShort = s.role === 'batting' ? opponentTeam.short : playerTeam.short;
       const nextOverIdx = Math.floor(cur.legalBalls / 6);
 
-      // Broadcast New Batter arrival card after a wicket (never in Practice Nets)
+      // Broadcast New Batter arrival: 3D crossing walk (dismissed batter off, new batter on) or fallback card
       if (config.mode !== 'nets' && pendingIncomingBatterRef.current && !skipIncomingBatter) {
         const incoming = pendingIncomingBatterRef.current;
+        const dismissed = pendingDismissedRef.current;
         pendingIncomingBatterRef.current = null;
+        pendingDismissedRef.current = null;
         s.umpireSignal = 'idle';
         s.umpireAnim = 0;
-        s.overBreak = true;
-        setOverSummary(null);
-        setIncomingBatterCard(incoming);
         commentaryManagerRef.current?.emitNewBatter(incoming.name, {
           battingTeam: s.role === 'batting' ? playerTeam.name : opponentTeam.name,
           bowlingTeam: s.role === 'batting' ? opponentTeam.name : playerTeam.name,
@@ -1909,6 +2059,38 @@ export function MatchView({
           isSuperOver: config.overs === 1,
           inningsNum: s.inningsNum,
         });
+        if (cinematicsEnabledRef.current && dismissed) {
+          crossingIncomingRef.current = incoming;
+          setOverSummary(null);
+          setIncomingBatterCard(null);
+          cinematicQueueRef.current = ['batter_crossing'];
+          cinematicIndexRef.current = 0;
+          cinematicElapsedRef.current = 0;
+          cinematicActiveCueRef.current = 'batter_crossing';
+          cinematicProgressRef.current = 0;
+          cinematicLastUiProgressRef.current = 0;
+          simRef.current.cinematicActive = true;
+          setCinematicUi({
+            cueId: 'batter_crossing',
+            progress: 0,
+            queueIndex: 0,
+            queueTotal: 1,
+            winSummary: null,
+            centuryBatter: null,
+            wicketCrossing: {
+              outName: dismissed.name,
+              outRuns: dismissed.runs,
+              outBalls: dismissed.balls,
+              dismissal: dismissed.dismissal,
+              incoming,
+              teamShort: dismissed.teamShort,
+            },
+          });
+          return;
+        }
+        s.overBreak = true;
+        setOverSummary(null);
+        setIncomingBatterCard(incoming);
         return;
       }
 
@@ -1993,7 +2175,7 @@ export function MatchView({
       incomingBatterCardRef.current = null;
       setOverSummary(null);
       setIncomingBatterCard(null);
-      ballSeqRef.current += 1;
+      ballSeqRef.current = Math.max(ballSeqRef.current, resolvedBallSeqRef.current) + 1;
       flightStartMsRef.current = 0;
       predictedContactTimeMsRef.current = 0;
       shotDebugRef.current = createEmptyShotDebugInfo(ballSeqRef.current);
@@ -2146,6 +2328,13 @@ export function MatchView({
     const bowlerProfile = getBowlerForOver(bowlingTeamShort, curOverIdx, filter);
     currentBowlerRef.current = bowlerProfile;
     setCurrentBowlerUi(bowlerProfile);
+
+    // Ensure a resumed fresh delivery always receives a sequence id strictly greater than resolvedBallSeqRef
+    // so exiting during a previous ball's result animation can never lock commitOutcome after 1 resumed ball.
+    if (resolvedBallSeqRef.current >= ballSeqRef.current) {
+      ballSeqRef.current = resolvedBallSeqRef.current + 1;
+      shotDebugRef.current = createEmptyShotDebugInfo(ballSeqRef.current);
+    }
 
     if (activeRole === 'batting') {
       if (!resumeSnap && config.mode !== 'nets' && isPowerplayOver(0, config.overs, config.mode)) {
@@ -3446,6 +3635,7 @@ export function MatchView({
   };
 
   const handleCanvasPointerDown = (e: React.PointerEvent<HTMLElement>) => {
+    commentaryManagerRef.current?.audio.unlockAudioContext();
     const s = simRef.current;
     if (s.paused || s.calibrating || s.inningsBreak || s.inningsLocked || s.pendingFinish) return;
 
@@ -5078,7 +5268,7 @@ export function MatchView({
               type="button"
               {...fastTap(() => {
                 const s = simRef.current;
-                ballSeqRef.current += 1;
+                ballSeqRef.current = Math.max(ballSeqRef.current, resolvedBallSeqRef.current) + 1;
                 flightStartMsRef.current = 0;
                 predictedContactTimeMsRef.current = 0;
                 shotDebugRef.current = createEmptyShotDebugInfo(ballSeqRef.current);
@@ -5711,6 +5901,7 @@ export function MatchView({
           resolvedToss={resolvedToss}
           winSummary={cinematicUi.winSummary}
           centuryBatter={cinematicUi.centuryBatter ?? null}
+          wicketCrossing={cinematicUi.wicketCrossing ?? null}
           tournamentFormatId={config.tournamentFormatId ?? tournamentFormatId}
           isTournamentFinal={
             config.mode === 'tournament' && Boolean(config.isTournamentFinal || fixtureId === 'final')

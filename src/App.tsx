@@ -202,15 +202,22 @@ export default function App() {
     });
   };
 
-  const handleStartNewTournament = (formatId: TournamentFormatId, chosenTeamId: string) => {
+  const handleStartNewTournament = (
+    formatId: TournamentFormatId,
+    chosenTeamId: string,
+    options?: { overs?: number; difficulty?: SettingsState['difficulty'] }
+  ) => {
     soundEngine.playClick();
     clearTournamentMatch();
     setSavedTournamentMatch(null);
     if (resumingSavedMatch?.config.mode === 'tournament') {
       setResumingSavedMatch(null);
     }
-    const fresh = createNewTournament(formatId, chosenTeamId);
+    const fresh = createNewTournament(formatId, chosenTeamId, Math.random, options);
     setSavedTournament(fresh);
+    if (options?.difficulty && options.difficulty !== settings.difficulty) {
+      updateSettings({ difficulty: options.difficulty });
+    }
     setActiveTournamentMatchId(null);
     setTournamentScreenMode('dashboard');
   };
@@ -218,6 +225,9 @@ export default function App() {
   const handleTournamentMatchStart = (fixture: TournamentFixture) => {
     if (!savedTournament || !fixture.teamAId || !fixture.teamBId || fixture.status !== 'upcoming') {
       return;
+    }
+    if (savedTournament.difficulty && savedTournament.difficulty !== settings.difficulty) {
+      updateSettings({ difficulty: savedTournament.difficulty });
     }
     if (isSavedMatchForFixture(savedTournamentMatch, savedTournament, fixture)) {
       setActiveTournamentMatchId(fixture.id);
@@ -381,12 +391,13 @@ export default function App() {
   // TOURNAMENT SCREEN (Selection / Dashboard / Points / Fixtures / Knockouts / Champion)
   if (screen === 'TOURNAMENT') {
     return (
-      <div className="min-h-screen bg-[#060E1F] text-slate-100">
+      <div className="min-h-[var(--app-height,100dvh)] bg-[#060E1F] text-slate-100">
         <TournamentView
           tournament={savedTournament}
           savedActiveMatch={savedTournamentMatch}
           screenMode={tournamentScreenMode}
           defaultTeamId={playerTeamId}
+          defaultDifficulty={settings.difficulty}
           onChangeScreenMode={setTournamentScreenMode}
           onStartTournament={handleStartNewTournament}
           onPlayMatch={handleTournamentMatchStart}
@@ -413,7 +424,7 @@ export default function App() {
   // RESULTS SCREEN
   if (screen === 'RESULTS' && lastResult) {
     return (
-      <div className="min-h-screen bg-[#060E1F] text-slate-100">
+      <div className="min-h-[var(--app-height,100dvh)] bg-[#060E1F] text-slate-100">
         <ResultsView
           result={lastResult}
           handedness={settings.handedness}
@@ -502,7 +513,7 @@ export default function App() {
 
             <div className="divide-y divide-white/8">
               <div className="flex items-center justify-between py-3.5 first:pt-0 gap-3">
-                <div>
+                <div className="min-w-0">
                   <div className="text-sm font-semibold text-white">Batting Handedness</div>
                   <div className="text-[11px] text-slate-400">Stance &amp; shot wheel orientation</div>
                 </div>
@@ -525,7 +536,7 @@ export default function App() {
               </div>
 
               <div className="flex items-center justify-between py-3.5 gap-3">
-                <div>
+                <div className="min-w-0">
                   <div className="text-sm font-semibold text-white">Control Mode</div>
                   <div className="text-[11px] text-slate-400">Motion camera or touch swipe</div>
                 </div>
@@ -579,7 +590,7 @@ export default function App() {
               </div>
 
               <div className="flex items-center justify-between py-3.5 gap-3">
-                <div>
+                <div className="min-w-0">
                   <div className="text-sm font-semibold text-white">Pitch Bounce Ring</div>
                   <div className="text-[11px] text-slate-400">Show landing marker on pitch</div>
                 </div>
@@ -597,7 +608,7 @@ export default function App() {
               </div>
 
               <div className="flex items-center justify-between py-3.5 gap-3">
-                <div>
+                <div className="min-w-0">
                   <div className="text-sm font-semibold text-white">Match SFX</div>
                   <div className="text-[11px] text-slate-400">Bat, stumps &amp; UI audio</div>
                 </div>
@@ -620,14 +631,14 @@ export default function App() {
               </div>
 
               <div className="flex items-center justify-between py-3.5 gap-3">
-                <div>
+                <div className="min-w-0">
                   <div className="text-sm font-semibold text-white">Crowd Ambience</div>
                   <div className="text-[11px] text-slate-400">Live stadium atmosphere</div>
                 </div>
                 <button
                   type="button"
                   {...fastTap(() => updateSettings({ crowdEnabled: !settings.crowdEnabled }))}
-                  className={`px-4 min-h-[42px] min-w-[68px] rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                  className={`px-4 min-h-[42px] min-w-[68px] shrink-0 rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
                     settings.crowdEnabled
                       ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
                       : 'bg-[#071226] border-white/14 text-slate-300'
@@ -638,7 +649,7 @@ export default function App() {
               </div>
 
               <div className="flex items-center justify-between py-3.5 gap-3">
-                <div>
+                <div className="min-w-0">
                   <div className="text-sm font-semibold text-white">Match Cinematics</div>
                   <div className="text-[11px] text-slate-400">Pre-match intros &amp; cutscenes</div>
                 </div>

@@ -157,12 +157,16 @@ export function TournamentFixturesView({
                     </span>
                   </div>
 
-                  <div className="px-3.5 pb-2 flex items-center justify-center gap-2.5">
+                  <div className="px-3.5 pb-2.5 flex items-center justify-center flex-wrap gap-x-2 gap-y-1">
                     {teamA && <TeamCrest teamId={teamA.id} size="sm" />}
-                    <div className="font-display text-xl sm:text-2xl text-white tracking-wide text-center leading-none">
-                      {teamA?.short ?? 'TBD'} {formatScoreLine(f.scoreA)}{' '}
-                      <span className="text-[#FFC20F] text-base mx-0.5">vs</span>{' '}
-                      {teamB?.short ?? 'TBD'} {formatScoreLine(f.scoreB)}
+                    <div className="font-display text-lg sm:text-2xl text-white tracking-wide text-center leading-tight">
+                      <span className="whitespace-nowrap">
+                        {teamA?.short ?? 'TBD'} {formatScoreLine(f.scoreA)}
+                      </span>{' '}
+                      <span className="text-[#FFC20F] text-sm sm:text-base mx-0.5">vs</span>{' '}
+                      <span className="whitespace-nowrap">
+                        {teamB?.short ?? 'TBD'} {formatScoreLine(f.scoreB)}
+                      </span>
                     </div>
                     {teamB && <TeamCrest teamId={teamB.id} size="sm" />}
                   </div>

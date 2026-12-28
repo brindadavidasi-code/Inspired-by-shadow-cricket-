@@ -382,10 +382,10 @@ async function createMainThreadRunner(cpuOnly: boolean): Promise<PoseRunner> {
           baseOptions: { modelAssetPath: cfg.url, delegate: cfg.delegate },
           runningMode: 'VIDEO',
           numPoses: 1,
-          // Slightly lower tracking/presence thresholds hold lock through fast bat-swing motion blur
-          minPoseDetectionConfidence: 0.35,
-          minPosePresenceConfidence: 0.35,
-          minTrackingConfidence: 0.3,
+          // Tuned thresholds detect players quickly on Android front cameras and hold lock through swing blur
+          minPoseDetectionConfidence: 0.24,
+          minPosePresenceConfidence: 0.24,
+          minTrackingConfidence: 0.22,
         });
         activeRuntimeLabel = `${usingLocalWasm ? 'local-wasm' : 'pinned-wasm'}·${cfg.tag}`;
         activeDelegate = cfg.delegate;
@@ -750,22 +750,26 @@ export function startPoseVideoLoop(
       }
     };
     vfcId = vfcVideo.requestVideoFrameCallback!(onVfc);
+    // Kick an immediate frame if video already has decoded pixels so player detection doesn't stall waiting for the first vFC.
+    if (video.readyState >= 2 && video.videoWidth > 0) {
+      processFrame();
+    }
 
     // Watchdog: Android WebView sometimes pauses requestVideoFrameCallback when switching layouts/PiP.
-    // If no vFC fires for 300ms while active, run a gentle rAF kick until frames resume.
+    // If no vFC fires for 200ms while active, run a gentle rAF kick until frames resume.
     const armWatchdog = () => {
       if (!isStillCurrent()) return;
       watchTimer = setTimeout(() => {
         watchTimer = null;
         if (!isStillCurrent()) return;
-        if (performance.now() - lastVfcWallMs > 300) {
+        if (performance.now() - lastVfcWallMs > 200) {
           processFrame();
           if (vfcId === null && vfcVideo.requestVideoFrameCallback) {
             vfcId = vfcVideo.requestVideoFrameCallback(onVfc);
           }
         }
         armWatchdog();
-      }, 220);
+      }, 150);
     };
     armWatchdog();
   } else {

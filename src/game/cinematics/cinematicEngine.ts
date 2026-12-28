@@ -14,6 +14,7 @@ export type CinematicCueId =
   | 'toss_ceremony'
   | 'team_walkout'
   | 'batsman_walkout'
+  | 'batter_crossing'
   | 'bowler_intro'
   | 'boundary_four'
   | 'boundary_six'
@@ -76,6 +77,13 @@ export const CINEMATIC_CUE_SPECS: Record<CinematicCueId, CinematicCueSpec> = {
     skippable: true,
     blocking: true,
     label: 'Openers & Bowler',
+  },
+  batter_crossing: {
+    id: 'batter_crossing',
+    durationSec: 5.2,
+    skippable: true,
+    blocking: true,
+    label: 'New Batter',
   },
   bowler_intro: {
     id: 'bowler_intro',
@@ -512,6 +520,19 @@ export function sampleCinematicCamera(
         pos: [lerp(-5.6, -4.4, e), lerp(1.9, 1.75, e), lerp(14.5, 11.2, e)],
         lookAt: [0.0, 1.12, lerp(23.0, 17.5, e)],
         fov: 40 + portraitBoost,
+      };
+    }
+    case 'batter_crossing': {
+      // Classic TV broadcast side-3/4 shot framing the out batter walking off past the incoming batter
+      const isPortrait = aspect < 0.8;
+      return {
+        pos: [
+          isPortrait ? -7.2 : -5.8,
+          isPortrait ? 1.85 : 1.65,
+          lerp(18.6, 21.8, e),
+        ],
+        lookAt: [0.0, 1.08, lerp(19.6, 20.8, e)],
+        fov: (isPortrait ? 44 : 40) + portraitBoost * 0.25,
       };
     }
     case 'bowler_intro': {

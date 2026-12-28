@@ -1,7 +1,9 @@
 import { STADIUMS, TEAMS, formatOvers, getStadium, getTeam } from './data';
+import { normalizeDifficulty } from './difficulty';
 import { getSquadBatter, getSquadBowlerRotation, getTeamSquad } from './squads';
 import type {
   BallRecord,
+  Difficulty,
   MatchResultSummary,
   StadiumId,
   TournamentFixture,
@@ -73,6 +75,20 @@ export const TOURNAMENT_FORMAT_LIST: TournamentFormatConfig[] = [
   TOURNAMENT_FORMATS.t20_wc,
   TOURNAMENT_FORMATS.knockout_cup,
 ];
+
+export const TOURNAMENT_OVER_PRESETS: readonly number[] = [2, 5, 10, 20, 50] as const;
+
+export function getTournamentWicketsLimit(overs: number): number {
+  const safeOvers = Math.max(1, Math.min(50, Math.round(overs)));
+  if (safeOvers <= 2) return 4;
+  if (safeOvers <= 5) return 6;
+  return 10;
+}
+
+export interface CreateTournamentOptions {
+  overs?: number;
+  difficulty?: Difficulty;
+}
 
 export interface RecordedMatchPayload {
   scoreA: TournamentInningsScore;
@@ -164,10 +180,18 @@ function prioritizePlayerInRoundOne(
 export function createNewTournament(
   formatId: TournamentFormatId,
   playerTeamId: string,
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  options?: CreateTournamentOptions
 ): TournamentState {
   const fmt = TOURNAMENT_FORMATS[formatId];
   const validPlayer = getTeam(playerTeamId).id;
+  const chosenOvers =
+    typeof options?.overs === 'number' && Number.isFinite(options.overs) && options.overs >= 1
+      ? Math.max(1, Math.min(50, Math.round(options.overs)))
+      : fmt.overs;
+  const chosenWicketsLimit =
+    chosenOvers === fmt.overs ? fmt.wicketsLimit : getTournamentWicketsLimit(chosenOvers);
+  const chosenDifficulty = options?.difficulty ? normalizeDifficulty(options.difficulty) : undefined;
   const allTeamIds = TEAMS.map((t) => t.id);
 
   const fixtures: TournamentFixture[] = [];
@@ -455,8 +479,9 @@ export function createNewTournament(
     version: TOURNAMENT_SCHEMA_VERSION,
     formatId,
     name: fmt.name,
-    overs: fmt.overs,
-    wicketsLimit: fmt.wicketsLimit,
+    overs: chosenOvers,
+    wicketsLimit: chosenWicketsLimit,
+    ...(chosenDifficulty ? { difficulty: chosenDifficulty } : {}),
     playerTeamId: validPlayer,
     participantTeamIds,
     groups,

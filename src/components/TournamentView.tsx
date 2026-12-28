@@ -9,6 +9,7 @@ import {
   Trophy,
 } from 'lucide-react';
 import { getStadium, getTeam } from '../game/data';
+import { DIFFICULTY_LABELS } from '../game/difficulty';
 import {
   computeMatchResumeDisplay,
   isSavedMatchForFixture,
@@ -23,6 +24,7 @@ import {
   isUserMatch,
 } from '../game/tournamentEngine';
 import type {
+  Difficulty,
   SavedInProgressMatch,
   TournamentFixture,
   TournamentFormatId,
@@ -43,8 +45,13 @@ interface TournamentViewProps {
   savedActiveMatch?: SavedInProgressMatch | null;
   screenMode: 'select' | 'dashboard';
   defaultTeamId: string;
+  defaultDifficulty?: Difficulty;
   onChangeScreenMode: (mode: 'select' | 'dashboard') => void;
-  onStartTournament: (formatId: TournamentFormatId, playerTeamId: string) => void;
+  onStartTournament: (
+    formatId: TournamentFormatId,
+    playerTeamId: string,
+    options: { overs: number; difficulty: Difficulty }
+  ) => void;
   onPlayMatch: (fixture: TournamentFixture) => void;
   onContinueMatch?: (fixture: TournamentFixture) => void;
   onSimulateMatch: (fixtureId: string) => void;
@@ -58,6 +65,7 @@ export function TournamentView({
   savedActiveMatch,
   screenMode,
   defaultTeamId,
+  defaultDifficulty = 'medium',
   onChangeScreenMode,
   onStartTournament,
   onPlayMatch,
@@ -91,6 +99,7 @@ export function TournamentView({
         savedTournament={tournament}
         savedActiveMatch={savedActiveMatch}
         defaultTeamId={defaultTeamId}
+        defaultDifficulty={defaultDifficulty}
         onResumeSaved={() => {
           onChangeScreenMode('dashboard');
           if (tournament?.stage === 'COMPLETED') {
@@ -105,9 +114,9 @@ export function TournamentView({
             : undefined
         }
         onAbandonSaved={onAbandonSaved}
-        onStartNew={(fmt, teamId) => {
+        onStartNew={(fmt, teamId, options) => {
           setActiveTab('overview');
-          onStartTournament(fmt, teamId);
+          onStartTournament(fmt, teamId, options);
         }}
         onBackToMenu={onBackToMenu}
       />
@@ -394,49 +403,56 @@ export function TournamentView({
             TOURNAMENT PROGRESS
           </h3>
 
-          <div className="relative px-2 pt-1">
-            {/* Connecting horizontal track */}
-            <div className="absolute left-12 right-12 top-[52px] h-px bg-slate-500/45" />
-
-            <div className="grid grid-cols-3 gap-2 relative z-10">
+          <div className="px-1 pt-1">
+            {/* Label Row */}
+            <div className="grid grid-cols-3 gap-2 mb-2">
               {stageNodes.map((node) => (
-                <div key={node.id} className="flex flex-col items-center text-center">
-                  <div
-                    className={`text-[11px] font-bold leading-tight min-h-[30px] flex flex-col justify-end mb-2 ${
-                      node.active
-                        ? 'text-[#FFC20F]'
-                        : node.done
-                          ? 'text-emerald-300'
-                          : 'text-slate-200'
-                    }`}
-                  >
-                    <span>{node.label}</span>
-                    {node.sub && <span className="font-mono-num text-[10px]">{node.sub}</span>}
-                  </div>
-
-                  {node.isFinal ? (
-                    <div
-                      className={`w-11 h-11 rounded-full flex items-center justify-center border ${
-                        node.active || node.done
-                          ? 'border-[#FFC20F] bg-[#FFC20F]/20 shadow-[0_0_16px_rgba(255,194,15,0.45)]'
-                          : 'border-white/30 bg-[#0A152A]'
-                      }`}
-                    >
-                      <Trophy className="w-6 h-6 text-[#FFE066]" />
-                    </div>
-                  ) : node.active ? (
-                    <div className="w-7 h-7 mt-2 rounded-full border-2 border-[#FFC20F] bg-[#FFC20F]/25 flex items-center justify-center shadow-[0_0_18px_rgba(255,194,15,0.75)]">
-                      <span className="w-3.5 h-3.5 rounded-full bg-gradient-to-b from-[#FFF3C4] to-[#FFC20F]" />
-                    </div>
-                  ) : node.done ? (
-                    <div className="w-6 h-6 mt-2.5 rounded-full border-2 border-emerald-400 bg-emerald-400/25 flex items-center justify-center">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
-                    </div>
-                  ) : (
-                    <div className="w-6 h-6 mt-2.5 rounded-full border border-slate-400/60 bg-[#09142B]" />
-                  )}
+                <div
+                  key={`label-${node.id}`}
+                  className={`text-[11px] font-bold leading-tight min-h-[30px] flex flex-col items-center justify-end text-center ${
+                    node.active
+                      ? 'text-[#FFC20F]'
+                      : node.done
+                        ? 'text-emerald-300'
+                        : 'text-slate-200'
+                  }`}
+                >
+                  <span>{node.label}</span>
+                  {node.sub && <span className="font-mono-num text-[10px]">{node.sub}</span>}
                 </div>
               ))}
+            </div>
+
+            {/* Circle Row with centered connecting line (never drifts when labels wrap) */}
+            <div className="relative h-11">
+              <div className="absolute left-[16.67%] right-[16.67%] top-1/2 -translate-y-1/2 h-px bg-slate-500/45" />
+              <div className="grid grid-cols-3 gap-2 h-full relative z-10">
+                {stageNodes.map((node) => (
+                  <div key={`node-${node.id}`} className="flex items-center justify-center">
+                    {node.isFinal ? (
+                      <div
+                        className={`w-11 h-11 rounded-full flex items-center justify-center border ${
+                          node.active || node.done
+                            ? 'border-[#FFC20F] bg-[#FFC20F]/20 shadow-[0_0_16px_rgba(255,194,15,0.45)]'
+                            : 'border-white/30 bg-[#0A152A]'
+                        }`}
+                      >
+                        <Trophy className="w-6 h-6 text-[#FFE066]" />
+                      </div>
+                    ) : node.active ? (
+                      <div className="w-7 h-7 rounded-full border-2 border-[#FFC20F] bg-[#FFC20F]/25 flex items-center justify-center shadow-[0_0_18px_rgba(255,194,15,0.75)]">
+                        <span className="w-3.5 h-3.5 rounded-full bg-gradient-to-b from-[#FFF3C4] to-[#FFC20F]" />
+                      </div>
+                    ) : node.done ? (
+                      <div className="w-6 h-6 rounded-full border-2 border-emerald-400 bg-emerald-400/25 flex items-center justify-center">
+                        <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                      </div>
+                    ) : (
+                      <div className="w-6 h-6 rounded-full border border-slate-400/60 bg-[#09142B]" />
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           </div>
 
@@ -570,7 +586,7 @@ export function TournamentView({
     <div className="min-h-[var(--app-height,100dvh)] bg-gradient-to-b from-[#081533] via-[#060E21] to-[#040914] text-slate-100 pb-safe">
       {/* Broadcast Top Header + 5-Tab Bar */}
       <header className="sticky top-0 z-30 bg-[#071128]/95 backdrop-blur-md border-b border-white/10 pt-safe">
-        <div className="max-w-md mx-auto px-2.5 h-13 flex items-center justify-between gap-2">
+        <div className="max-w-md mx-auto px-2 min-h-[54px] py-1.5 flex items-center gap-2">
           <button
             type="button"
             aria-label="Back to Menu"
@@ -581,14 +597,13 @@ export function TournamentView({
           </button>
 
           <div className="flex-1 min-w-0">
-            <h1 className="font-display text-2xl text-white tracking-wider leading-none uppercase truncate">
+            <h1 className="font-display text-[22px] sm:text-2xl text-white tracking-wider leading-none uppercase truncate">
               {tournament.name}
             </h1>
+            <div className="mt-0.5 font-mono-num text-[10px] font-semibold text-[#FFE066] uppercase tracking-wider truncate">
+              {tournament.overs} OV · {DIFFICULTY_LABELS[tournament.difficulty ?? defaultDifficulty]} · Auto Saved
+            </div>
           </div>
-
-          <span className="px-2.5 py-1 rounded-full border border-[#FFC20F]/75 bg-[#1B170A] font-mono-num text-[10px] font-bold text-[#FFE066] uppercase tracking-wider shrink-0 shadow-[0_0_12px_rgba(255,194,15,0.2)]">
-            {tournament.overs} OVERS · AUTO SAVED
-          </span>
         </div>
 
         {/* 5-Tab Navigation Bar */}
@@ -600,7 +615,7 @@ export function TournamentView({
                 key={tab.id}
                 type="button"
                 {...fastTap(() => setActiveTab(tab.id))}
-                className={`min-h-[42px] py-2 flex items-center justify-center gap-1 text-xs font-semibold tracking-tight transition-colors relative cursor-pointer ${
+                className={`min-h-[42px] py-2 px-0.5 flex items-center justify-center gap-0.5 text-[11px] sm:text-xs font-semibold tracking-tight transition-colors relative cursor-pointer ${
                   isActive
                     ? 'text-[#FFC20F]'
                     : tab.locked
@@ -611,7 +626,7 @@ export function TournamentView({
                 <span className="truncate">{tab.label}</span>
                 {tab.locked && <Lock className="w-2.5 h-2.5 text-slate-500 shrink-0" />}
                 {isActive && (
-                  <span className="absolute bottom-0 inset-x-1.5 h-[2.5px] rounded-full bg-[#FFC20F]" />
+                  <span className="absolute bottom-0 inset-x-1 h-[2.5px] rounded-full bg-[#FFC20F]" />
                 )}
               </button>
             );

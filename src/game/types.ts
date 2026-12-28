@@ -364,6 +364,7 @@ export interface TournamentState {
   name: string;
   overs: number;
   wicketsLimit: number;
+  difficulty?: Difficulty;
   playerTeamId: string;
   participantTeamIds: string[];
   groups: Record<string, string[]>; // e.g. { ALL: [...] } or { A: [...], B: [...] }

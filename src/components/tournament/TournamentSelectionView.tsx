@@ -7,12 +7,19 @@ import {
   Trophy,
 } from 'lucide-react';
 import { TEAMS, getTeam } from '../../game/data';
+import { DIFFICULTY_LABELS, DIFFICULTY_ORDER } from '../../game/difficulty';
 import {
   computeMatchResumeDisplay,
   isSavedMatchForTournament,
 } from '../../game/matchPersistence';
-import { TOURNAMENT_FORMATS, TOURNAMENT_FORMAT_LIST } from '../../game/tournamentEngine';
+import {
+  TOURNAMENT_FORMATS,
+  TOURNAMENT_FORMAT_LIST,
+  TOURNAMENT_OVER_PRESETS,
+  getTournamentWicketsLimit,
+} from '../../game/tournamentEngine';
 import type {
+  Difficulty,
   SavedInProgressMatch,
   TournamentFormatId,
   TournamentState,
@@ -24,10 +31,15 @@ interface TournamentSelectionViewProps {
   savedTournament: TournamentState | null;
   savedActiveMatch?: SavedInProgressMatch | null;
   defaultTeamId: string;
+  defaultDifficulty?: Difficulty;
   onResumeSaved: () => void;
   onContinueMatch?: () => void;
   onAbandonSaved: () => void;
-  onStartNew: (formatId: TournamentFormatId, playerTeamId: string) => void;
+  onStartNew: (
+    formatId: TournamentFormatId,
+    playerTeamId: string,
+    options: { overs: number; difficulty: Difficulty }
+  ) => void;
   onBackToMenu: () => void;
 }
 
@@ -35,14 +47,20 @@ export function TournamentSelectionView({
   savedTournament,
   savedActiveMatch,
   defaultTeamId,
+  defaultDifficulty = 'medium',
   onResumeSaved,
   onContinueMatch,
   onAbandonSaved,
   onStartNew,
   onBackToMenu,
 }: TournamentSelectionViewProps) {
-  const [selectedFormat, setSelectedFormat] = useState<TournamentFormatId>(
-    savedTournament?.formatId ?? 'odi_wc'
+  const initialFormat: TournamentFormatId = savedTournament?.formatId ?? 'odi_wc';
+  const [selectedFormat, setSelectedFormat] = useState<TournamentFormatId>(initialFormat);
+  const [selectedOvers, setSelectedOvers] = useState<number>(
+    savedTournament?.overs ?? TOURNAMENT_FORMATS[initialFormat].overs
+  );
+  const [selectedDifficulty, setSelectedDifficulty] = useState<Difficulty>(
+    savedTournament?.difficulty ?? defaultDifficulty
   );
   const [selectedTeamId, setSelectedTeamId] = useState<string>(
     savedTournament?.playerTeamId ?? defaultTeamId
@@ -54,6 +72,10 @@ export function TournamentSelectionView({
   const activeMatchValid = isSavedMatchForTournament(savedActiveMatch, savedTournament);
   const matchDisplay = activeMatchValid ? computeMatchResumeDisplay(savedActiveMatch) : null;
   const selectedTeam = getTeam(selectedTeamId);
+  const effectiveWicketsLimit =
+    selectedOvers === activeFormat.overs
+      ? activeFormat.wicketsLimit
+      : getTournamentWicketsLimit(selectedOvers);
 
   const handleStartClick = () => {
     if (savedTournament && savedTournament.stage !== 'COMPLETED' && !confirmReplace) {
@@ -61,7 +83,10 @@ export function TournamentSelectionView({
       return;
     }
     setConfirmReplace(false);
-    onStartNew(selectedFormat, selectedTeamId);
+    onStartNew(selectedFormat, selectedTeamId, {
+      overs: selectedOvers,
+      difficulty: selectedDifficulty,
+    });
   };
 
   return (
@@ -153,7 +178,7 @@ export function TournamentSelectionView({
             CHOOSE TOURNAMENT FORMAT
           </h2>
 
-          <div className="space-y-3.5">
+          <div className="space-y-4">
             {TOURNAMENT_FORMAT_LIST.map((fmt) => {
               const isSelected = selectedFormat === fmt.id;
               return (
@@ -162,30 +187,27 @@ export function TournamentSelectionView({
                     type="button"
                     {...fastTap(() => {
                       setSelectedFormat(fmt.id);
+                      setSelectedOvers(fmt.overs);
                       setConfirmReplace(false);
                     })}
-                    className={`w-full rounded-xl border px-4 py-3.5 transition-all cursor-pointer relative overflow-hidden ${
+                    className={`w-full rounded-xl border px-3.5 sm:px-4 py-3.5 transition-all cursor-pointer relative overflow-hidden ${
                       isSelected
                         ? 'border-[#FFC20F] bg-gradient-to-br from-[#231D0F] via-[#121B2E] to-[#080F1D] shadow-[0_0_24px_rgba(255,194,15,0.22)] pb-5'
                         : 'border-white/15 bg-gradient-to-br from-[#0F1E3B] via-[#0B162C] to-[#081021] hover:border-white/30'
                     }`}
                   >
-                    <div
-                      className={`flex items-center gap-3 ${
-                        isSelected ? 'justify-center' : 'justify-center'
-                      }`}
-                    >
+                    <div className="flex items-center justify-center gap-3 min-w-0">
                       {isSelected && (
-                        <div className="w-10 h-10 rounded-xl bg-[#FFC20F]/12 border border-[#FFC20F]/35 flex items-center justify-center shrink-0">
-                          <Trophy className="w-6 h-6 text-[#FFC20F]" />
+                        <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#FFC20F]/12 border border-[#FFC20F]/35 flex items-center justify-center shrink-0">
+                          <Trophy className="w-5 h-5 sm:w-6 sm:h-6 text-[#FFC20F]" />
                         </div>
                       )}
-                      <div className={isSelected ? 'text-left' : 'text-center'}>
-                        <h3 className="font-display text-2xl sm:text-[26px] text-white tracking-wider leading-none uppercase">
+                      <div className={isSelected ? 'text-left min-w-0' : 'text-center min-w-0'}>
+                        <h3 className="font-display text-[22px] sm:text-[26px] text-white tracking-wider leading-none uppercase truncate">
                           {fmt.name}
                         </h3>
                         <p className="text-[11px] sm:text-xs text-slate-300 mt-1">
-                          {fmt.overs} Overs · {fmt.subtitle}
+                          {isSelected ? selectedOvers : fmt.overs} Overs · {fmt.subtitle}
                         </p>
                       </div>
                     </div>
@@ -202,13 +224,82 @@ export function TournamentSelectionView({
           </div>
         </section>
 
+        {/* Match Settings: Overs & Difficulty for ALL tournament formats */}
+        <section className="rounded-xl border border-white/15 bg-[#09142A]/90 p-3.5 space-y-3.5">
+          <div>
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <h2 className="font-display text-lg tracking-[0.06em] text-white uppercase leading-none">
+                OVERS PER INNINGS
+              </h2>
+              <span className="text-[11px] font-mono-num font-bold text-[#FFC20F] shrink-0">
+                {selectedOvers} OV · {effectiveWicketsLimit} WKTS
+              </span>
+            </div>
+            <div className="grid grid-cols-5 gap-1.5">
+              {TOURNAMENT_OVER_PRESETS.map((ov) => {
+                const active = selectedOvers === ov;
+                return (
+                  <button
+                    key={ov}
+                    type="button"
+                    {...fastTap(() => {
+                      setSelectedOvers(ov);
+                      setConfirmReplace(false);
+                    })}
+                    className={`min-h-[42px] rounded-xl font-mono-num text-xs font-bold border transition-colors cursor-pointer flex items-center justify-center ${
+                      active
+                        ? 'bg-[#FFC20F] border-[#FFC20F] text-[#081021] shadow-[0_0_12px_rgba(255,194,15,0.28)]'
+                        : 'bg-[#071124] border-white/14 text-slate-200 hover:border-white/30'
+                    }`}
+                  >
+                    {ov}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="pt-2.5 border-t border-white/10">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <h2 className="font-display text-lg tracking-[0.06em] text-white uppercase leading-none">
+                DIFFICULTY
+              </h2>
+              <span className="text-[11px] font-mono-num font-bold uppercase text-[#FFC20F] shrink-0">
+                {DIFFICULTY_LABELS[selectedDifficulty]}
+              </span>
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {DIFFICULTY_ORDER.map((diff) => {
+                const active = selectedDifficulty === diff;
+                return (
+                  <button
+                    key={diff}
+                    type="button"
+                    {...fastTap(() => {
+                      setSelectedDifficulty(diff);
+                      setConfirmReplace(false);
+                    })}
+                    className={`min-h-[42px] px-1 rounded-xl text-[11px] font-bold border transition-colors cursor-pointer flex items-center justify-center ${
+                      active
+                        ? 'bg-[#FFC20F] border-[#FFC20F] text-[#081021] shadow-[0_0_12px_rgba(255,194,15,0.28)]'
+                        : 'bg-[#071124] border-white/14 text-slate-200 hover:border-white/30'
+                    }`}
+                  >
+                    {DIFFICULTY_LABELS[diff]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </section>
+
         {/* Team Selection Horizontal Strip */}
-        <section className="space-y-2 pt-1">
-          <div className="flex items-center justify-between">
-            <h2 className="font-display text-lg tracking-[0.06em] text-white uppercase">
+        <section className="space-y-2 pt-0.5">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="font-display text-lg tracking-[0.06em] text-white uppercase shrink-0">
               SELECT YOUR TEAM
             </h2>
-            <span className="text-[11px] font-mono-num text-[#FFC20F]">
+            <span className="text-[11px] font-mono-num text-[#FFC20F] truncate">
               {selectedTeam.name} · OVR {selectedTeam.rating}
             </span>
           </div>

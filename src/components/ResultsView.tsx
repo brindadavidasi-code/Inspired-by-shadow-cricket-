@@ -268,7 +268,7 @@ export function ResultsView({
   );
 
   return (
-    <div className="min-h-[var(--app-height,100dvh)] bg-[#060E1F] text-white px-safe pt-safe pb-safe sm:px-8 py-4 sm:py-8 max-w-5xl mx-auto">
+    <div className="min-h-[var(--app-height,100dvh)] bg-[#060E1F] text-white px-safe sm:px-8 pt-safe pb-safe max-w-5xl mx-auto">
       {/* BROADCAST RESULT HERO CARD */}
       <div className="rounded-3xl border border-[#F5C542]/35 bg-[#081226] overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.65)] ng-fade-up">
         <div className="relative h-44 sm:h-52">
@@ -281,12 +281,14 @@ export function ResultsView({
           <div className="absolute inset-0 bg-gradient-to-t from-[#081226] via-[#081226]/72 to-[#060E1F]/35" />
 
           <div className="absolute top-3 left-4 right-4 flex items-center justify-between gap-2 text-[10px] sm:text-xs font-mono-num">
-            <span className="inline-flex items-center gap-1.5 text-slate-200">
-              <MapPin className="w-3.5 h-3.5 text-[#F5C542]" />
-              {stadium.name} · {stadium.city}
+            <span className="inline-flex items-center gap-1.5 text-slate-200 min-w-0 truncate">
+              <MapPin className="w-3.5 h-3.5 text-[#F5C542] shrink-0" />
+              <span className="truncate">
+                {stadium.name} · {stadium.city}
+              </span>
             </span>
             {result.earnedNewRecord && (
-              <span className="px-2 py-0.5 rounded bg-[#F5C542] text-[#060E1F] font-extrabold uppercase tracking-wider">
+              <span className="px-2 py-0.5 rounded bg-[#F5C542] text-[#060E1F] font-extrabold uppercase tracking-wider shrink-0">
                 New High Score
               </span>
             )}

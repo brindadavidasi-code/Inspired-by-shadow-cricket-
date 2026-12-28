@@ -200,6 +200,12 @@ export function CalibrationOverlay({
               });
           });
 
+        // Warm up MediaPipe pose landmarker in parallel with camera startup to cut detection delay by 1-3s
+        const landmarkerPromise = initPoseLandmarker();
+        landmarkerPromise.catch(() => {
+          // Handled below if camera startup succeeds and awaits it
+        });
+
         const stream = await withTimeout(
           navigator.mediaDevices.getUserMedia({
             video: {
@@ -224,7 +230,7 @@ export function CalibrationOverlay({
           await withTimeout(videoRef.current.play(), 'Camera video playback');
         }
 
-        const landmarker = await withTimeout(initPoseLandmarker(), 'Body pose tracker');
+        const landmarker = await withTimeout(landmarkerPromise, 'Body pose tracker');
         if (cancelled || !videoRef.current) return;
 
         setPermissionState('granted');
@@ -658,7 +664,7 @@ export function CalibrationOverlay({
           {status === 'active' && (
             <div className="absolute inset-x-0 bottom-4 flex justify-center px-4 pointer-events-none">
               <div
-                className={`px-4 py-2 rounded-lg text-sm font-semibold backdrop-blur-md border ${
+                className={`px-3.5 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-semibold text-center backdrop-blur-md border ${
                   check.allReady
                     ? 'bg-[#0B2314]/90 border-[#78FF06] text-[#78FF06]'
                     : 'bg-[#090F1B]/86 border-white/15 text-white'

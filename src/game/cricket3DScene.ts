@@ -3336,8 +3336,12 @@ export function createCricket3DScene(
 
     const isIdle = signal === 'idle';
     const breath = Math.sin(nowS * 1.65);
-    umpire.skeleton.spine.rotation.x = isIdle ? breath * 0.018 : 0;
+    umpire.skeleton.spine.rotation.set(isIdle ? breath * 0.018 : 0, 0, 0);
     umpire.skeleton.head.rotation.y = isIdle ? Math.sin(nowS * 0.72) * 0.085 : 0;
+    umpire.skeleton.thighL.rotation.set(0, 0, 0);
+    umpire.skeleton.thighR.rotation.set(0, 0, 0);
+    umpire.skeleton.kneeL.rotation.set(0, 0, 0);
+    umpire.skeleton.kneeR.rotation.set(0, 0, 0);
     umpire.leftArmPivot.rotation.set(isIdle ? breath * 0.02 : 0, lY, lZ);
     umpire.rightArmPivot.rotation.set(isIdle ? -breath * 0.02 : rX, rY, rZ);
     umpire.skeleton.forearmL.rotation.set(lElbowX, 0, 0);
@@ -4291,9 +4295,19 @@ export function createCricket3DScene(
         const spacing = 1.28;
         const strideBase = Math.sin(t * Math.PI * 10);
 
+        const umpStride = Math.sin(t * Math.PI * 10 - 0.55);
         umpire.root.visible = true;
-        umpire.root.position.set(0.55, Math.abs(strideBase) * 0.02, leadZ + 1.85);
+        umpire.root.position.set(0.55, Math.abs(umpStride) * 0.026, leadZ + 1.85);
         umpire.root.rotation.y = 0;
+        umpire.skeleton.thighL.rotation.x = umpStride * 0.34;
+        umpire.skeleton.thighR.rotation.x = -umpStride * 0.34;
+        umpire.skeleton.kneeL.rotation.x = Math.max(0.05, -umpStride * 0.36);
+        umpire.skeleton.kneeR.rotation.x = Math.max(0.05, umpStride * 0.36);
+        umpire.leftArmPivot.rotation.set(-umpStride * 0.24, 0, 0.08);
+        umpire.rightArmPivot.rotation.set(umpStride * 0.24, 0, -0.08);
+        umpire.skeleton.forearmL.rotation.set(-0.14 - Math.max(0, umpStride) * 0.2, 0, 0);
+        umpire.skeleton.forearmR.rotation.set(-0.14 - Math.max(0, -umpStride) * 0.2, 0, 0);
+        umpire.skeleton.spine.rotation.set(0.03, umpStride * 0.04, 0);
 
         // Slot 0: Bowler leading the single-file column
         bowler.root.visible = true;
@@ -4381,6 +4395,73 @@ export function createCricket3DScene(
         nonStriker.rightLegPivot.rotation.x = -nsStride * 0.34;
         nonStriker.leftArmPivot.rotation.x = -nsStride * 0.22;
         nonStriker.rightArmPivot.rotation.x = nsStride * 0.22;
+      } else if (cinematicCue.id === 'batter_crossing') {
+        // Outgoing dismissed batter walks off toward pavilion (+Z) while the new incoming batter walks past them (-Z)
+        hideTrophyCelebrationProps();
+        tossCaptainHome.root.visible = false;
+        tossCaptainAway.root.visible = false;
+        tossCoinGroup.visible = false;
+        tossCoinShadow.visible = false;
+        umpire.root.visible = true;
+        umpire.root.position.set(0, 0, umpireHomeZ);
+        umpire.root.rotation.y = 0;
+        wicketkeeper.root.visible = true;
+        bowler.root.visible = true;
+        bowler.root.position.set(0.64, 0, -15.2);
+        bowler.root.rotation.y = 0;
+
+        for (let i = 0; i < fielderActors.length; i++) {
+          const f = fielderActors[i];
+          const clap = i % 2 === 0 ? Math.abs(Math.sin(nowS * 6.5 + i * 0.9)) * 0.18 : 0;
+          f.root.visible = true;
+          f.root.position.set(f.baseX, 0, f.baseZ);
+          f.root.lookAt(0, 0, CREASE_Z);
+          f.skeleton.thighL.rotation.x = 0;
+          f.skeleton.thighR.rotation.x = 0;
+          f.skeleton.shoulderL.rotation.set(clap > 0 ? -0.78 : 0, 0, clap > 0 ? 0.18 - clap : 0);
+          f.skeleton.shoulderR.rotation.set(clap > 0 ? -0.78 : 0, 0, clap > 0 ? -0.18 + clap : 0);
+        }
+
+        const walkEase = t * t * (3 - 2 * t);
+        const outZ = THREE.MathUtils.lerp(14.0, 26.4, walkEase);
+        const inZ = THREE.MathUtils.lerp(26.4, 14.0, walkEase);
+        const outStride = Math.sin(t * Math.PI * 4.8);
+        const inStride = Math.sin(t * Math.PI * 5.2 + 0.6);
+        const crossWindow = Math.max(0, 1 - Math.abs(t - 0.5) / 0.22);
+
+        // Dismissed batter walking OFF toward the boundary (+Z), slightly downcast
+        strikerActor.root.visible = true;
+        strikerActor.root.position.set(-0.82, Math.abs(outStride) * 0.022, outZ);
+        strikerActor.root.rotation.set(0, 0, 0);
+        strikerActor.batPivot.rotation.set(0.35, 0, 0);
+        if (glbRest) {
+          strikerActor.skeleton.thighL.rotation.set(outStride * 0.28, 0, glbRest.thighL.z);
+          strikerActor.skeleton.thighR.rotation.set(-outStride * 0.28, 0, glbRest.thighR.z);
+          strikerActor.skeleton.kneeL.rotation.x = Math.max(0.04, -outStride * 0.30);
+          strikerActor.skeleton.kneeR.rotation.x = Math.max(0.04, outStride * 0.30);
+          strikerActor.skeleton.spine.rotation.set(0.11, 0, 0);
+          strikerActor.skeleton.head.rotation.set(0.16, crossWindow * 0.24, 0);
+          strikerActor.skeleton.shoulderL.rotation.set(-outStride * 0.16, 0, 0.08);
+          strikerActor.skeleton.shoulderR.rotation.set(outStride * 0.14 + 0.18, 0, -0.08);
+        } else {
+          strikerActor.skeleton.thighL.rotation.x = outStride * 0.28;
+          strikerActor.skeleton.thighR.rotation.x = -outStride * 0.28;
+          strikerActor.skeleton.spine.rotation.set(0.11, 0, 0);
+          strikerActor.skeleton.head.rotation.set(0.16, crossWindow * 0.24, 0);
+        }
+
+        // New incoming batter walking IN from the boundary (-Z), upright and focused
+        nonStriker.root.visible = true;
+        nonStriker.root.position.set(0.82, Math.abs(inStride) * 0.028, inZ);
+        nonStriker.root.rotation.set(0, Math.PI, 0);
+        nonStriker.leftLegPivot.rotation.x = inStride * 0.34;
+        nonStriker.rightLegPivot.rotation.x = -inStride * 0.34;
+        nonStriker.skeleton.kneeL.rotation.x = Math.max(0.04, -inStride * 0.36);
+        nonStriker.skeleton.kneeR.rotation.x = Math.max(0.04, inStride * 0.36);
+        nonStriker.leftArmPivot.rotation.set(-inStride * 0.24, 0, 0.06);
+        nonStriker.rightArmPivot.rotation.set(inStride * 0.20, 0, -0.06);
+        nonStriker.skeleton.spine.rotation.set(0.02, 0, 0);
+        nonStriker.skeleton.head.rotation.set(0, -crossWindow * 0.28, 0);
       } else if (cinematicCue.id === 'bowler_intro') {
         hideTrophyCelebrationProps();
         tossCaptainHome.root.visible = false;
@@ -5016,6 +5097,10 @@ export function createCricket3DScene(
       bowler.root.scale.setScalar(1);
       nonStriker.root.rotation.set(0, 0, 0);
       nonStriker.root.scale.setScalar(1);
+      nonStriker.skeleton.head.rotation.set(0, 0, 0);
+      nonStriker.skeleton.spine.rotation.set(0, 0, 0);
+      nonStriker.skeleton.kneeL.rotation.set(0, 0, 0);
+      nonStriker.skeleton.kneeR.rotation.set(0, 0, 0);
       strikerActor.root.rotation.set(0, Math.PI, 0);
       strikerActor.root.scale.setScalar(1);
       strikerActor.skeleton.head.rotation.set(0, 0, 0);
@@ -5043,8 +5128,12 @@ export function createCricket3DScene(
       }
     }
 
-    // Also keep squad/batsman walkout cleanly showing fielders & keeper when bowling
-    if (cinematicCue && !isPracticeScene && cinematicCue.id === 'batsman_walkout') {
+    // Also keep squad/batsman walkout and crossing scenes cleanly showing fielders & keeper
+    if (
+      cinematicCue &&
+      !isPracticeScene &&
+      (cinematicCue.id === 'batsman_walkout' || cinematicCue.id === 'batter_crossing')
+    ) {
       wicketkeeper.root.visible = true;
       nonStriker.root.visible = true;
       for (let i = 0; i < fielderActors.length; i++) {

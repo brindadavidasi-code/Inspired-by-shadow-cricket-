@@ -1,0 +1,1274 @@
+[
+  {
+    "id": "hi_pre_pod_01",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "stadium_opening",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_pre_match_stadium_opening_01",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_01_a.mp3",
+        "text": "अरे वाह, इस मैदान का नज़ारा तो देखने लायक है, दर्शक दीर्घा पूरी तरह खचाखच भरी हुई है!"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_01_b.mp3",
+        "text": "बिल्कुल सही कहा, इस पिच की दरारें देखकर लगता है कि शुरुआती ओवरों में तेज गेंदबाजों को मदद मिलेगी।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_01_c.mp3",
+        "text": "तो क्या कप्तान टॉس जीतकर पहले बल्लेबाजी का कठिन फैसला लेंगे, यह देखना बेहद दिलचस्प होने वाला है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_02",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "stadium_opening",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_pre_match_stadium_opening_02",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_02_a.mp3",
+        "text": "शाम के फ्लडलाइट्स जल चुके हैं और स्टेडियम के चारों तरफ गजब का उत्साह साफ महसूस हो रहा है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_02_b.mp3",
+        "text": "ओस की भूमिका इस मुकाबले में बहुत बड़ी होगी, इसलिए जो भी टीम टॉस जीतेगी वह पहले गेंदबाजी चुनेगी।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_02_c.mp3",
+        "text": "रोमांच अपने चरम पर है, बस कुछ ही पलों में दोनों टीमें मैदान पर उतरने वाली हैं।"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_03",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "pitch_report",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_pitch_report_03",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_03_a.mp3",
+        "text": "अरे जोसलिन, जरा इस हरी घास को तो देखिए! क्या यहाँ तेज गेंदबाजों को पहले ओवर से ही कहर बरपाने का मौका मिलेगा?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_03_b.mp3",
+        "text": "बिल्कुल सही कहा आपने! सतह पर नमी है, लेकिन यह घास सिर्फ दिखावा है; इसके नीचे की मिट्टी काफी सूखी और सख्त नजर आ रही है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_03_c.mp3",
+        "text": "यानि टॉस जीतकर पहले गेंदबाजी करना ही समझदारी होगी, ताकि इस शुरुआती नमी का पूरा फायदा उठाया जा सके, है ना?"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_04",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "pitch_report",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_pitch_report_04",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_04_a.mp3",
+        "text": "मौसम बिल्कुल सुहाना है, पर आसमान में बादलों का डेरा देखकर क्या कप्तान पहले गेंदबाजी का फैसला करने में जरा भी हिचकिचाएंगे?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_04_b.mp3",
+        "text": "हवा में स्विंग जरूर मिलेगी, मगर खेल आगे बढ़ने के साथ स्पिनर्स को इस पिच से बहुत ज्यादा टर्न और असमान उछाल मिलने वाला है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_04_c.mp3",
+        "text": "तो फिर पहली पारी में रन बनाना आसान नहीं होगा! जो भी कप्तान पहले बल्लेबाजी चुनेगा, उसे संभलकर ही कदम रखना होगा।"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_05",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "squad_intro",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_squad_intro_05",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_05_a.mp3",
+        "text": "अरे नितिन, मुकाबला शुरू होने से पहले इस टीम के संयोजन और बल्लेबाजी की गहराई पर नजर डालना बहुत जरूरी है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_05_b.mp3",
+        "text": "बिल्कुल सही कहा, मध्यक्रम में इनके पास ऐसे बल्लेबाज हैं जो पारी को संभाल सकते हैं और आखिरी ओवरों में तेजी ला सकते हैं।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_05_c.mp3",
+        "text": "और गेंदबाजी आक्रमण की बात करें, तो पावरप्ले और डेथ ओवरों के लिए कप्तान के पास वाकई बेहतरीन विकल्प मौजूद हैं।"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_06",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "squad_intro",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_squad_intro_06",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_06_a.mp3",
+        "text": "मैच से ठीक पहले इस पिच का मिजाज देखकर लगता है कि कप्तान को अपनी गेंदबाजी योजना में कुछ खास बदलाव करने होंगे।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_06_b.mp3",
+        "text": "सही फरमाया आपने, नई गेंद से स्विंग मिलने वाली है और शुरुआती ओवरों में विकेट निकालना इस टीम की सबसे बड़ी प्राथमिकता होगी।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_06_c.mp3",
+        "text": "यानि टॉस जीतकर पहले गेंदबाजी चुनना और सामने वाले बल्लेबाजों पर शुरुआती दबाव बनाना ही आज का सबसे सही फैसला रहेगा।"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_07",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "team_walkout",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_pre_match_team_walkout_07",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_07_a.mp3",
+        "text": "देखिए दर्शक कैसे झूम रहे हैं और खिलाड़ियों का यह दल मैदान पर उतर चुका है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_07_b.mp3",
+        "text": "बिल्कुल सही कहा, इस पिच की घास बता रही है कि शुरुआती ओवरों में गेंद बहुत स्विंग होगी।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_07_c.mp3",
+        "text": "कप्तान ने हुड्दल में सबको कस लिया है, अब खेल का रोमांच अपने चरम पर है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_08",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "team_walkout",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_pre_match_team_walkout_08",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_08_a.mp3",
+        "text": "अरे वाह, पूरा स्टेडियम गूंज उठा है क्योंकि फील्डिंग टीम अब घेरेबंदी की तैयारी में है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_08_b.mp3",
+        "text": "यह रणनीति बहुत शानदार है, स्लिप में फील्डर तैनात करके बल्लेबाज़ पर तुरंत दबाव बनाया जाएगा।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_08_c.mp3",
+        "text": "रोमांच अपने परवान पर है, बस पहली गेंद फेंके जाने का इंतज़ार अब खत्म होने वाला है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_09",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "batsman_walkout",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_batsman_walkout_09",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_09_a.mp3",
+        "text": "देखिए दोनों सलामी बल्लेबाज सीढ़ियां उतरकर मैदान की तरफ बढ़ते हुए, माहौल में एक अलग ही रोमांच है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_09_b.mp3",
+        "text": "बिल्कुल सही कहा, नई गेंद इस पिच पर हमेशा चुनौती रहती है और पहले ओवर से ही तकनीक पर परीक्षा होगी।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_09_c.mp3",
+        "text": "वही तो! गार्ड लेते ही इन दोनों को अपनी शांत मानसिकता दिखानी होगी ताकि शुरुआती स्विंग का असर कम हो सके।"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_10",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "batsman_walkout",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_batsman_walkout_10",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_10_a.mp3",
+        "text": "अरे एक सेकंड, नजारा देखिए! बल्लेबाज अब बीच मैदान पर पहुँच चुके हैं और हवा में हल्की ठंडक भी महसूस हो रही है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_10_b.mp3",
+        "text": "यह परिस्थिति तेज गेंदबाजों के पक्ष में जाती है, इसलिए शुरुआती दस ओवरों में पैर की मूवमेंट बेहद सटीक रखनी होगी।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_10_c.mp3",
+        "text": "और कप्तान का यह फैसला सही साबित होगा या नहीं, इसका पहला संकेत हमें क्रीज पर उतरते ही मिल जाएगा।"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_11",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "practice_intro",
+    "phase": [
+      "any"
+    ],
+    "pressure": [
+      "low"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_pre_match_practice_intro_11",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_11_a.mp3",
+        "text": "स्वागत है आप सभी का इस अभ्यास सत्र में, जहाँ बल्लेबाज नेट्स पर अपनी लय तलाश रहे हैं।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_11_b.mp3",
+        "text": "बिल्कुल सही कहा, इस पिच पर शुरुआती ओवरों में सीम मूवमेंट को भांपना बेहद अहम होने वाला है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_11_c.mp3",
+        "text": "अरे एक सेकंड, जरा उस डिफेंस को देखिए, टाइमिंग एकदम मक्खन जैसी नजर आ रही है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_pre_pod_12",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "practice_intro",
+    "phase": [
+      "any"
+    ],
+    "pressure": [
+      "low"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_pre_match_practice_intro_12",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_12_a.mp3",
+        "text": "सुप्रभात दोस्तों, मुकाबला शुरू होने से पहले खिलाड़ी अपनी तैयारियों को अंतिम रूप देने में जुटे हैं।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/pre_pod_12_b.mp3",
+        "text": "स्पॉट ऑन, यहाँ तेज गेंदबाजों को अपनी लेंथ और रिदम सेट करने का शानदार मौका मिल रहा है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/pre_pod_12_c.mp3",
+        "text": "मानना पड़ेगा, कप्तान की नजरें इस अभ्यास पर टिकी हैं ताकि सही प्लेइंग कॉम्बिनेशन चुना जा सके।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_01",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "bowler_spell",
+    "phase": [
+      "powerplay",
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_bowler_spell_01",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_01_a.mp3",
+        "text": "अरे नितिन, इस तेज गेंदबाज के रन-अप में हल्की सी गिरावट आई है, लय थोड़ी बिगड़ रही है क्या?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_01_b.mp3",
+        "text": "बिल्कुल सही पकड़े हैं। हाथ थोड़ा रुक कर चल रहा है, कलाई की पोजीशन भी अब पहले जैसी सीधी नहीं रही।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_01_c.mp3",
+        "text": "वही तो! कप्तान को तुरंत समझ जाना चाहिए और इस गेंदबाज को आराम देकर किसी और को लाना चाहिए।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_02",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "bowler_spell",
+    "phase": [
+      "powerplay",
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_bowler_spell_02",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_02_a.mp3",
+        "text": "जरा इस स्पिनर के हाथ को देखिए, गेंद को हवा में ज्यादा फ्लाइट दे रहे हैं और टर्न भी गजब मिल रहा है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_02_b.mp3",
+        "text": "शानदार अवलोकन! तभी तो बल्लेबाज क्रीज पर पूरी तरह असहज दिख रहा है, समझ ही नहीं आ रहा क्या करे।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_02_c.mp3",
+        "text": "वही तो कमाल है। अब स्लिप में एक और फील्डर बढ़ाना चाहिए, बल्लेबाज दबाव में गलती जरूर करेगा।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_03",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "batter_form",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_batter_form_03",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_03_a.mp3",
+        "text": "अरे जरा देखिए न इस बल्लेबाज को क्रीज पर कैसे बिल्कुल जम चुके हैं, पैर इतनी आसानी से चल रहे हैं।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_03_b.mp3",
+        "text": "बिल्कुल सही कहा आपने, लंबाई को इतनी जल्दी भांप रहे हैं कि शॉट खेलने के लिए काफी सारा समय मिल रहा है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_03_c.mp3",
+        "text": "और यही बात तो गेंदबाजों को परेशान कर रही है, सिंगल और डबल चुराकर स्कोरबोर्ड को लगातार चालू रखा है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_04",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "batter_form",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_batter_form_04",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_04_a.mp3",
+        "text": "एक बात गौर करने वाली है, इस बल्लेबाज का फुटवर्क आज पिछले कुछ मुकाबलों के मुकाबले काफी ज्यादा स्पष्ट नजर आ रहा है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_04_b.mp3",
+        "text": "सचमुच, गेंद की लाइन में आना और फिर रक्षात्मक तरीके से खेलना या गैप में धकेलना, दोनों में गजब का आत्मविश्वास दिख रहा है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_04_c.mp3",
+        "text": "कप्तान के लिए भी अब प्लान बदलना मजबूरी बन गया है क्योंकि ये जोड़ी मैदान के हर कोने से आसानी से रन बटोर रही है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_05",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "momentum_shift",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_between_ball_momentum_shift_05",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_05_a.mp3",
+        "text": "रुको जरा, यहाँ गौर करो! गेंदबाज ने एंगल बदला है और बल्लेबाज के पैर अब जमने नहीं दे रहा है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_05_b.mp3",
+        "text": "अरे वाह! यानी दबाव अब पूरी तरह से बल्लेबाजी टीम पर आ गया है, जिसे जोसेलीन ने बिल्कुल सही पकड़ा है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_05_c.mp3",
+        "text": "यही तो इस खेल का रोमांच है! कप्तान का यह बदलाव गेम का पासा पूरी तरह पलट चुका है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_06",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "momentum_shift",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_between_ball_momentum_shift_06",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_06_a.mp3",
+        "text": "अरे खेल का पूरा मिजाज बदल गया है इन पिछले दो ओवरों में, कप्तान ने जो फील्ड बदली थी उसने गजब का दबाव बना दिया है बल्लेबाजों पर।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_06_b.mp3",
+        "text": "बिल्कुल सही पकड़े हैं आप! वही तो मैं कह रहा था, अचानक से जो रन गति रुकी है, उसका पूरा श्रेय कप्तान की उस आक्रामक रणनीति को जाता है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_06_c.mp3",
+        "text": "वही तो बात है, अब इस बढ़ते दबाव का फायदा उठाने के लिए गेंदबाज को अपनी लेंथ थोड़ी और ऊपर रखनी होगी ताकि कोई गलती हो।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_07",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "field_restrictions",
+    "phase": [
+      "powerplay",
+      "middle"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_field_restrictions_07",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_07_a.mp3",
+        "text": "कप्तान ने तो अब घेरे के बाहर क्षेत्ररक्षकों को भेजकर बल्लेबाज पर दबाव बनाना शुरू कर दिया है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_07_b.mp3",
+        "text": "बिल्कुल सही रणनीति है, उन्होंने कवर्स पर बड़ा शॉट खेलने का निमंत्रण दिया है जो सूझबूझ भरा दांव है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_07_c.mp3",
+        "text": "यही तो इस खेल का रोमांच है, अब देखना होगा कि इस जाल में बल्लेबाज कैसे फंसता है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_08",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "field_restrictions",
+    "phase": [
+      "powerplay",
+      "middle"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_field_restrictions_08",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_08_a.mp3",
+        "text": "अरे एक सेकंड, जरा कप्तान के इस क्षेत्ररक्षण को देखिए, इन्होंने सीमा रेखा पर बड़ा अजीब बदलाव किया है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_08_b.mp3",
+        "text": "सच में, मिड-विकेट का क्षेत्ररक्षक थोड़ा पीछे है ताकि बड़े शॉट आसानी से रोके जा सकें।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_08_c.mp3",
+        "text": "हाँ, और इसी चक्कर में सिंगल आसानी से मिल रहे हैं, जो इस ओवर की चाल लग रही है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_09",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "powerplay_tactics",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_powerplay_tactics_09",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_09_a.mp3",
+        "text": "पावरप्ले के शुरुआती ओवरों में गेंद हवा में तैर रही है, कप्तान के लिए मैदान सजाना किसी चुनौती से कम नहीं है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_09_b.mp3",
+        "text": "बिल्कुल सही कहा, इस सतह पर नई गेंद से स्विंग मिल रही है, तो बल्लेबाजों को भी संभलकर ही खेलना होगा।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_09_c.mp3",
+        "text": "वही तो बात है! चौके बटोरे या विकेट बचाए रखें, इस दुविधा में दोनों बल्लेबाजों की परीक्षा आज हो रही है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_10",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "powerplay_tactics",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_powerplay_tactics_10",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_10_a.mp3",
+        "text": "अरे एक सेकंड, जरा क्षेत्ररक्षण को देखिए, तीस गज के घेरे के बाहर सिर्फ दो ही क्षेत्ररक्षक तैनात किए गए हैं।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_10_b.mp3",
+        "text": "इसका मतलब कप्तान चाहते हैं कि बल्लेबाज जोखिम उठाएं और हवा में शॉट खेलकर अपना विकेट जल्दी गंवा बैठें।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_10_c.mp3",
+        "text": "समझदारी इसी में है कि सिंगल डबल से रन जोड़े जाएं और ढीली गेंदों का ही इंतजार किया जाए।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_11",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "partnership",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_partnership_11",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_11_a.mp3",
+        "text": "देखिए न जिस तरह से यह जोड़ी मैदान पर दौड़ रही है, विपक्षी खेमे में थोड़ी घबराहट साफ दिख रही है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_11_b.mp3",
+        "text": "बिल्कुल सही कहा आपने, इनकी आपसी समझ गजब की है और ये खामोशी से सिंगल को डबल में बदल रहे हैं।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_11_c.mp3",
+        "text": "यही तो इस साझेदारी की खूबसूरती है, कोई बड़ा जोखिम नहीं और स्कोरबोर्ड लगातार और तेजी से आगे बढ़ रहा है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_12",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "partnership",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_partnership_12",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_12_a.mp3",
+        "text": "होल्ड ऑन, जरा इन दोनों बल्लेबाजों के बीच के तालमेल को देखिए, फील्डर को कोई मौका ही नहीं मिल रहा।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_12_b.mp3",
+        "text": "अरे बिल्कुल! एक बल्लेबाज लेग साइड खेलता है और दूसरा तुरंत भागने के लिए तैयार रहता है, क्या कमाल का कम्बीनेशन है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_12_c.mp3",
+        "text": "कप्तान और गेंदबाज दोनों अब परेशान दिख रहे हैं, क्योंकि इस जोड़ी ने मैदान पर पूरी तरह से अपना दबदबा बना लिया है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_13",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "chase_equation",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_chase_equation_13",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_13_a.mp3",
+        "text": "अरे बिल्कुल, इस दबाव में रन गति को संभालना और विकेट बचाना किसी चुनौती से कम नहीं है!"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_13_b.mp3",
+        "text": "मैदान की सतह अब धीमी हो रही है, इसलिए बल्लेबाजों को समझदारी से जोखिम उठाना होगा।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_13_c.mp3",
+        "text": "बिल्कुल सही बात है, कप्तान और मुख्य बल्लेबाज की यह साझेदारी ही इस रोमांचक मुकाबले की असली कुंजी है!"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_14",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "chase_equation",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_chase_equation_14",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_14_a.mp3",
+        "text": "गेंदबाज जिस तरह से कोण बदल रहे हैं, उससे इस लक्ष्य का पीछा करना बेहद कठिन होता जा रहा है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_14_b.mp3",
+        "text": "होल्ड ऑन, जरा देखिए तो सही! क्या इस कड़े समय में बड़े शॉट खेलने की कोई जरूरत है?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_14_c.mp3",
+        "text": "स्पॉट ऑन! स्ट्राइक रोटेट करना ही एकमात्र समझदारी भरा विकल्प है ताकि रन रेट काबू में रहे।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_15",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "final_overs",
+    "phase": [
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "climactic",
+    "cooldownGroup": "pod_between_ball_final_overs_15",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_15_a.mp3",
+        "text": "अरे कप्तान ने यहाँ चौंतीसवें ओवर में क्षेत्ररक्षण पूरी तरह से बदल दिया है, आपकी क्या राय है?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_15_b.mp3",
+        "text": "बिल्कुल सही सोचा है उन्होंने, बाउंड्री पर दो खिलाड़ियों को पीछे रखकर बल्लेबाज की ताकत छीन ली है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_15_c.mp3",
+        "text": "गजब की रणनीति है भाई, अब देखना होगा कि इस दबाव में बल्लेबाज कौन सा नया शॉट निकालता है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_16",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "final_overs",
+    "phase": [
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "climactic",
+    "cooldownGroup": "pod_between_ball_final_overs_16",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_16_a.mp3",
+        "text": "रुको जरा, पिच पर टप्पे पड़ने के बाद गेंद जिस तरह रुककर आ रही है, गेंदबाजों को यॉर्कर फेंकनी चाहिए।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_16_b.mp3",
+        "text": "अरे हाँ, धीमी कटर गेंदों ने पहले भी परेशान किया है, क्या इस बार वाइड यॉर्कर का जादू चलेगा?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_16_c.mp3",
+        "text": "वही तो सबसे बड़ा सवाल है, क्योंकि पैर निकालकर खेलने वाले बल्लेबाज के सामने यह जोखिम भरा होगा।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_17",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "drinks_break",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_drinks_break_17",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_17_a.mp3",
+        "text": "कूलर के ठंडी हवा के सामने खिलाड़ी आते हुए, यह ब्रेक दोनों खेमों के लिए अपनी रणनीति बदलने का सही मौका है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_17_b.mp3",
+        "text": "बिल्कुल सही, कोच ड्रेसिंग रूम से साफ संदेश दे रहे होंगे कि इस सूखी पिच पर रन बनाना आसान नहीं होने वाला।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_17_c.mp3",
+        "text": "यानी कप्तान साहब चाहेंगे कि अगले दस ओवरों में बाउंड्री से ज्यादा सिंगल पर ध्यान दिया जाए, सही कहा ना?"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_18",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "drinks_break",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_drinks_break_18",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_18_a.mp3",
+        "text": "अरे एक सेकंड, जरा देखिए उस छोर पर कोच साहब मैदान की तरफ इशारा करके कुछ खास समझा रहे हैं।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_18_b.mp3",
+        "text": "ओह हाँ! शायद इस ड्रिंक्स ब्रेक में वही मास्टरक्लास चल रही है कि स्पिनरों के खिलाफ कैसे पैर निकालकर खेलना है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_18_c.mp3",
+        "text": "वही तो, इस टर्न लेती हुई सतह पर अगर बल्लेबाज क्रीज पर टिक गए, तो खेल का पासा पूरी तरह पलट सकता है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_19",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "over_review",
+    "phase": [
+      "any"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_over_review_19",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_19_a.mp3",
+        "text": "शानदार ओवर की समाप्ति हो चुकी है, इस छह गेंदों के कड़े संघर्ष में बल्लेबाज ने पिच पर खुद को कैसे संभाला?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_19_b.mp3",
+        "text": "बिल्कुल सही कहा आपने, यहाँ गेंदबाज ने लगातार लेंथ को बदला और बल्लेबाज को अपने क्रीज से बाहर आने नहीं दिया।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_19_c.mp3",
+        "text": "अरे बिल्कुल, अब कप्तान को अगले ओवर में फील्डिंग में थोड़ा बदलाव करना होगा ताकि रन गति पर पूरी तरह लगाम लगे।"
+      }
+    ]
+  },
+  {
+    "id": "hi_btb_pod_20",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "over_review",
+    "phase": [
+      "any"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_over_review_20",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_20_a.mp3",
+        "text": "होल्ड ऑन, जरा उस आखिरी गेंद को देखिए, बल्लेबाज का फुटवर्क पूरी तरह से गलत था और वह बाल बाल बचा।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/btb_pod_20_b.mp3",
+        "text": "सचमुच, इस ओवर के दौरान मैदान पर काफी रोमांच देखने को मिला है, अब इस जोड़ी के खिलाफ क्या रणनीति होनी चाहिए?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/btb_pod_20_c.mp3",
+        "text": "स्पॉट ऑन! अब यॉर्कर का इस्तेमाल करना सबसे समझदारी भरा कदम होगा क्योंकि इस पिच पर गेंद रुक कर आ रही है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_extp_pod_01",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "over_complete",
+    "subType": "generic",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_over_complete_generic_01",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/extp_pod_01_a.mp3",
+        "text": "क्या ही कमाल का ओवर रहा है यह! बल्लेबाज और गेंदबाज के बीच की जंग देखने लायक थी।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/extp_pod_01_b.mp3",
+        "text": "बिल्कुल सही कहा आपने। गेंदबाज ने अपनी लाइन और लेंथ से बल्लेबाज को खुलकर खेलने का कोई मौका नहीं दिया।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/extp_pod_01_c.mp3",
+        "text": "अब कप्तान फील्ड में क्या नया बदलाव करेंगे, क्योंकि इस दबाव का फायदा उठाना बेहद जरूरी होगा।"
+      }
+    ]
+  },
+  {
+    "id": "hi_extp_pod_02",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "over_complete",
+    "subType": "generic",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_over_complete_generic_02",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/extp_pod_02_a.mp3",
+        "text": "एक बात गौर करने वाली है कि इस पिच पर गेंद पुरानी होने के बाद टर्न और ज्यादा मिलने लगी है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/extp_pod_02_b.mp3",
+        "text": "अरे बिल्कुल! तभी तो बल्लेबाज बैकफुट पर जाने के लिए मजबूर हो गया और रन बनाना मुश्किल हो गया।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/extp_pod_02_c.mp3",
+        "text": "अगले ओवर में स्पिनर को लाना ही एकमात्र विकल्प बचता है, खेल का रोमांच अब अपने चरम पर है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_extp_pod_03",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "situation",
+    "subType": "balanced",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "medium"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_situation_balanced_03",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/extp_pod_03_a.mp3",
+        "text": "दस ओवरों का खेल समाप्त हो चुका है और स्कोरबोर्ड पर स्थिति बिल्कुल बराबरी की नजर आती है।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/extp_pod_03_b.mp3",
+        "text": "मैं आपकी बात से पूरी तरह असहमत हूँ नितिन क्योंकि स्पिनर्स ने इस पिच पर शिकंजा कस लिया है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/extp_pod_03_c.mp3",
+        "text": "अरे मान लिया कि गेंद टर्न हो रही है मगर इस अनुभवी जोड़ी के सामने गेंदबाजी करना आसान नहीं होगा।"
+      }
+    ]
+  },
+  {
+    "id": "hi_extp_pod_04",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "situation",
+    "subType": "balanced",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "medium"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_situation_balanced_04",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/extp_pod_04_a.mp3",
+        "text": "जरा उस फील्ड प्लेसमेंट को गौर से देखिए कप्तान ने ऑफ साइड पर घेरा कितना मजबूत कर दिया है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/extp_pod_04_b.mp3",
+        "text": "बिल्कुल सही पकड़े हैं और मुझे लगता है कि यह चालाक रणनीति बल्लेबाजों को बड़ा शॉट खेलने पर मजबूर करेगी।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/extp_pod_04_c.mp3",
+        "text": "यही तो खूबसूरती है इस खेल की कि मध्य के ओवरों में असली रणनीतिक जंग मैदान के अंदर ही चलती है।"
+      }
+    ]
+  },
+  {
+    "id": "hi_extp_pod_05",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "innings_break",
+    "subType": "generic",
+    "phase": [
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_innings_break_generic_05",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "hi/extp_pod_05_a.mp3",
+        "text": "अरे वाह क्या मुकाबला रहा है इस पारी में और स्कोरबोर्ड पर लग गया है एक बेहतरीन चुनौतीपूर्ण लक्ष्य।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/extp_pod_05_b.mp3",
+        "text": "बिल्कुल सही कहा आपने क्योंकि इस पिच पर गेंद रुक कर आ रही है और तेज गेंदबाजों को फायदा मिल रहा है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/extp_pod_05_c.mp3",
+        "text": "तो क्या लगता है आपको यह स्कोर बचाने के लिए गेंदबाजों को शुरुआती ओवरों में किस रणनीति के साथ मैदान पर उतरना होगा?"
+      }
+    ]
+  },
+  {
+    "id": "hi_extp_pod_06",
+    "lang": "hi",
+    "format": "podcast",
+    "eventType": "innings_break",
+    "subType": "generic",
+    "phase": [
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_innings_break_generic_06",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "hi/extp_pod_06_a.mp3",
+        "text": "मुझे लगता है कि इस सतह पर यह लक्ष्य पार स्कोर से थोड़ा ऊपर है क्योंकि स्पिनर्स को बाद में टर्न मिलने वाली है।"
+      },
+      {
+        "speaker": "lead",
+        "file": "hi/extp_pod_06_b.mp3",
+        "text": "अरे एक सेकंड क्या सच में ओस की कोई भूमिका नहीं होगी क्योंकि लक्ष्य का पीछा करने वाली टीम इसका पूरा फायदा उठाना चाहेगी।"
+      },
+      {
+        "speaker": "analyst",
+        "file": "hi/extp_pod_06_c.mp3",
+        "text": "ओस जरूर आएगी लेकिन अगर गेंदबाजी आक्रमण ने सही लाइन और लेंथ पकड़ी तो इस स्कोर को बचाना असंभव नहीं होगा।"
+      }
+    ]
+  }
+]

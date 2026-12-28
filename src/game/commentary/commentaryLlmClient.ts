@@ -11,7 +11,7 @@ import type {
 import { resolveCommentaryApiBaseUrl } from './commentaryTypes';
 
 const HAS_DEVANAGARI = /[\u0900-\u097F]/;
-const LLM_TIMEOUT_MS = 4_800;
+const LLM_TIMEOUT_MS = 6_000;
 
 export interface LlmCommentaryRequest {
   language: ActiveSpeechLanguage;

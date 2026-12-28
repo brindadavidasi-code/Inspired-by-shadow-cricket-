@@ -28,6 +28,8 @@ const SIBLING_EVENTS: Record<string, string[]> = {
   match_end: ['match_win'],
   wide: ['dot'],
   noball: ['four', 'runs'],
+  pre_match: ['innings_start', 'toss'],
+  between_ball: ['situation', 'over_complete', 'partnership'],
 };
 
 export interface ClipSelectionQuery {
@@ -55,6 +57,8 @@ export class CommentaryClipSelector {
   private loadingPromise: Promise<boolean> | null = null;
   private recentIds: string[] = [];
   private recentGroups: string[] = [];
+  private hiRecentIds: string[] = [];
+  private hiRecentGroups: string[] = [];
   private readonly rng: () => number;
 
   constructor(initialManifest?: CommentaryClipManifest | CommentaryClipEntry[], rng: () => number = Math.random) {
@@ -101,6 +105,8 @@ export class CommentaryClipSelector {
   public resetHistory(): void {
     this.recentIds = [];
     this.recentGroups = [];
+    this.hiRecentIds = [];
+    this.hiRecentGroups = [];
   }
 
   public async loadFromUrl(url = '/audio/commentary/commentaryClips.json'): Promise<boolean> {
@@ -110,15 +116,27 @@ export class CommentaryClipSelector {
 
     this.loadingPromise = (async () => {
       try {
-        const res = await fetch(url, { cache: 'force-cache' });
-        if (!res.ok) return false;
+        const res = await fetch(url, { cache: 'no-cache' });
+        if (!res.ok) {
+          console.error('[CommentaryManifest] Failed to load manifest', {
+            url,
+            status: res.status,
+            statusText: res.statusText,
+          });
+          return false;
+        }
         const data = (await res.json()) as CommentaryClipManifest;
         if (Array.isArray(data?.entries) && data.entries.length > 0) {
           this.setManifest(data);
           return true;
         }
+        console.error('[CommentaryManifest] Manifest loaded with empty or invalid entries', { url });
         return false;
-      } catch {
+      } catch (err) {
+        console.error('[CommentaryManifest] Network or parse error loading manifest', {
+          url,
+          error: err instanceof Error ? err.message : String(err),
+        });
         return false;
       } finally {
         this.loadingPromise = null;
@@ -177,42 +195,68 @@ export class CommentaryClipSelector {
       }
 
       // Phase & pressure context scoring
-      if (entry.phase.includes(query.phase)) {
+      if (entry.phase?.includes(query.phase)) {
         score += 18;
-      } else if (entry.phase.includes('any')) {
+      } else if (entry.phase?.includes('any')) {
         score += 6;
       }
 
-      if (entry.pressure.includes(query.pressure)) {
+      if (entry.pressure?.includes(query.pressure)) {
         score += 16;
-      } else if (entry.pressure.includes('any')) {
+      } else if (entry.pressure?.includes('any')) {
         score += 5;
       }
 
-      // Solo vs conversation pair preference
-      if (query.preferPair && entry.format === 'pair') {
-        score += 14;
+      // Solo vs conversation pair/podcast preference
+      if (query.preferPair && (entry.format === 'pair' || entry.format === 'podcast')) {
+        score += entry.format === 'podcast' ? 16 : 14;
       } else if (!query.preferPair && entry.format === 'solo') {
         score += 10;
       }
 
       // Strong anti-repeat penalties (gentle when only 1-2 clips exist so playback never fails)
       if (candidates.length > 1) {
-        const idIdx = this.recentIds.lastIndexOf(entry.id);
-        if (idIdx >= 0) {
-          const recency = this.recentIds.length - idIdx;
-          score -= Math.max(25, 100 - recency * 3);
-        }
+        if (query.lang === 'hi') {
+          const idIdx = this.hiRecentIds.lastIndexOf(entry.id);
+          if (idIdx >= 0) {
+            const recency = this.hiRecentIds.length - idIdx;
+            if (recency <= 2) {
+              score -= 160;
+            } else if (recency <= 5) {
+              score -= 125;
+            } else if (recency <= 10) {
+              score -= 90;
+            } else {
+              score -= Math.max(45, 110 - recency * 3);
+            }
+          }
 
-        const grpIdx = this.recentGroups.lastIndexOf(entry.cooldownGroup);
-        if (grpIdx >= 0) {
-          const grpRecency = this.recentGroups.length - grpIdx;
-          score -= Math.max(15, 50 - grpRecency * 5);
+          const grpIdx = this.hiRecentGroups.lastIndexOf(entry.cooldownGroup);
+          if (grpIdx >= 0) {
+            const grpRecency = this.hiRecentGroups.length - grpIdx;
+            if (grpRecency <= 2) {
+              score -= 75;
+            } else {
+              score -= Math.max(25, 65 - grpRecency * 6);
+            }
+          }
+        } else {
+          const idIdx = this.recentIds.lastIndexOf(entry.id);
+          if (idIdx >= 0) {
+            const recency = this.recentIds.length - idIdx;
+            score -= Math.max(25, 100 - recency * 3);
+          }
+
+          const grpIdx = this.recentGroups.lastIndexOf(entry.cooldownGroup);
+          if (grpIdx >= 0) {
+            const grpRecency = this.recentGroups.length - grpIdx;
+            score -= Math.max(15, 50 - grpRecency * 5);
+          }
         }
       }
 
       // Small jitter among similarly scored entries for natural variety
-      score += this.rng() * 6;
+      score += this.rng() * (query.lang === 'hi' ? 10 : 6);
       return { entry, score };
     });
 
@@ -220,11 +264,19 @@ export class CommentaryClipSelector {
     const chosen = scored[0]?.entry ?? null;
     if (!chosen) return null;
 
-    this.recentIds.push(chosen.id);
-    if (this.recentIds.length > HISTORY_LIMIT) this.recentIds.shift();
+    if (query.lang === 'hi') {
+      this.hiRecentIds.push(chosen.id);
+      if (this.hiRecentIds.length > HISTORY_LIMIT) this.hiRecentIds.shift();
 
-    this.recentGroups.push(chosen.cooldownGroup);
-    if (this.recentGroups.length > COOLDOWN_GROUP_LIMIT) this.recentGroups.shift();
+      this.hiRecentGroups.push(chosen.cooldownGroup);
+      if (this.hiRecentGroups.length > 12) this.hiRecentGroups.shift();
+    } else {
+      this.recentIds.push(chosen.id);
+      if (this.recentIds.length > HISTORY_LIMIT) this.recentIds.shift();
+
+      this.recentGroups.push(chosen.cooldownGroup);
+      if (this.recentGroups.length > COOLDOWN_GROUP_LIMIT) this.recentGroups.shift();
+    }
 
     return chosen;
   }

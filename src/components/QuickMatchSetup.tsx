@@ -397,16 +397,16 @@ export function QuickMatchSetup({
         ) : (
           <div className="p-4 sm:p-5 overflow-y-auto space-y-4 text-xs flex-1">
             {/* Match Preview Hero Banner */}
-            <div className="relative rounded-2xl overflow-hidden border border-[#F5C542]/38">
+            <div className="relative h-36 rounded-2xl overflow-hidden border border-[#F5C542]/38">
               <img
                 src={activeStadium.image}
                 alt={activeStadium.name}
                 referrerPolicy="no-referrer"
-                className="w-full h-36 object-cover"
+                className="w-full h-full object-cover"
               />
               <div className="absolute inset-0 bg-gradient-to-t from-[#050C1A] via-[#050C1A]/68 to-[#050C1A]/25" />
 
-              <div className="relative -mt-36 h-36 px-4 py-3 flex flex-col justify-between">
+              <div className="absolute inset-0 px-4 py-3 flex flex-col justify-between">
                 <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num uppercase tracking-[0.14em] text-slate-200">
                   <span className="inline-flex items-center gap-1 bg-[#050C1A]/75 px-2 py-1 rounded-md border border-white/15">
                     <MapPin className="w-3 h-3 text-[#F5C542]" />
@@ -597,7 +597,7 @@ export function QuickMatchSetup({
                           soundEngine.playClick();
                           onUpdateSettings({ difficulty: d });
                         })}
-                        className={`min-h-[40px] px-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-colors flex items-center justify-center ${
+                        className={`min-h-[40px] px-1 rounded-xl text-[11px] font-bold border cursor-pointer transition-colors flex items-center justify-center ${
                           settings.difficulty === d
                             ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
                             : 'bg-[#071226] border-white/14 text-slate-200 hover:border-white/30'

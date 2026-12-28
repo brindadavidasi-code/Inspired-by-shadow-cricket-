@@ -10,26 +10,26 @@ export function toDisplayX(rawX: number, mirrored = true): number {
 }
 
 export const CALIBRATION_THRESHOLDS = {
-  shoulderVisStrong: 0.38,
-  shoulderVisWeak: 0.18,
-  hipVisStrong: 0.22,
-  hipVisWeak: 0.12,
-  elbowVisStrong: 0.24,
-  elbowVisWeak: 0.14,
-  wristVisStrong: 0.30,
-  wristVisWeak: 0.16,
+  shoulderVisStrong: 0.28,
+  shoulderVisWeak: 0.14,
+  hipVisStrong: 0.18,
+  hipVisWeak: 0.10,
+  elbowVisStrong: 0.18,
+  elbowVisWeak: 0.12,
+  wristVisStrong: 0.22,
+  wristVisWeak: 0.12,
 } as const;
 
 export const LIVE_THRESHOLDS = {
-  shoulderVisStrong: 0.35,
-  shoulderVisWeak: 0.18,
-  hipVisStrong: 0.22,
-  hipVisWeak: 0.12,
-  elbowVisStrong: 0.22,
-  elbowVisWeak: 0.14,
-  wristVisStrong: 0.30,
-  wristVisMinimal: 0.16,
-  staleFrameMs: 750,
+  shoulderVisStrong: 0.26,
+  shoulderVisWeak: 0.14,
+  hipVisStrong: 0.18,
+  hipVisWeak: 0.10,
+  elbowVisStrong: 0.18,
+  elbowVisWeak: 0.12,
+  wristVisStrong: 0.22,
+  wristVisMinimal: 0.12,
+  staleFrameMs: 1100,
 } as const;
 
 export const TRACKING_USER_HINTS: Record<'GOOD' | 'LOW' | 'LOST', string> = {
@@ -101,7 +101,7 @@ export function inspectLiveLandmarks(
     (bestHip >= LIVE_THRESHOLDS.hipVisWeak && minHip >= LIVE_THRESHOLDS.hipVisWeak);
   const shouldersOk =
     (bestShoulder >= LIVE_THRESHOLDS.shoulderVisStrong && (minShoulder >= LIVE_THRESHOLDS.shoulderVisWeak || hipsOk)) ||
-    (lsVis >= 0.34 && rsVis >= 0.34);
+    (lsVis >= 0.22 && rsVis >= 0.22);
   const elbowsOk =
     bestElbow >= LIVE_THRESHOLDS.elbowVisStrong ||
     (leVis >= LIVE_THRESHOLDS.elbowVisWeak && reVis >= LIVE_THRESHOLDS.elbowVisWeak);
@@ -141,15 +141,15 @@ export function inspectLiveLandmarks(
 
   // Genuine frame exit vs temporary landmark occlusion
   const bodyOutsideFrame =
-    midX <= 0.12 || midX >= 0.88 || midY <= 0.06 || midY >= 0.78 || torsoHeight > 0.64;
+    midX <= 0.08 || midX >= 0.92 || midY <= 0.04 || midY >= 0.82 || torsoHeight > 0.72;
 
   let health: 'GOOD' | 'LOW' | 'LOST' = 'GOOD';
-  if (!shouldersOk || (!dominantWristOk && !bothWristsOk && !elbowsOk) || internalScore < 28) {
+  if (!shouldersOk || (!dominantWristOk && !bothWristsOk && !elbowsOk) || internalScore < 22) {
     health = 'LOST';
   } else if (
     bodyOutsideFrame ||
     (!dominantWristOk && !bothWristsOk) ||
-    internalScore < 52 ||
+    internalScore < 44 ||
     (!hipsOk && !elbowsOk)
   ) {
     health = 'LOW';
@@ -160,16 +160,16 @@ export function inspectLiveLandmarks(
   if (!shouldersOk) {
     inPosition = false;
     inPosCommand = 'Shoulders not visible — Step back into camera frame';
-  } else if (midX <= 0.12) {
+  } else if (midX <= 0.08) {
     inPosition = false;
     inPosCommand = 'Too far left — Step right to stand in the center';
-  } else if (midX >= 0.88) {
+  } else if (midX >= 0.92) {
     inPosition = false;
     inPosCommand = 'Too far right — Step left to stand in the center';
-  } else if (midY <= 0.06 || torsoHeight > 0.64) {
+  } else if (midY <= 0.04 || torsoHeight > 0.72) {
     inPosition = false;
     inPosCommand = 'Too close to camera — Step back so upper body fits';
-  } else if (midY >= 0.78) {
+  } else if (midY >= 0.82) {
     inPosition = false;
     inPosCommand = 'Stand upright — Raise camera slightly or step back';
   }
@@ -246,8 +246,8 @@ export class DebouncedQualityMonitor {
       this.pendingSinceMs = nowMs;
     }
 
-    // Hold longer before downgrading to LOST during fast swings; recover quickly when player re-enters
-    const holdRequiredMs = raw.health === 'LOST' ? 620 : raw.health === 'LOW' ? 320 : 120;
+    // Hold longer before downgrading to LOST during fast swings; recover promptly when player re-enters
+    const holdRequiredMs = raw.health === 'LOST' ? 620 : raw.health === 'LOW' ? 320 : 80;
     if (nowMs - this.pendingSinceMs >= holdRequiredMs) {
       this.stableHealth = raw.health;
       this.pendingHealth = null;

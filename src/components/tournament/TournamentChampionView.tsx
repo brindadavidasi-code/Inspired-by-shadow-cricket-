@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Award, Crown, FileText, Flame, Home, Lock, RotateCcw, Sparkles } from 'lucide-react';
-import { formatOvers, getStadium, getTeam } from '../../game/data';
+import { getStadium, getTeam } from '../../game/data';
 import { formatScoreLine } from '../../game/tournamentEngine';
 import { TOURNAMENT_CELEBRATION_THEMES } from '../../game/tournamentTrophies';
 import type { TournamentState } from '../../game/types';
@@ -162,12 +162,7 @@ export function TournamentChampionView({
                     </span>
                   </div>
                   <div className="font-mono-num text-base font-bold text-[#FFE066] shrink-0">
-                    {formatScoreLine(side.score)}{' '}
-                    {side.score && (
-                      <span className="text-xs text-slate-300 font-normal">
-                        ({formatOvers(side.score.balls)} ov)
-                      </span>
-                    )}
+                    {formatScoreLine(side.score)}
                   </div>
                 </div>
               );

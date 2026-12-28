@@ -6,6 +6,8 @@ const SOURCE_FILES = [
   'scripts/commentary/source/en_part2.json',
   'scripts/commentary/source/hi_part1.json',
   'scripts/commentary/source/hi_part2.json',
+  'scripts/commentary/source/en_podcast_part3.json',
+  'scripts/commentary/source/hi_podcast_part3.json',
 ];
 
 const AUDIO_ROOT = path.resolve('public/audio/commentary');
@@ -16,6 +18,7 @@ const BANNED_VISUAL_TOKENS = /\b(RRR|CRR|kph|LBW)\b/;
 const entries = [];
 for (const rel of SOURCE_FILES) {
   const full = path.resolve(rel);
+  if (!fs.existsSync(full)) continue;
   const raw = JSON.parse(fs.readFileSync(full, 'utf8'));
   if (!Array.isArray(raw)) {
     throw new Error(`Expected array in ${rel}`);
@@ -26,8 +29,8 @@ for (const rel of SOURCE_FILES) {
 const seenIds = new Set();
 const seenFiles = new Set();
 const counts = {
-  en: { scripts: 0, clips: 0, pairs: 0, availableScripts: 0, availableClips: 0 },
-  hi: { scripts: 0, clips: 0, pairs: 0, availableScripts: 0, availableClips: 0 },
+  en: { scripts: 0, clips: 0, pairs: 0, podcasts: 0, availableScripts: 0, availableClips: 0 },
+  hi: { scripts: 0, clips: 0, pairs: 0, podcasts: 0, availableScripts: 0, availableClips: 0 },
 };
 
 const runtimeEntries = entries.map((entry) => {
@@ -45,15 +48,22 @@ const runtimeEntries = entries.map((entry) => {
   if (entry.format === 'pair' && entry.clips.length !== 2) {
     throw new Error(`Pair ${entry.id} must have exactly 2 clips`);
   }
+  if (entry.format === 'podcast' && (entry.clips.length < 2 || entry.clips.length > 4)) {
+    throw new Error(`Podcast ${entry.id} must have 2 to 4 clips`);
+  }
   if (entry.format === 'solo' && entry.clips.length !== 1) {
     throw new Error(`Solo ${entry.id} must have exactly 1 clip`);
   }
 
   counts[entry.lang].scripts += 1;
   if (entry.format === 'pair') counts[entry.lang].pairs += 1;
+  if (entry.format === 'podcast') counts[entry.lang].podcasts += 1;
 
-  // Check if either all individual clip files OR a seamless combined pair MP3 exists
-  const combinedRel = entry.format === 'pair' ? `${entry.lang}/${entry.id.replace(/^(en|hi)_/, '')}.mp3` : null;
+  // Check if either all individual clip files OR a seamless combined multi-speaker MP3 exists
+  const combinedRel =
+    entry.format === 'pair' || entry.format === 'podcast'
+      ? `${entry.lang}/${entry.id.replace(/^(en|hi)_/, '')}.mp3`
+      : null;
   const hasCombined = combinedRel ? fs.existsSync(path.join(AUDIO_ROOT, combinedRel)) : false;
   const allSeparateExist = entry.clips.every((c) => fs.existsSync(path.join(AUDIO_ROOT, c.file)));
 
@@ -78,7 +88,7 @@ const runtimeEntries = entries.map((entry) => {
 
     counts[entry.lang].clips += 1;
 
-    const estimatedMs = Math.max(1800, Math.min(7200, Math.round(clip.text.length * 58)));
+    const estimatedMs = Math.max(1800, Math.min(9500, Math.round(clip.text.length * 58)));
     return {
       speaker: clip.speaker,
       file: clip.file,
@@ -91,7 +101,7 @@ const runtimeEntries = entries.map((entry) => {
     hasCombined && !allSeparateExist
       ? [
           {
-            speaker: 'lead',
+            speaker: entry.clips[0].speaker === 'analyst' ? 'analyst' : 'lead',
             file: combinedRel,
             estimatedMs: runtimeClips.reduce((sum, c) => sum + c.estimatedMs, 0) + 340,
           },

@@ -29,12 +29,36 @@ const COMMENTARY_VOICE_ANALYST = resolveVerifiedVoice(
 );
 const GEMINI_PCM_SAMPLE_RATE = 24_000;
 const HAS_DEVANAGARI = /[\u0900-\u097F]/;
+const LLM_CALL_TIMEOUT_MS = 6_000;
+const TTS_CALL_TIMEOUT_MS = 3_500;
+const TTS_QUOTA_COOLDOWN_MS = 30 * 60_000;
+const TTS_TIMEOUT_COOLDOWN_MS = 10 * 60_000;
+
+let ttsBlockedUntilMs = 0;
 
 function isRateLimitError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const e = err as { status?: unknown; message?: unknown };
   if (e.status === 429) return true;
   return typeof e.message === 'string' && (e.message.includes('429') || e.message.toLowerCase().includes('rate limit') || e.message.includes('RESOURCE_EXHAUSTED'));
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`${label}_TIMEOUT`));
+    }, ms);
+    promise.then(
+      (val) => {
+        clearTimeout(timer);
+        resolve(val);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 const ALLOWED_EMOTIONS = new Set(['neutral', 'calm', 'focused', 'excited', 'climactic']);
@@ -491,14 +515,16 @@ async function createApp() {
 
   app.get('/api/commentary/health', healthLimiter, (_req: Request, res: Response) => {
     const configured = Boolean(getEnvTrimmed('GEMINI_API_KEY'));
+    const ttsHealthy = configured && Date.now() >= ttsBlockedUntilMs;
     res.json({
       ok: true,
       provider: 'gemini',
       llmConfigured: configured,
-      ttsConfigured: configured,
+      ttsConfigured: ttsHealthy,
       llmModel: COMMENTARY_LLM_MODEL,
       ttsSoloModel: COMMENTARY_TTS_SOLO_MODEL,
       ttsMultiModel: COMMENTARY_TTS_MULTI_MODEL,
+      ttsStatus: !configured ? 'unconfigured' : ttsHealthy ? 'available' : 'studio_fallback',
     });
   });
 
@@ -516,8 +542,9 @@ async function createApp() {
     }
 
     try {
-      const interaction = await clients.ai.interactions.create({
-        model: COMMENTARY_LLM_MODEL,
+      const interaction = await withTimeout(
+        clients.ai.interactions.create({
+          model: COMMENTARY_LLM_MODEL,
         input: buildMatchPrompt(sanitized),
         system_instruction: buildSystemInstruction(sanitized),
         generation_config: {
@@ -528,8 +555,11 @@ async function createApp() {
           mime_type: 'application/json',
           schema: DIALOGUE_RESPONSE_SCHEMA,
         },
-        store: false,
-      });
+          store: false,
+        }),
+        LLM_CALL_TIMEOUT_MS,
+        'GEMINI_LLM'
+      );
 
       const rawText = typeof interaction.output_text === 'string' ? interaction.output_text.trim() : '';
       if (!rawText) {
@@ -606,6 +636,11 @@ async function createApp() {
       return;
     }
 
+    if (Date.now() < ttsBlockedUntilMs) {
+      res.status(429).json({ error: 'Gemini TTS in cooldown — using studio commentary clips' });
+      return;
+    }
+
     const sanitized = validateTtsBody(req.body);
     if (!sanitized) {
       res.status(400).json({ error: 'Invalid TTS request payload' });
@@ -621,8 +656,8 @@ async function createApp() {
     });
 
     try {
-      const stream = isMultiSpeaker
-        ? await clients.audioAi.interactions.create({
+      const streamPromise = isMultiSpeaker
+        ? clients.audioAi.interactions.create({
             model,
             input: sanitized.turns.map((turn) => {
               const label = turn.speaker === 'analyst' ? 'Analyst' : 'Lead';
@@ -650,7 +685,7 @@ async function createApp() {
             stream: true,
             store: false,
           })
-        : await clients.audioAi.interactions.create({
+        : clients.audioAi.interactions.create({
             model,
             input: [
               {
@@ -683,6 +718,7 @@ async function createApp() {
             stream: true,
             store: false,
           });
+      const stream = await withTimeout(streamPromise, TTS_CALL_TIMEOUT_MS, 'GEMINI_TTS');
 
       let wroteHeaders = false;
       let sentBytes = 0;
@@ -715,11 +751,23 @@ async function createApp() {
         }
       }
     } catch (err) {
-      if (!clientClosed && !res.headersSent) {
-        if (isRateLimitError(err)) {
-          res.status(429).json({ error: 'Gemini TTS quota reached — retry later' });
-          return;
+      const msg = err instanceof Error ? err.message : String(err);
+      if (isRateLimitError(err)) {
+        ttsBlockedUntilMs = Date.now() + TTS_QUOTA_COOLDOWN_MS;
+        if (!clientClosed && !res.headersSent) {
+          res.status(429).json({ error: 'Gemini TTS quota reached — using studio commentary clips' });
         }
+        return;
+      }
+      if (msg.includes('GEMINI_TTS_TIMEOUT')) {
+        // @google/genai retries 429s internally for ~32s before throwing, so treat timeout as quota cooldown
+        ttsBlockedUntilMs = Date.now() + TTS_TIMEOUT_COOLDOWN_MS;
+        if (!clientClosed && !res.headersSent) {
+          res.status(429).json({ error: 'Gemini TTS timed out — switching to studio commentary clips' });
+        }
+        return;
+      }
+      if (!clientClosed && !res.headersSent) {
         res.status(502).json({ error: 'Gemini TTS synthesis failed' });
       } else if (!clientClosed) {
         res.end();

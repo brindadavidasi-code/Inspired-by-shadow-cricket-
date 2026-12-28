@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
+import { soundEngine } from '../audio';
 import type { DeliverySpec, ShotOutcome } from '../types';
+import { CommentaryAudioEngine } from './commentaryAudioEngine';
 import { CommentaryClipSelector } from './commentaryClipSelector';
 import {
   DEFAULT_ANALYST_VOICE,
@@ -18,11 +20,12 @@ import {
 } from './commentaryConfig';
 import { CommentaryConnectivityMonitor } from './commentaryConnectivity';
 import { CommentaryContextStore, classifyMatchPhase, classifyPressureLevel } from './commentaryContextStore';
-import { isTopicFactuallySupported } from './commentaryDecisionEngine';
+import { CommentaryDecisionEngine, isTopicFactuallySupported } from './commentaryDecisionEngine';
 import { CommentaryEventManager } from './commentaryEventManager';
 import { CommentaryGenerator, type CommentaryMatchContext } from './commentaryGenerator';
 import { CommentaryLanguageManager } from './commentaryLanguageManager';
 import { CommentaryLlmClient } from './commentaryLlmClient';
+import { CommentaryMemoryManager } from './commentaryMemory';
 import { CommentaryPacing } from './commentaryPacing';
 import { CommentaryQueue, type CommentaryItem } from './commentaryQueue';
 import {
@@ -30,7 +33,7 @@ import {
   normalizeCommentaryLanguage,
   resolveCommentaryConfig,
 } from './commentarySettings';
-import type { CommentaryClipManifest } from './commentaryTypes';
+import type { CommentaryClipManifest, CommentaryDecision } from './commentaryTypes';
 
 const HAS_DEVANAGARI = /[\u0900-\u097F]/;
 
@@ -129,21 +132,27 @@ test('commentary settings default to English and normalize legacy flags cleanly'
   assert.equal(offPatch.commentaryEnabled, false);
 });
 
-test('runtime manifest contains 500 scripts (250 EN, 250 HI), 604 clips, 104 pairs, and zero transcripts', () => {
+test('runtime manifest contains 576 scripts (288 EN, 288 HI), 832 clips, 104 pairs, 76 podcasts, and zero transcripts', () => {
   const manifest = loadManifest();
-  assert.equal(manifest.totalScripts, 500);
-  assert.equal(manifest.totalClips, 604);
-  assert.equal(manifest.entries.length, 500);
+  assert.equal(manifest.totalScripts, 576);
+  assert.equal(manifest.totalClips, 832);
+  assert.equal(manifest.entries.length, 576);
+  assert.ok((manifest.availableScripts ?? 0) >= 244);
 
   const enEntries = manifest.entries.filter((e) => e.lang === 'en');
   const hiEntries = manifest.entries.filter((e) => e.lang === 'hi');
-  assert.equal(enEntries.length, 250);
-  assert.equal(hiEntries.length, 250);
+  assert.equal(enEntries.length, 288);
+  assert.equal(hiEntries.length, 288);
 
   const pairs = manifest.entries.filter((e) => e.format === 'pair');
   assert.equal(pairs.length, 104);
   assert.equal(pairs.filter((e) => e.lang === 'en').length, 52);
   assert.equal(pairs.filter((e) => e.lang === 'hi').length, 52);
+
+  const podcasts = manifest.entries.filter((e) => e.format === 'podcast');
+  assert.equal(podcasts.length, 76);
+  assert.equal(podcasts.filter((e) => e.lang === 'en').length, 38);
+  assert.equal(podcasts.filter((e) => e.lang === 'hi').length, 38);
 
   for (const entry of manifest.entries) {
     const raw = entry as unknown as Record<string, unknown>;
@@ -628,7 +637,7 @@ test('CommentaryClipSelector strictly prefers available bundled MP3 entries to p
   assert.equal(hiWkt.available, true);
   assert.ok(fs.existsSync(path.resolve('public/audio/commentary', hiWkt.clips[0].file)));
 
-  // Sibling fallback ('collapse') must resolve to an available wicket clip instead of returning missing audio
+  // Sibling fallback ('collapse') must resolve to an available collapse/wicket clip instead of returning missing audio
   const collapse = selector.select({
     lang: 'en',
     eventType: 'collapse',
@@ -638,7 +647,43 @@ test('CommentaryClipSelector strictly prefers available bundled MP3 entries to p
   });
   assert.ok(collapse);
   assert.equal(collapse.available, true);
-  assert.equal(collapse.eventType, 'wicket');
+  assert.ok(collapse.eventType === 'collapse' || collapse.eventType === 'wicket');
+
+  // Studio MP3 coverage for pre_match cutscenes, between_ball podcasts, and core match events in EN & HI
+  const studioCoveredEvents = [
+    'pre_match',
+    'between_ball',
+    'wicket',
+    'four',
+    'six',
+    'over_complete',
+    'innings_start',
+    'innings_break',
+    'match_win',
+  ];
+  for (const lang of ['en', 'hi'] as const) {
+    for (const eventType of studioCoveredEvents) {
+      const pick = selector.select({
+        lang,
+        eventType,
+        phase: 'middle',
+        pressure: 'medium',
+        preferPair: true,
+      });
+      assert.ok(pick, `Expected studio clip for ${lang}/${eventType}`);
+      assert.equal(pick.available, true);
+      for (const clip of pick.clips) {
+        assert.ok(
+          fs.existsSync(path.resolve('public/audio/commentary', clip.file)),
+          `Missing studio MP3 on disk: ${clip.file}`
+        );
+      }
+    }
+  }
+
+  // Zero robotic browser SpeechSynthesis anywhere in CommentaryAudioEngine
+  const audioSrc = fs.readFileSync(path.resolve('src/game/commentary/commentaryAudioEngine.ts'), 'utf8');
+  assert.equal(audioSrc.includes('speechSynthesis'), false);
 });
 
 test('CommentaryEventManager defaults to offline-first broadcast mode with zero network probes', () => {
@@ -817,8 +862,12 @@ async function runSimulatedInnings(params: {
       const spoke = await mgr.evaluateAndDispatchBetweenBall(Date.now() + 3_000 + b * 100);
       if (spoke) betweenBallSpoken += 1;
     }
+
+    // Yield event loop so queued delivery/special commentary drains sequentially like real balls
+    await new Promise((r) => setTimeout(r, 0));
   }
 
+  await new Promise((r) => setTimeout(r, 10));
   return { mgr, runs, wickets, betweenBallSpoken };
 }
 
@@ -1062,4 +1111,1280 @@ test('Mid-match internet disconnection switches safely to offline engine and rec
 
   mgr.destroy();
 });
+
+test('Pre-match cutscenes (EN & HI) emit continuous Nitin/Jocelyn dialogue, deduplicate repeats, and flow into Innings 1', async () => {
+  const audioStub = new CommentaryAudioEngine(
+    {
+      onSpeakerChange: () => undefined,
+      onTtsSuccess: () => undefined,
+      onTtsFailure: () => undefined,
+      onPlaybackComplete: () => undefined,
+    },
+    { fetchImpl: null }
+  );
+  const playedRequests: Array<{
+    eventKey: string;
+    source: string;
+    fallbackTextCount: number;
+  }> = [];
+  audioStub.play = async (req, _fallbackFiles, fallbackTextTurns) => {
+    playedRequests.push({
+      eventKey: req.eventKey,
+      source: req.source,
+      fallbackTextCount: fallbackTextTurns?.length ?? 0,
+    });
+    await new Promise((r) => setTimeout(r, 8));
+    return true;
+  };
+
+  const mgr = new CommentaryEventManager(
+    { language: 'en', enabled: true, volume: 0.9 },
+    { offlineOnly: true, audio: audioStub }
+  );
+
+  mgr.emitPreMatchCue({
+    cueId: 'stadium_opening',
+    stadiumName: 'Wankhede Stadium',
+    city: 'Mumbai',
+    pitchLabel: 'Batting Paradise',
+    conditions: 'Clear evening',
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    overs: 20,
+  });
+  // Duplicate stadium_opening in same match must be suppressed
+  mgr.emitPreMatchCue({
+    cueId: 'stadium_opening',
+    stadiumName: 'Wankhede Stadium',
+    city: 'Mumbai',
+    pitchLabel: 'Batting Paradise',
+    conditions: 'Clear evening',
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    overs: 20,
+  });
+  mgr.emitPreMatchCue({
+    cueId: 'pitch_report',
+    stadiumName: 'Wankhede Stadium',
+    city: 'Mumbai',
+    pitchLabel: 'Batting Paradise',
+    conditions: 'Clear evening',
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    overs: 20,
+  });
+  mgr.emitToss('India', 'bat');
+  mgr.emitPreMatchCue({
+    cueId: 'team_walkout',
+    stadiumName: 'Wankhede Stadium',
+    city: 'Mumbai',
+    pitchLabel: 'Batting Paradise',
+    conditions: 'Clear evening',
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    overs: 20,
+  });
+  mgr.emitPreMatchCue({
+    cueId: 'batsman_walkout',
+    stadiumName: 'Wankhede Stadium',
+    city: 'Mumbai',
+    pitchLabel: 'Batting Paradise',
+    conditions: 'Clear evening',
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    overs: 20,
+    strikerName: 'R. Sharma',
+    nonStrikerName: 'S. Gill',
+    bowlerName: 'M. Starc',
+  });
+  mgr.emitInningsStart(1, 'India', 20, null, 6);
+
+  await new Promise((r) => setTimeout(r, 120));
+
+  const history = mgr.getPlannedHistory();
+  // Note: CommentaryQueue holds max 4 queued items beyond the active one (1 + 4 = 5)
+  assert.ok(playedRequests.length >= 4, `Expected queued cutscenes to drain sequentially, got ${playedRequests.length}`);
+  assert.equal(
+    history.filter((h) => h.eventKey === 'en:pre_match:stadium_opening').length,
+    1
+  );
+  // Every unbundled offline event must still supply fallbackTextTurns so audio never goes silent
+  for (const call of playedRequests) {
+    assert.ok(call.fallbackTextCount >= 1, `Expected fallback text turns for ${call.eventKey}`);
+  }
+
+  // Hindi reset + cutscene script check
+  mgr.resetMatch();
+  mgr.configure({ language: 'hi', enabled: true, volume: 0.9 });
+  mgr.emitPreMatchCue({
+    cueId: 'stadium_opening',
+    stadiumName: 'Wankhede Stadium',
+    city: 'Mumbai',
+    pitchLabel: 'Batting Paradise',
+    conditions: 'Clear evening',
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    overs: 20,
+  });
+  await new Promise((r) => setTimeout(r, 30));
+  const lastHi = mgr.getLastPlannedBroadcast();
+  assert.ok(lastHi);
+  assert.equal(HAS_DEVANAGARI.test(lastHi.turns[0].text), true);
+
+  mgr.destroy();
+});
+
+test('CommentaryQueue drains concurrent over_complete + powerplay_end + situation events without dropping priority > 2', async () => {
+  const audioStub = new CommentaryAudioEngine(
+    {
+      onSpeakerChange: () => undefined,
+      onTtsSuccess: () => undefined,
+      onTtsFailure: () => undefined,
+      onPlaybackComplete: () => undefined,
+    },
+    { fetchImpl: null }
+  );
+  const spokenKeys: string[] = [];
+  audioStub.play = async (req) => {
+    spokenKeys.push(req.eventKey);
+    await new Promise((r) => setTimeout(r, 10));
+    return true;
+  };
+
+  const mgr = new CommentaryEventManager(
+    { language: 'en', enabled: true, volume: 0.9 },
+    { offlineOnly: true, audio: audioStub }
+  );
+
+  // Put powerplay ON in contextStore so over 6 triggers over_complete + powerplay_end + situation back-to-back
+  mgr.contextStore.setLastPowerplayState(true);
+  mgr.emitOverComplete(
+    6,
+    14,
+    0,
+    'M. Starc',
+    'A. Zampa',
+    {
+      battingTeam: 'India',
+      bowlingTeam: 'Australia',
+      runs: 62,
+      wickets: 1,
+      legalBalls: 36,
+      maxOvers: 20,
+      targetRuns: null,
+      strikerName: 'R. Sharma',
+      strikerRuns: 38,
+      strikerBalls: 20,
+      nonStrikerName: 'V. Kohli',
+      bowlerName: 'M. Starc',
+      bowlerStyle: 'fast',
+      isPowerplay: false,
+      inningsNum: 1,
+    },
+    6
+  );
+
+  await new Promise((r) => setTimeout(r, 80));
+
+  assert.ok(spokenKeys.some((k) => k.includes('over:1:6')), 'Expected over_complete to speak');
+  assert.ok(spokenKeys.some((k) => k.includes('pp_end:1')), 'Expected powerplay_end to drain sequentially');
+  assert.ok(spokenKeys.some((k) => k.includes('sit:1:')), 'Expected situation update to drain sequentially');
+
+  mgr.destroy();
+});
+
+test('CommentaryAudioEngine.cancel() settles active playLocalFile and waitMs Promises immediately without deadlocking', async () => {
+  const g = globalThis as unknown as {
+    window?: Record<string, unknown>;
+  };
+  const prevWindow = g.window;
+
+  class FakeAudioBufferSourceNode {
+    public buffer: { duration: number } | null = null;
+    public onended: (() => void) | null = null;
+    public started = false;
+    public stopped = false;
+    public connect() {}
+    public disconnect() {}
+    public start() {
+      this.started = true;
+    }
+    public stop() {
+      this.stopped = true;
+    }
+  }
+
+  const createdSources: FakeAudioBufferSourceNode[] = [];
+  class FakeAudioContext {
+    public state: 'running' | 'suspended' = 'running';
+    public currentTime = 1;
+    public destination = {};
+    public createGain() {
+      return {
+        gain: {
+          value: 1,
+          cancelScheduledValues: () => {},
+          setValueAtTime: () => {},
+          linearRampToValueAtTime: () => {},
+          setTargetAtTime: () => {},
+        },
+        connect: () => {},
+        disconnect: () => {},
+      };
+    }
+    public createBufferSource() {
+      const s = new FakeAudioBufferSourceNode();
+      createdSources.push(s);
+      return s;
+    }
+    public async decodeAudioData() {
+      return { duration: 4.5 };
+    }
+    public async resume() {
+      this.state = 'running';
+    }
+    public async close() {}
+  }
+
+  g.window = {
+    AudioContext: FakeAudioContext,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  try {
+    const engine = new CommentaryAudioEngine(
+      {
+        onSpeakerChange: () => {},
+        onTtsSuccess: () => {},
+        onTtsFailure: () => {},
+        onPlaybackComplete: () => {},
+      },
+      {
+        fetchImpl: async () =>
+          new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }),
+      }
+    );
+
+    // 1. Cancel mid-playLocalFile (source.onended never fires on cancel) -> Promise must settle immediately!
+    const play1 = engine.play({
+      eventKey: 'en:test:cancel1',
+      eventType: 'between_ball',
+      language: 'en',
+      priority: 4,
+      tone: 'calm',
+      ballSeq: 1,
+      createdAtMs: Date.now(),
+      maxAgeMs: 10_000,
+      source: 'local_clip',
+      turns: [
+        { speaker: 'lead', file: 'en/mock_1.mp3', delayMs: 0 },
+        { speaker: 'analyst', file: 'en/mock_2.mp3', delayMs: 500 },
+      ],
+    });
+
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(createdSources.length, 1);
+    engine.cancel();
+
+    const result1 = await Promise.race([
+      play1,
+      new Promise<'HUNG'>((r) => setTimeout(() => r('HUNG'), 150)),
+    ]);
+    assert.notEqual(result1, 'HUNG', 'playLocalFile Promise must settle immediately when cancel() is called');
+
+    // 2. Cancel mid-waitMs (between clip 1 finishing and clip 2 starting) -> Promise must settle immediately!
+    const play2 = engine.play({
+      eventKey: 'en:test:cancel2',
+      eventType: 'between_ball',
+      language: 'en',
+      priority: 4,
+      tone: 'calm',
+      ballSeq: 2,
+      createdAtMs: Date.now(),
+      maxAgeMs: 10_000,
+      source: 'local_clip',
+      turns: [
+        { speaker: 'lead', file: 'en/mock_3.mp3', delayMs: 0 },
+        { speaker: 'analyst', file: 'en/mock_4.mp3', delayMs: 2_000 },
+      ],
+    });
+
+    await new Promise((r) => setTimeout(r, 15));
+    assert.equal(createdSources.length, 2);
+    // Complete clip 1 normally so engine enters 2_000ms waitMs gap
+    createdSources[1].onended?.();
+    await new Promise((r) => setTimeout(r, 10));
+    engine.cancel();
+
+    const result2 = await Promise.race([
+      play2,
+      new Promise<'HUNG'>((r) => setTimeout(() => r('HUNG'), 150)),
+    ]);
+    assert.notEqual(result2, 'HUNG', 'waitMs Promise must settle immediately when cancel() is called');
+
+    engine.destroy();
+  } finally {
+    if (prevWindow === undefined) {
+      delete g.window;
+    } else {
+      g.window = prevWindow;
+    }
+  }
+});
+
+test('CommentaryEventManager awaits async manifest load for stadium_opening and replays autoplay-blocked intro on unlock', async () => {
+  const realManifest = loadManifest();
+  const delayedSelector = new CommentaryClipSelector(undefined, () => 0.1);
+  delayedSelector.loadFromUrl = async () => {
+    await new Promise((r) => setTimeout(r, 25));
+    delayedSelector.setManifest(realManifest);
+    return true;
+  };
+
+  let unlocked = false;
+  let capturedUnlockCb: (() => void) | undefined;
+  const played: Array<{ eventKey: string; files: string[] }> = [];
+
+  const audioStub = new CommentaryAudioEngine(
+    {
+      onSpeakerChange: () => {},
+      onTtsSuccess: () => {},
+      onTtsFailure: () => {},
+      onPlaybackComplete: () => {},
+    },
+    { fetchImpl: null }
+  );
+  audioStub.isAudioUnlocked = () => unlocked;
+  audioStub.play = async (req, fallbackFiles) => {
+    if (!unlocked) {
+      return false;
+    }
+    const files = req.turns.map((t) => t.file).filter((f): f is string => Boolean(f));
+    const resolved = files.length > 0 ? files : (fallbackFiles ?? []).map((f) => f.file);
+    played.push({ eventKey: req.eventKey, files: resolved });
+    return true;
+  };
+
+  const mgr = new CommentaryEventManager(
+    { language: 'en', enabled: true, volume: 0.9 },
+    {
+      offlineOnly: true,
+      clipSelector: delayedSelector,
+      audio: audioStub,
+    }
+  );
+  // Wire unlock callback manually since custom audioStub was injected
+  const mgrPrivate = mgr as unknown as { replayBlockedOpening: () => void };
+  capturedUnlockCb = () => mgrPrivate.replayBlockedOpening();
+
+  // Emit stadium_opening BEFORE manifest finishes loading and while audio is still autoplay-blocked
+  mgr.emitPreMatchCue({
+    cueId: 'stadium_opening',
+    stadiumName: 'Wankhede Stadium',
+    city: 'Mumbai',
+    pitchLabel: 'Batting Paradise',
+    conditions: 'Clear evening',
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    overs: 20,
+  });
+
+  await new Promise((r) => setTimeout(r, 60));
+  assert.equal(delayedSelector.isLoaded(), true, 'Manifest should have loaded asynchronously');
+  assert.equal(played.length, 0, 'Nothing should play while AudioContext is suspended');
+
+  // Simulate user gesture unlocking AudioContext
+  unlocked = true;
+  capturedUnlockCb();
+  await new Promise((r) => setTimeout(r, 30));
+
+  assert.equal(played.length, 1, 'Autoplay-blocked stadium_opening must replay immediately upon unlock');
+  assert.ok(played[0].eventKey.includes('pre_match:stadium_opening'));
+  assert.ok(played[0].files.length >= 1, 'Delayed stadium_opening must resolve studio MP3 files after awaiting manifest');
+  assert.ok(played[0].files.every((f) => f.startsWith('en/')));
+
+  // Subsequent routine runs, boundaries, and wickets continue draining cleanly
+  const ctx = makeContext({ runs: 14, wickets: 1, legalBalls: 6 });
+  mgr.processDeliveryOutcome(makeOutcome({ runs: 1 }), makeDelivery(), ctx, 1);
+  await new Promise((r) => setTimeout(r, 15));
+  mgr.processDeliveryOutcome(makeOutcome({ runs: 4, isFour: true }), makeDelivery(), { ...ctx, runs: 18 }, 2);
+  await new Promise((r) => setTimeout(r, 15));
+  mgr.processDeliveryOutcome(makeOutcome({ runs: 0, dismissal: 'BOWLED' }), makeDelivery(), { ...ctx, wickets: 2 }, 3);
+  await new Promise((r) => setTimeout(r, 30));
+
+  assert.ok(played.some((p) => p.eventKey.includes('ball:2')), 'Boundary delivery must play cleanly');
+  assert.ok(played.some((p) => p.eventKey.includes('ball:3')), 'Wicket delivery must play cleanly');
+
+  mgr.destroy();
+});
+
+test('CommentaryQueue allows routine live ball deliveries (priority 5) to preempt active between_ball podcasts', () => {
+  const q = new CommentaryQueue(6);
+  const now = 5_000;
+  q.enqueue(
+    {
+      id: 'btb_1',
+      eventKey: 'en:between_ball:1',
+      eventType: 'between_ball',
+      badge: '',
+      text: '',
+      language: 'en',
+      priority: 4,
+      tone: 'calm',
+      overLabel: '',
+      createdAtMs: now,
+      maxAgeMs: 16_000,
+    },
+    now
+  );
+  const active = q.dequeueNext(now);
+  assert.equal(active?.id, 'btb_1');
+
+  const dotRes = q.enqueue(
+    {
+      id: 'dot_1',
+      eventKey: 'en:ball:1',
+      eventType: 'dot',
+      badge: '',
+      text: '',
+      language: 'en',
+      priority: 5,
+      tone: 'calm',
+      overLabel: '',
+      createdAtMs: now + 500,
+      maxAgeMs: 12_000,
+    },
+    now + 500
+  );
+  assert.equal(dotRes.accepted, true);
+  assert.equal(dotRes.shouldPreemptActive, true, 'Routine ball must preempt long between_ball clip');
+});
+
+test('CommentaryAudioEngine logs structured errors for suspended context, HTTP 404, decode failures, and play exceptions', async () => {
+  const g = globalThis as unknown as {
+    window?: Record<string, unknown>;
+  };
+  const prevWindow = g.window;
+
+  let mode: 'suspended' | 'http404' | 'bad_decode' | 'throw_start' = 'suspended';
+  const loggedCodes: string[] = [];
+
+  class FakeAudioContext {
+    public get state(): 'running' | 'suspended' {
+      return mode === 'suspended' ? 'suspended' : 'running';
+    }
+    public currentTime = 1;
+    public destination = {};
+    public createGain() {
+      return {
+        gain: {
+          value: 1,
+          cancelScheduledValues: () => {},
+          setValueAtTime: () => {},
+          linearRampToValueAtTime: () => {},
+          setTargetAtTime: () => {},
+        },
+        connect: () => {},
+        disconnect: () => {},
+      };
+    }
+    public createBufferSource() {
+      return {
+        buffer: null,
+        onended: null,
+        connect() {},
+        disconnect() {},
+        start() {
+          if (mode === 'throw_start') {
+            throw new Error('simulated start crash');
+          }
+        },
+        stop() {},
+      };
+    }
+    public async decodeAudioData() {
+      if (mode === 'bad_decode') {
+        throw new Error('EncodingError: corrupt MP3');
+      }
+      return { duration: 1.5 };
+    }
+    public async resume() {}
+    public async close() {}
+  }
+
+  const soundSingleton = soundEngine as unknown as { ctx: AudioContext | null };
+  const prevSoundCtx = soundSingleton.ctx;
+  soundSingleton.ctx = null;
+
+  g.window = {
+    AudioContext: FakeAudioContext,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  try {
+    const engine = new CommentaryAudioEngine(
+      {
+        onSpeakerChange: () => {},
+        onTtsSuccess: () => {},
+        onTtsFailure: () => {},
+        onPlaybackComplete: () => {},
+        onError: (entry) => loggedCodes.push(entry.code),
+      },
+      {
+        fetchImpl: async () =>
+          mode === 'http404'
+            ? new Response('missing', { status: 404 })
+            : new Response(new Uint8Array([1, 2, 3, 4]), { status: 200 }),
+      }
+    );
+
+    const makeReq = (file: string, key: string) => ({
+      eventKey: key,
+      eventType: 'runs',
+      language: 'en' as const,
+      priority: 5 as const,
+      tone: 'calm' as const,
+      ballSeq: 1,
+      createdAtMs: Date.now(),
+      maxAgeMs: 10_000,
+      source: 'local_clip' as const,
+      turns: [{ speaker: 'lead' as const, file, delayMs: 0 }],
+    });
+
+    const origError = console.error;
+    const origWarn = console.warn;
+    console.error = () => {};
+    console.warn = () => {};
+    try {
+      assert.equal(await engine.play(makeReq('en/a.mp3', 'k_susp')), false);
+      assert.ok(loggedCodes.includes('context_suspended'));
+
+      mode = 'http404';
+      assert.equal(await engine.play(makeReq('en/missing.mp3', 'k_404')), false);
+      assert.ok(loggedCodes.includes('fetch_http_error'));
+      assert.ok(loggedCodes.includes('sequence_failed'));
+
+      mode = 'bad_decode';
+      assert.equal(await engine.play(makeReq('en/corrupt.mp3', 'k_decode')), false);
+      assert.ok(loggedCodes.includes('decode_failed'));
+
+      mode = 'throw_start';
+      assert.equal(await engine.play(makeReq('en/startfail.mp3', 'k_start')), false);
+      assert.ok(loggedCodes.includes('play_exception'));
+    } finally {
+      console.error = origError;
+      console.warn = origWarn;
+    }
+
+    assert.ok(engine.getErrorLog().length >= 5);
+    engine.clearErrorLog();
+    assert.equal(engine.getErrorLog().length, 0);
+    engine.destroy();
+  } finally {
+    soundSingleton.ctx = prevSoundCtx;
+    if (prevWindow === undefined) {
+      delete g.window;
+    } else {
+      g.window = prevWindow;
+    }
+  }
+});
+
+test('Hindi pacing speaks much less on routine dots/singles than English while keeping big moments at 100% and English unchanged', () => {
+  const mkRng = (seed = 42) => {
+    let s = seed;
+    return () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 0x100000000;
+    };
+  };
+
+  const makeCtx = (overrides: Partial<CommentaryMatchContext> = {}): CommentaryMatchContext => ({
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    runs: 42,
+    wickets: 1,
+    legalBalls: 36,
+    maxOvers: 20,
+    targetRuns: null,
+    strikerName: 'रोहित',
+    strikerRuns: 24,
+    strikerBalls: 18,
+    nonStrikerName: 'कोहली',
+    bowlerName: 'स्टार्क',
+    bowlerStyle: 'fast',
+    partnershipRuns: 26,
+    partnershipBalls: 20,
+    previousBallRuns: 1,
+    previousBallWasWicket: false,
+    previousBallWasBoundary: false,
+    consecutiveDots: 0,
+    recentWicketsIn12Balls: 0,
+    isPowerplay: false,
+    inningsNum: 1,
+    ...overrides,
+  });
+
+  const enPacing = new CommentaryPacing(mkRng(12345));
+  const hiPacing = new CommentaryPacing(mkRng(12345));
+
+  // Routine dot ball & single speaking rates across 200 samples
+  let enDotSpoken = 0;
+  let hiDotSpoken = 0;
+  let enSingleSpoken = 0;
+  let hiSingleSpoken = 0;
+  let enMandatorySpoken = 0;
+  let hiMandatorySpoken = 0;
+
+  for (let i = 0; i < 200; i += 1) {
+    const ctx = makeCtx({ consecutiveDots: i % 3 === 0 ? 1 : 0 });
+    if (enPacing.evaluate({ eventType: 'dot', ctx, consecutiveSilentBalls: 1, timeSinceLastSpokenMs: 3_000, lang: 'en', runs: 0 }).shouldSpeak) {
+      enDotSpoken += 1;
+    }
+    if (hiPacing.evaluate({ eventType: 'dot', ctx, consecutiveSilentBalls: 1, timeSinceLastSpokenMs: 3_000, lang: 'hi', runs: 0 }).shouldSpeak) {
+      hiDotSpoken += 1;
+    }
+    if (enPacing.evaluate({ eventType: 'runs', ctx, consecutiveSilentBalls: 1, timeSinceLastSpokenMs: 3_000, lang: 'en', runs: 1 }).shouldSpeak) {
+      enSingleSpoken += 1;
+    }
+    if (hiPacing.evaluate({ eventType: 'runs', ctx, consecutiveSilentBalls: 1, timeSinceLastSpokenMs: 3_000, lang: 'hi', runs: 1 }).shouldSpeak) {
+      hiSingleSpoken += 1;
+    }
+  }
+
+  for (const ev of ['wicket', 'four', 'six', 'over_complete', 'fifty', 'century', 'innings_break', 'match_win']) {
+    const ctx = makeCtx();
+    if (enPacing.evaluate({ eventType: ev, ctx, consecutiveSilentBalls: 0, timeSinceLastSpokenMs: 500, lang: 'en' }).shouldSpeak) {
+      enMandatorySpoken += 1;
+    }
+    if (hiPacing.evaluate({ eventType: ev, ctx, consecutiveSilentBalls: 0, timeSinceLastSpokenMs: 500, lang: 'hi' }).shouldSpeak) {
+      hiMandatorySpoken += 1;
+    }
+  }
+
+  // English routine baseline stays intact (high), Hindi stays calm & selective
+  assert.ok(enDotSpoken >= 100, `Expected EN dot frequency unchanged (~120+), got ${enDotSpoken}/200`);
+  assert.ok(hiDotSpoken <= 40, `Expected HI dots mostly silent, got ${hiDotSpoken}/200`);
+  assert.ok(hiSingleSpoken <= 55, `Expected HI singles occasional, got ${hiSingleSpoken}/200`);
+  assert.ok(hiDotSpoken < enDotSpoken * 0.4, `HI dots (${hiDotSpoken}) must be far quieter than EN (${enDotSpoken})`);
+  assert.equal(enMandatorySpoken, 8);
+  assert.equal(hiMandatorySpoken, 8);
+
+  // Confirm omitted lang matches 'en' exactly
+  const pDefault = new CommentaryPacing(() => 0.75);
+  const pEn = new CommentaryPacing(() => 0.75);
+  const probeCtx = makeCtx({ consecutiveDots: 0 });
+  assert.deepEqual(
+    pDefault.evaluate({ eventType: 'dot', ctx: probeCtx, consecutiveSilentBalls: 2, timeSinceLastSpokenMs: 2_500 }),
+    pEn.evaluate({ eventType: 'dot', ctx: probeCtx, consecutiveSilentBalls: 2, timeSinceLastSpokenMs: 2_500, lang: 'en' })
+  );
+});
+
+test('Hindi phrase library is diverse, pure Devanagari, avoids immediate repeats, trims redundant scores, and covers all topics', () => {
+  const lm = new CommentaryLanguageManager();
+  let s = 99;
+  const rng = () => {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 0x100000000;
+  };
+  const gen = new CommentaryGenerator(lm, rng);
+
+  const ctx: CommentaryMatchContext = {
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    runs: 78,
+    wickets: 2,
+    legalBalls: 48,
+    maxOvers: 20,
+    targetRuns: 150,
+    runsNeeded: 72,
+    ballsRemaining: 72,
+    requiredRunRate: 6.0,
+    currentRunRate: 9.75,
+    strikerName: 'रोहित',
+    strikerRuns: 41,
+    strikerBalls: 24,
+    strikerStrikeRate: 171,
+    nonStrikerName: 'विराट',
+    nonStrikerRuns: 22,
+    nonStrikerBalls: 16,
+    bowlerName: 'स्टार्क',
+    bowlerStyle: 'fast',
+    bowlerRunsConceded: 19,
+    bowlerWickets: 1,
+    partnershipRuns: 45,
+    partnershipBalls: 26,
+    previousBallRuns: 1,
+    previousBallWasWicket: false,
+    previousBallWasBoundary: false,
+    consecutiveDots: 0,
+    recentWicketsIn12Balls: 0,
+    isPowerplay: false,
+    inningsNum: 2,
+  };
+
+  const buckets: Array<{ name: string; outcome: ShotOutcome; minUnique: number; count: number }> = [
+    { name: 'dot', outcome: makeOutcome({ runs: 0 }), minUnique: 6, count: 12 },
+    { name: 'defense', outcome: makeOutcome({ runs: 0, shotLabel: 'Defense' }), minUnique: 5, count: 10 },
+    { name: 'beaten', outcome: makeOutcome({ runs: 0, contactResult: 'MISS', timing: 'MISSED' }), minUnique: 6, count: 12 },
+    { name: 'one', outcome: makeOutcome({ runs: 1 }), minUnique: 6, count: 12 },
+    { name: 'two', outcome: makeOutcome({ runs: 2 }), minUnique: 5, count: 10 },
+    { name: 'four', outcome: makeOutcome({ runs: 4, isFour: true, shotLabel: 'Cover Drive' }), minUnique: 7, count: 14 },
+    { name: 'six', outcome: makeOutcome({ runs: 6, isSix: true, distanceM: 84, shotLabel: 'Pull Shot' }), minUnique: 7, count: 14 },
+    { name: 'wicket_bowled', outcome: makeOutcome({ runs: 0, dismissal: 'BOWLED' }), minUnique: 6, count: 10 },
+    { name: 'wicket_caught', outcome: makeOutcome({ runs: 0, dismissal: 'CAUGHT', caughtBy: 'कोहली' }), minUnique: 6, count: 10 },
+    { name: 'wicket_lbw', outcome: makeOutcome({ runs: 0, dismissal: 'LBW' }), minUnique: 5, count: 8 },
+    { name: 'wide', outcome: makeOutcome({ runs: 1, isWide: true }), minUnique: 5, count: 8 },
+    { name: 'noball', outcome: makeOutcome({ runs: 1, isNoBall: true }), minUnique: 4, count: 6 },
+  ];
+
+  const latinRe = /[A-Za-z]/;
+  for (const b of buckets) {
+    const lines: string[] = [];
+    for (let i = 0; i < b.count; i += 1) {
+      const line = gen.generateBallCommentary(b.outcome, makeDelivery(), ctx, 'hi').text;
+      assert.ok(!latinRe.test(line), `Unexpected Latin character in HI ${b.name}: ${line}`);
+      if (i > 0) {
+        assert.notEqual(line, lines[i - 1], `Immediate duplicate HI ${b.name} line: ${line}`);
+      }
+      lines.push(line);
+    }
+    const uniqueCount = new Set(lines).size;
+    assert.ok(uniqueCount >= b.minUnique, `HI ${b.name} expected >=${b.minUnique} unique lines, got ${uniqueCount}`);
+  }
+
+  // Verify Hindi trimRedundantScore removes redundant score tails when includeScore=false
+  const decision: CommentaryDecision = {
+    shouldSpeak: true,
+    category: 'live_ball',
+    topic: 'ball_action',
+    priority: 1,
+    tone: 'climactic',
+    conversationStyle: 'short_exchange',
+    startingSpeaker: 'lead',
+    targetTurns: 2,
+    shouldContinueThread: false,
+    yieldToLiveBall: false,
+    factVerified: true,
+    reason: 'test',
+  };
+  let foundTrimmed = false;
+  for (let i = 0; i < 12; i += 1) {
+    const turns = gen.generateConversationalBallDialogue({
+      outcome: makeOutcome({ runs: 0, dismissal: 'BOWLED' }),
+      delivery: makeDelivery(),
+      ctx,
+      lang: 'hi',
+      decision,
+      speakerSequence: ['lead', 'analyst'],
+      includeScore: false,
+      useStrikerName: true,
+      useBowlerName: true,
+    });
+    if (!turns[0].text.includes('78 पर 2')) {
+      foundTrimmed = true;
+    }
+    assert.ok(!/स्कोर\s+78\s+पर\s+2/.test(turns[0].text), `Redundant HI score was not trimmed: ${turns[0].text}`);
+  }
+  assert.ok(foundTrimmed);
+
+  // Verify all HI topic exchanges return pure Devanagari, topic-specific lines
+  const topics = [
+    'bowler_spell',
+    'batter_form',
+    'partnership',
+    'chase_equation',
+    'final_overs',
+    'powerplay_tactics',
+    'field_restrictions',
+    'over_review',
+    'new_batter',
+    'momentum_shift',
+    'drinks_break',
+    'innings_break',
+    'collapse',
+    'match_conclusion',
+    'milestone',
+  ] as const;
+  const firstLines = new Set<string>();
+  for (const topic of topics) {
+    const turns = gen.generateConversationalTopicDialogue({
+      topic,
+      ctx,
+      lang: 'hi',
+      decision: { ...decision, topic, conversationStyle: 'short_exchange' },
+      speakerSequence: ['lead', 'analyst'],
+      includeScore: true,
+      extra: { overNumber: 8, overRuns: 9, overWickets: 1, batterName: 'रोहित', bowlerName: 'स्टार्क', nextBowlerName: 'ज़म्पा', winnerTeam: 'भारत' },
+    });
+    assert.ok(turns.length >= 2);
+    for (const t of turns) {
+      assert.ok(!latinRe.test(t.text), `Unexpected Latin character in HI topic ${topic}: ${t.text}`);
+    }
+    firstLines.add(turns[0].text);
+  }
+  assert.ok(firstLines.size >= 14, `Expected topic-specific HI openings, got only ${firstLines.size} unique out of ${topics.length}`);
+});
+
+test('Hindi CommentaryClipSelector avoids immediate back-to-back repeats even on 1-clip subTypes while EN stays unchanged', () => {
+  const entries = [
+    {
+      id: 'hi_dot_def_1',
+      lang: 'hi' as const,
+      eventType: 'dot',
+      subType: 'defended',
+      phase: ['any' as const],
+      pressure: ['any' as const],
+      tone: 'calm' as const,
+      format: 'solo' as const,
+      cooldownGroup: 'dot_a',
+      available: true,
+      clips: [{ speaker: 'lead' as const, file: 'hi/dot_def_1.mp3', estimatedMs: 2500 }],
+    },
+    {
+      id: 'hi_dot_press_1',
+      lang: 'hi' as const,
+      eventType: 'dot',
+      subType: 'dot_pressure',
+      phase: ['any' as const],
+      pressure: ['any' as const],
+      tone: 'calm' as const,
+      format: 'solo' as const,
+      cooldownGroup: 'dot_b',
+      available: true,
+      clips: [{ speaker: 'lead' as const, file: 'hi/dot_press_1.mp3', estimatedMs: 2500 }],
+    },
+    {
+      id: 'hi_dot_press_2',
+      lang: 'hi' as const,
+      eventType: 'dot',
+      subType: 'dot_pressure',
+      phase: ['any' as const],
+      pressure: ['any' as const],
+      tone: 'calm' as const,
+      format: 'solo' as const,
+      cooldownGroup: 'dot_c',
+      available: true,
+      clips: [{ speaker: 'lead' as const, file: 'hi/dot_press_2.mp3', estimatedMs: 2500 }],
+    },
+    {
+      id: 'hi_dot_press_3',
+      lang: 'hi' as const,
+      eventType: 'dot',
+      subType: 'dot_pressure',
+      phase: ['any' as const],
+      pressure: ['any' as const],
+      tone: 'calm' as const,
+      format: 'solo' as const,
+      cooldownGroup: 'dot_d',
+      available: true,
+      clips: [{ speaker: 'lead' as const, file: 'hi/dot_press_3.mp3', estimatedMs: 2500 }],
+    },
+  ];
+
+  const selector = new CommentaryClipSelector(entries, () => 0.5);
+  const picked: string[] = [];
+  for (let i = 0; i < 8; i += 1) {
+    const chosen = selector.select({
+      lang: 'hi',
+      eventType: 'dot',
+      subType: 'defended',
+      phase: 'middle',
+      pressure: 'medium',
+      preferPair: false,
+    });
+    assert.ok(chosen);
+    if (i > 0) {
+      assert.notEqual(chosen.id, picked[i - 1], `HI clip selector repeated ${chosen.id} back-to-back`);
+    }
+    picked.push(chosen.id);
+  }
+  assert.equal(new Set(picked).size, 4, `Expected HI selector to rotate all 4 available dot clips, got ${picked.join(', ')}`);
+});
+
+test('Hindi between-ball gap uses longer quiet breathing room and topic cooldown than English', () => {
+  const pacing = new CommentaryPacing(() => 0.5);
+  const engine = new CommentaryDecisionEngine(pacing, () => 0.5);
+  const mem = new CommentaryMemoryManager();
+  const ctx: CommentaryMatchContext = {
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    runs: 30,
+    wickets: 1,
+    legalBalls: 24,
+    maxOvers: 20,
+    targetRuns: null,
+    strikerName: 'Rohit',
+    strikerRuns: 18,
+    strikerBalls: 14,
+    nonStrikerName: 'Kohli',
+    bowlerName: 'Starc',
+    bowlerStyle: 'fast',
+    partnershipRuns: 20,
+    partnershipBalls: 16,
+    previousBallRuns: 1,
+    previousBallWasWicket: false,
+    previousBallWasBoundary: false,
+    consecutiveDots: 0,
+    recentWicketsIn12Balls: 0,
+    isPowerplay: true,
+    inningsNum: 1,
+  };
+
+  // At 1500ms quiet time: English talks cleanly, Hindi waits for breathing room
+  const enDec = engine.evaluateBetweenBallGap({
+    ctx,
+    memory: mem,
+    activeThread: null,
+    lifecyclePhase: 'ready',
+    ballSeq: 24,
+    timeSinceLastSpokenMs: 1_500,
+    lang: 'en',
+  });
+  const hiDecEarly = engine.evaluateBetweenBallGap({
+    ctx,
+    memory: mem,
+    activeThread: null,
+    lifecyclePhase: 'ready',
+    ballSeq: 24,
+    timeSinceLastSpokenMs: 1_500,
+    lang: 'hi',
+  });
+  const hiDecReady = engine.evaluateBetweenBallGap({
+    ctx,
+    memory: mem,
+    activeThread: null,
+    lifecyclePhase: 'ready',
+    ballSeq: 24,
+    timeSinceLastSpokenMs: 4_000,
+    lang: 'hi',
+    consecutiveSilentBalls: 2,
+  });
+
+  assert.equal(enDec.shouldSpeak, true);
+  assert.equal(hiDecEarly.shouldSpeak, false);
+  assert.equal(hiDecEarly.reason, 'too_soon_after_last_speech');
+  assert.equal(hiDecReady.shouldSpeak, true);
+  assert.ok(hiDecReady.targetTurns >= 2, 'Expected two-commentator Hindi conversation');
+});
+
+test('Hindi quiet-period conversations respect dots, over breaks, singles spacing, post-boundary/wicket suppression, and topic rotation', () => {
+  const pacing = new CommentaryPacing(() => 0.4);
+  const engine = new CommentaryDecisionEngine(pacing, () => 0.4);
+  const mem = new CommentaryMemoryManager();
+
+  const baseCtx: CommentaryMatchContext = {
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    runs: 64,
+    wickets: 2,
+    legalBalls: 42,
+    maxOvers: 20,
+    targetRuns: 155,
+    runsNeeded: 91,
+    ballsRemaining: 78,
+    requiredRunRate: 7.0,
+    currentRunRate: 9.1,
+    strikerName: 'रोहित',
+    strikerRuns: 32,
+    strikerBalls: 22,
+    strikerStrikeRate: 145,
+    nonStrikerName: 'कोहली',
+    nonStrikerRuns: 19,
+    nonStrikerBalls: 14,
+    bowlerName: 'स्टार्क',
+    bowlerStyle: 'fast',
+    bowlerRunsConceded: 21,
+    bowlerWickets: 1,
+    partnershipRuns: 36,
+    partnershipBalls: 24,
+    previousBallRuns: 0,
+    previousBallWasWicket: false,
+    previousBallWasBoundary: false,
+    consecutiveDots: 0,
+    recentWicketsIn12Balls: 0,
+    isPowerplay: false,
+    inningsNum: 2,
+    momentum: 'balanced',
+  };
+
+  // 1. After a boundary or wicket, DO NOT launch a conversation during normal play
+  const afterBoundary = engine.evaluateBetweenBallGap({
+    ctx: { ...baseCtx, previousBallWasBoundary: true, previousBallRuns: 4 },
+    memory: mem,
+    activeThread: null,
+    lifecyclePhase: 'ready',
+    ballSeq: 42,
+    timeSinceLastSpokenMs: 5_000,
+    lang: 'hi',
+    consecutiveSilentBalls: 2,
+  });
+  assert.equal(afterBoundary.shouldSpeak, false);
+  assert.equal(afterBoundary.reason, 'hi_post_big_moment_cooldown');
+
+  const afterWicket = engine.evaluateBetweenBallGap({
+    ctx: { ...baseCtx, previousBallWasWicket: true },
+    memory: mem,
+    activeThread: null,
+    lifecyclePhase: 'ready',
+    ballSeq: 42,
+    timeSinceLastSpokenMs: 6_000,
+    lang: 'hi',
+    consecutiveSilentBalls: 3,
+  });
+  assert.equal(afterWicket.shouldSpeak, false);
+  assert.equal(afterWicket.reason, 'hi_post_big_moment_cooldown');
+
+  // 2. Single silent ball during routine singles/doubles waits for a real quiet period
+  const singleWait = engine.evaluateBetweenBallGap({
+    ctx: { ...baseCtx, previousBallRuns: 1, consecutiveDots: 0 },
+    memory: mem,
+    activeThread: null,
+    lifecyclePhase: 'ready',
+    ballSeq: 43,
+    timeSinceLastSpokenMs: 4_000,
+    lang: 'hi',
+    consecutiveSilentBalls: 1,
+  });
+  assert.equal(singleWait.shouldSpeak, false);
+  assert.equal(singleWait.reason, 'hi_wait_for_longer_quiet');
+
+  // 3. Long dot-ball sequence triggers analytical bowling conversation
+  const dotStreak = engine.evaluateBetweenBallGap({
+    ctx: { ...baseCtx, consecutiveDots: 3, momentum: 'bowling_squeeze' },
+    memory: mem,
+    activeThread: null,
+    lifecyclePhase: 'ready',
+    ballSeq: 45,
+    timeSinceLastSpokenMs: 4_500,
+    lang: 'hi',
+    consecutiveSilentBalls: 3,
+  });
+  assert.equal(dotStreak.shouldSpeak, true);
+  assert.equal(dotStreak.topic, 'bowler_spell');
+  assert.ok(dotStreak.targetTurns >= 2);
+
+  // 4. Cooldown prevents back-to-back conversations after only 1 ball
+  const tooClose = engine.evaluateBetweenBallGap({
+    ctx: { ...baseCtx, consecutiveDots: 3 },
+    memory: mem,
+    activeThread: null,
+    lifecyclePhase: 'ready',
+    ballSeq: 46,
+    timeSinceLastSpokenMs: 5_000,
+    lang: 'hi',
+    consecutiveSilentBalls: 3,
+    lastBetweenBallBallSeq: 45,
+    lastConversationTopic: 'bowler_spell',
+  });
+  assert.equal(tooClose.shouldSpeak, false);
+  assert.equal(tooClose.reason, 'hi_conversation_cooldown');
+
+  // 5. After 3+ balls, rotates to a DIFFERENT topic
+  const rotated = engine.evaluateBetweenBallGap({
+    ctx: { ...baseCtx, consecutiveDots: 2, momentum: 'bowling_squeeze' },
+    memory: mem,
+    activeThread: null,
+    lifecyclePhase: 'ready',
+    ballSeq: 49,
+    timeSinceLastSpokenMs: 5_000,
+    lang: 'hi',
+    consecutiveSilentBalls: 2,
+    lastBetweenBallBallSeq: 45,
+    lastConversationTopic: 'bowler_spell',
+  });
+  assert.equal(rotated.shouldSpeak, true);
+  assert.notEqual(rotated.topic, 'bowler_spell');
+
+  // 6. Over break naturally allows conversation after 1.8s+
+  const overBreak = engine.evaluateBetweenBallGap({
+    ctx: { ...baseCtx, previousBallWasBoundary: true },
+    memory: mem,
+    activeThread: null,
+    lifecyclePhase: 'over_break',
+    ballSeq: 48,
+    timeSinceLastSpokenMs: 2_100,
+    lang: 'hi',
+    lastBetweenBallBallSeq: 45,
+    lastConversationTopic: 'field_restrictions',
+  });
+  assert.equal(overBreak.shouldSpeak, true);
+  assert.equal(overBreak.topic, 'over_review');
+  assert.ok(overBreak.targetTurns >= 2);
+
+  // 7. Varied Hindi conversation scripts are pure Devanagari and not stuck on one exchange
+  const gen = new CommentaryGenerator(new CommentaryLanguageManager(), () => 0.25);
+  const bowlerOpenings = new Set<string>();
+  const batterOpenings = new Set<string>();
+  const latinRe = /[A-Za-z]/;
+  for (let i = 0; i < 4; i += 1) {
+    const bTurns = gen.generateConversationalTopicDialogue({
+      topic: 'bowler_spell',
+      ctx: baseCtx,
+      lang: 'hi',
+      decision: dotStreak,
+      speakerSequence: ['lead', 'analyst'],
+      includeScore: false,
+    });
+    const btTurns = gen.generateConversationalTopicDialogue({
+      topic: 'batter_form',
+      ctx: baseCtx,
+      lang: 'hi',
+      decision: { ...dotStreak, topic: 'batter_form' },
+      speakerSequence: ['analyst', 'lead'],
+      includeScore: false,
+    });
+    for (const t of [...bTurns, ...btTurns]) {
+      assert.ok(!latinRe.test(t.text), `Unexpected Latin letter in HI conversation: ${t.text}`);
+    }
+    assert.equal(bTurns[1].delayMs, 480);
+    bowlerOpenings.add(bTurns[0].text);
+    batterOpenings.add(btTurns[0].text);
+  }
+  assert.ok(bowlerOpenings.size >= 3, `Expected varied bowler_spell HI openings, got ${bowlerOpenings.size}`);
+  assert.ok(batterOpenings.size >= 3, `Expected varied batter_form HI openings, got ${batterOpenings.size}`);
+});
+
+test('Active Hindi between_ball conversation stops cleanly when bowler runup or delivery starts (no overlap)', async () => {
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(process.cwd(), 'public/audio/commentary/commentaryClips.json'), 'utf8')
+  ) as CommentaryClipManifest;
+  const hiPods = manifest.entries.filter((e) => e.lang === 'hi' && e.eventType === 'between_ball' && e.available);
+  assert.ok(hiPods.length >= 20, `Expected 20 available HI two-speaker podcasts, found ${hiPods.length}`);
+  for (const pod of hiPods) {
+    const speakers = new Set(pod.clips.map((c) => c.speaker));
+    assert.ok(speakers.has('lead') && speakers.has('analyst'), `HI podcast ${pod.id} must have 2 distinct speakers`);
+  }
+
+  let cancelled = false;
+  let speaking = true;
+  const audioStub = new CommentaryAudioEngine(
+    {
+      onSpeakerChange: () => {},
+      onTtsSuccess: () => {},
+      onTtsFailure: () => {},
+      onPlaybackComplete: () => {},
+    },
+    { fetchImpl: null }
+  );
+  audioStub.isSpeaking = () => speaking;
+  audioStub.cancel = () => {
+    cancelled = true;
+    speaking = false;
+  };
+
+  const mgr = new CommentaryEventManager(
+    { language: 'hi', enabled: true, volume: 0.9 },
+    { offlineOnly: true, audio: audioStub, clipSelector: new CommentaryClipSelector(manifest) }
+  );
+
+  // Enqueue and activate a Hindi between_ball item simulating a playing conversation
+  mgr.queue.enqueue({
+    id: 'hi_btb_active',
+    eventKey: 'hi:between_ball:10:1:bowler_spell',
+    eventType: 'between_ball',
+    badge: '',
+    text: '',
+    language: 'hi',
+    priority: 4,
+    tone: 'calm',
+    overLabel: '',
+    createdAtMs: Date.now(),
+    maxAgeMs: 16_000,
+  });
+  mgr.queue.dequeueNext();
+
+  // Starting the bowler's runup must cleanly stop the active Hindi quiet-period conversation
+  mgr.setLifecyclePhase('runup');
+  assert.equal(cancelled, true, 'Expected active Hindi between_ball conversation to cancel on runup');
+  assert.equal(mgr.queue.getActive(), null);
+  mgr.destroy();
+});
+
+test('Innings break commentary has priority 2, handles cancellation on resetInnings without error logs, and replays on unlock if blocked', async () => {
+  const manifest = loadManifest();
+
+  const decEngine = new CommentaryDecisionEngine(new CommentaryPacing());
+  const breakDec = decEngine.evaluateSpecialEvent({
+    eventType: 'innings_break',
+    ctx: null,
+    memory: new CommentaryMemoryManager(),
+    ballSeq: 12,
+    preferPair: true,
+  });
+  assert.equal(breakDec.priority, 2, 'innings_break must have high priority 2');
+
+  const errorLogs: any[] = [];
+  const originalError = console.error;
+  console.error = (...args: any[]) => {
+    errorLogs.push(args);
+    originalError(...args);
+  };
+
+  let playbackResolved = false;
+  let audioUnlockedState = false;
+
+  const audioStub = new CommentaryAudioEngine(
+    {
+      onSpeakerChange: () => {},
+      onTtsSuccess: () => {},
+      onTtsFailure: () => {},
+      onPlaybackComplete: () => {},
+    },
+    { fetchImpl: null }
+  );
+  audioStub.isAudioUnlocked = () => audioUnlockedState;
+  audioStub.play = async () => {
+    if (!audioUnlockedState) return false;
+    playbackResolved = true;
+    return true;
+  };
+
+  const mgr = new CommentaryEventManager(
+    { language: 'hi', enabled: true, volume: 0.9 },
+    {
+      offlineOnly: true,
+      audio: audioStub,
+      clipSelector: new CommentaryClipSelector(manifest),
+    }
+  );
+
+  // 1. When audio is not yet unlocked during innings break, it buffers to blockedOpeningPayload
+  mgr.emitInningsBreak(17, 2);
+  await new Promise((r) => setTimeout(r, 40));
+
+  // Audio did not play because locked, but it must NOT produce an unhandled error log because it was saved for unlock replay
+  const didNotPlayLogs = errorLogs.filter(
+    (args) => typeof args[0] === 'string' && args[0].includes('Audio playback did not play')
+  );
+  assert.equal(didNotPlayLogs.length, 0, 'Blocked innings break must not log audio failure error');
+
+  // 2. Unlocking audio replays the blocked innings break
+  audioUnlockedState = true;
+  const mgrPrivate = mgr as unknown as { replayBlockedOpening: () => void };
+  mgrPrivate.replayBlockedOpening();
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(playbackResolved, true, 'Innings break should play once unlocked');
+
+  // 3. User immediately tapping 2nd innings resets innings cleanly without spurious errors
+  mgr.resetInnings();
+  assert.equal(
+    errorLogs.filter(
+      (args) => typeof args[0] === 'string' && args[0].includes('Audio playback did not play')
+    ).length,
+    0,
+    'resetInnings() must never cause an active commentary line to log as unhandled playback failure'
+  );
+
+  console.error = originalError;
+  mgr.destroy();
+});
+
+
+
+
+
+
 

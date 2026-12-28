@@ -277,12 +277,16 @@ export class CommentaryConnectivityMonitor {
 
       const t = Date.now();
       if (this.serverLlmConfigured) {
-        this.tryRecoverCircuit(this.llm, t);
+        if (this.llm.state === 'closed' || force || t >= this.llm.nextProbeAtMs) {
+          this.tryRecoverCircuit(this.llm, t);
+        }
       } else {
         this.openCircuit(this.llm, t);
       }
       if (this.serverTtsConfigured) {
-        this.tryRecoverCircuit(this.tts, t);
+        if (this.tts.state === 'closed' || force || t >= this.tts.nextProbeAtMs) {
+          this.tryRecoverCircuit(this.tts, t);
+        }
       } else {
         this.openCircuit(this.tts, t);
       }

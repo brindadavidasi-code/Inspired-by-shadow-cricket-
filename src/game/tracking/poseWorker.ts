@@ -100,9 +100,9 @@ async function handleInit(
           baseOptions: { modelAssetPath: cfg.url, delegate: cfg.delegate },
           runningMode: 'VIDEO',
           numPoses: 1,
-          minPoseDetectionConfidence: 0.35,
-          minPosePresenceConfidence: 0.35,
-          minTrackingConfidence: 0.3,
+          minPoseDetectionConfidence: 0.24,
+          minPosePresenceConfidence: 0.24,
+          minTrackingConfidence: 0.22,
         });
         workerScope.postMessage({
           type: 'ready',

@@ -77,7 +77,7 @@ export function TournamentKnockoutsView({
         }`}
       >
         <div className="flex items-center justify-between gap-2 pb-2 mb-2.5 border-b border-white/10">
-          <span className="font-display text-base tracking-wide text-white uppercase">
+          <span className="font-display text-base tracking-wide text-white uppercase min-w-0 truncate">
             {fixture.stage === 'QF' ? fixture.label.toUpperCase() : `${stageShort} · ${stadium.city}`}
           </span>
           {fixture.status === 'locked' && (
@@ -169,7 +169,7 @@ export function TournamentKnockoutsView({
               <button
                 type="button"
                 {...fastTap(() => onPlayMatch(fixture))}
-                className="min-h-[38px] px-4 py-1.5 rounded-lg bg-gradient-to-b from-[#FFE066] via-[#FFC20F] to-[#D99B06] text-[#081021] font-display text-base tracking-wider uppercase shadow cursor-pointer"
+                className="min-h-[38px] px-3.5 sm:px-4 py-1.5 rounded-lg bg-gradient-to-b from-[#FFE066] via-[#FFC20F] to-[#D99B06] text-[#081021] font-display text-base tracking-wider uppercase shadow cursor-pointer whitespace-nowrap shrink-0"
               >
                 PLAY {fixture.stage === 'QF' ? 'QUARTERFINAL' : stageShort}
               </button>
@@ -261,7 +261,7 @@ export function TournamentKnockoutsView({
               <div className="w-7 h-7 rounded-full bg-[#FFC20F]/20 border border-[#FFC20F] flex items-center justify-center shrink-0">
                 <Trophy className="w-3.5 h-3.5 text-[#FFC20F]" />
               </div>
-              <span className="font-display text-base tracking-wide text-white uppercase">
+              <span className="font-display text-base tracking-wide text-white uppercase min-w-0 truncate">
                 GRAND FINAL · {finalStadium?.name}, {finalStadium?.city}
               </span>
             </div>

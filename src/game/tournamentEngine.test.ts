@@ -310,3 +310,31 @@ test('simulateUntilUserMatch never skips user fixtures and Save/Resume preserves
   assert.ok(restored !== null);
   assert.deepEqual(restored, tr);
 });
+
+test('All tournament formats accept custom overs and difficulty options and preserve legacy saves', () => {
+  const rng = makeRng(303);
+
+  const odi = createNewTournament('odi_wc', 'ind', rng, { overs: 10, difficulty: 'hard' });
+  assert.equal(odi.overs, 10);
+  assert.equal(odi.wicketsLimit, 10);
+  assert.equal(odi.difficulty, 'hard');
+  assert.equal(odi.fixtures.length, 48);
+
+  const t20 = createNewTournament('t20_wc', 'pak', rng, { overs: 5, difficulty: 'expert' });
+  assert.equal(t20.overs, 5);
+  assert.equal(t20.wicketsLimit, 6);
+  assert.equal(t20.difficulty, 'expert');
+  assert.equal(t20.fixtures.length, 23);
+
+  const ko = createNewTournament('knockout_cup', 'aus', rng, { overs: 20, difficulty: 'easy' });
+  assert.equal(ko.overs, 20);
+  assert.equal(ko.wicketsLimit, 10);
+  assert.equal(ko.difficulty, 'easy');
+  assert.equal(ko.fixtures.length, 7);
+
+  // Legacy tournament without difficulty loads cleanly
+  const legacy = createNewTournament('odi_wc', 'eng', rng);
+  assert.equal(legacy.difficulty, undefined);
+  assert.equal(legacy.overs, 50);
+  assert.equal(legacy.wicketsLimit, 10);
+});

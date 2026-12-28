@@ -1,0 +1,1274 @@
+[
+  {
+    "id": "en_pre_pod_01",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "stadium_opening",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_pre_match_stadium_opening_01",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_01_a.mp3",
+        "text": "Look at this absolute sea of colours glowing under the bright floodlights tonight, Jocelyn! The crowd noise is already deafening."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_01_b.mp3",
+        "text": "Spot on, Nitin! The atmosphere here is electric, and trust me, that green tinge on the pitch is going to keep both bowling attacks very interested."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_01_c.mp3",
+        "text": "Oh, absolutely! Whoever wins the toss has a massive decision to make under these lights. Let us see how the captain reads this surface."
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_02",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "stadium_opening",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_pre_match_stadium_opening_02",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_02_a.mp3",
+        "text": "The afternoon sun is just baking this magnificent venue, Jocelyn, and the stands are already packed to the absolute rafters with passionate supporters."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_02_b.mp3",
+        "text": "It is a proper cricket cauldron out here today! That pitch looks remarkably hard and dry, which surely means big runs for whoever bats first."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_02_c.mp3",
+        "text": "You can sense the sheer anticipation building up in the air now. Grab your popcorn, folks, because we are in for a classic contest."
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_03",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "pitch_report",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_pitch_report_03",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_03_a.mp3",
+        "text": "Hold on, look at this gorgeous green tinge across the surface today! Captains are surely eyeing this grass cover nervously."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_03_b.mp3",
+        "text": "Spot on, Nitin. That healthy live grass means early sideways movement, but watch out for uneven bounce once the afternoon sun bakes it."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_03_c.mp3",
+        "text": "Fascinating tactical puzzle then. Whoever wins the toss simply has to insert the opposition first and let the new ball bowlers hunt."
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_04",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "pitch_report",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_pitch_report_04",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_04_a.mp3",
+        "text": "Jocelyn, running our fingers over the pitch crust now, it feels remarkably dry underneath. Are we expecting heavy spin right from ball one?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_04_b.mp3",
+        "text": "Not necessarily ball one, but definitely by the middle overs. There are tiny cracks forming already, so the slower bowlers will extract plenty of bite."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_04_c.mp3",
+        "text": "Brilliant insight. Batting first looks non-negotiable here before that surface starts wearing down and tricks come into play under the lights."
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_05",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "squad_intro",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_squad_intro_05",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_05_a.mp3",
+        "text": "Hold on, look at this squad balance! They have packed the lower order with sheer hitting power."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_05_b.mp3",
+        "text": "Spot on, Nitin. That extra all rounder gives them absolute freedom to attack right from the powerplay."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_05_c.mp3",
+        "text": "And bowling wise, do they have enough variety to defend a total on this wearing surface?"
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_06",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "squad_intro",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_squad_intro_06",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_06_a.mp3",
+        "text": "Let us talk death bowling options. The captain has a tough puzzle to solve at the backend."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_06_b.mp3",
+        "text": "BINGO! Relying on just one specialist pace merchant in the final overs is a massive gamble today."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_06_c.mp3",
+        "text": "Brilliant insight. Let us see how the skipper deploys those crucial secondary overs under lights."
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_07",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "team_walkout",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_pre_match_team_walkout_07",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_07_a.mp3",
+        "text": "Hold on, look at the energy out there! The fielding side is storming through the turf tunnel right into that roaring huddle."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_07_b.mp3",
+        "text": "Spot on. You can feel the intensity. The captain is pacing the circle already, getting every single fielder locked right into position."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_07_c.mp3",
+        "text": "Absolute goosebumps in this atmosphere. The openers are padding up, the bowler is loosening the shoulder, and we are moments away!"
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_08",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "team_walkout",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_pre_match_team_walkout_08",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_08_a.mp3",
+        "text": "Here they come, marching out with real purpose. That stadium noise is simply deafening as the huddle forms near the square."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_08_b.mp3",
+        "text": "Look at the body language. They know this surface has early movement, and everyone wants a piece of the action from ball one."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_08_c.mp3",
+        "text": "Brilliant observation. The slip cordon is taking shape, the fielders are jogging to their marks, and the stage is set for an epic contest."
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_09",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "batsman_walkout",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_batsman_walkout_09",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_09_a.mp3",
+        "text": "Hold on, look at them descending the long pavilion stairs, soaking in the electric atmosphere of this massive contest."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_09_b.mp3",
+        "text": "Spot on, Nitin. Notice how they are rotating the bats early, mentally preparing for that first probing over of swing bowling."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_09_c.mp3",
+        "text": "Absolute scenes down there as they take their guard and survey a brilliantly manicured surface ready for an epic battle."
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_10",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "batsman_walkout",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_pre_match_batsman_walkout_10",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_10_a.mp3",
+        "text": "The opening pair is finally out of the dressing room, striding purposefully toward the middle while the crowd roars."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_10_b.mp3",
+        "text": "They need to watch that extra bounce early on. The new ball will definitely talk if the seam hits a crack."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_10_c.mp3",
+        "text": "Brilliant insight. The batter is tapping the crease now, eyes locked onto the fast bowler marking out his run-up."
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_11",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "practice_intro",
+    "phase": [
+      "any"
+    ],
+    "pressure": [
+      "low"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_pre_match_practice_intro_11",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_11_a.mp3",
+        "text": "Welcome to the open nets as the sun breaks through, and the energy in the practice camp is absolutely electric today!"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_11_b.mp3",
+        "text": "Spot on, Nitin. Watch how early the batters are meeting the ball, really prioritizing soft hands and full face of the bat."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_11_c.mp3",
+        "text": "It is all about finding that pristine rhythm before the big match hits us. Let us see who dictates terms in the middle!"
+      }
+    ]
+  },
+  {
+    "id": "en_pre_pod_12",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "pre_match",
+    "subType": "practice_intro",
+    "phase": [
+      "any"
+    ],
+    "pressure": [
+      "low"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_pre_match_practice_intro_12",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_12_a.mp3",
+        "text": "Hold on, look at the seam movement on offer during these early practice drills! The fast bowling group is asking serious questions."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/pre_pod_12_b.mp3",
+        "text": "Totally agree. The surface has that lovely live grass cover, meaning the batters must stay side on and watch it right onto the blade."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/pre_pod_12_c.mp3",
+        "text": "Mastering that discipline now will make all the difference when the pressure mounts out in the middle later this week."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_01",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "bowler_spell",
+    "phase": [
+      "powerplay",
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_bowler_spell_01",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_01_a.mp3",
+        "text": "Hold on, look at the way the bowler is gliding into the crease now, finding a gorgeous rhythm after that tricky opening spell."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_01_b.mp3",
+        "text": "Spot on! The wrist position has completely changed. That slight tilt on release is making the shiny side do all the talking in the air."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_01_c.mp3",
+        "text": "And the batter is completely caught in two minds whether to play inside the line or trust the away movement. Brilliant theatre!"
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_02",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "bowler_spell",
+    "phase": [
+      "powerplay",
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_bowler_spell_02",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_02_a.mp3",
+        "text": "I am loving this subtle angle change from around the wicket, targeting the rough outside the batter's leg stump with incredible discipline."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_02_b.mp3",
+        "text": "You can sense the trap being laid brick by brick, can't you? The captain has just brought backward short leg in much tighter."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_02_c.mp3",
+        "text": "Precisely. Now it is all about patience, forcing the batter into an impatient prod while the bowler dials in that nagging length."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_03",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "batter_form",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_batter_form_03",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_03_a.mp3",
+        "text": "Look at how smoothly the batter is moving across the crease now, absolutely reading the length early."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_03_b.mp3",
+        "text": "Spot on. That decisive front foot movement is smothering any swing, completely nullifying the new ball threat."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_03_c.mp3",
+        "text": "And that confidence is leaking right through to the non striker, keeping the scoreboard ticking without taking risks."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_04",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "batter_form",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_batter_form_04",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_04_a.mp3",
+        "text": "Hold on, look at the stillness of the head position compared to the first ten balls of the innings."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_04_b.mp3",
+        "text": "Total transformation! The footwork is so crisp now, putting the bowler completely on the back foot."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_04_c.mp3",
+        "text": "Exactly. Once they start rotating the strike like this, the fielding captain is forced into defensive changes immediately."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_05",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "momentum_shift",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_between_ball_momentum_shift_05",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_05_a.mp3",
+        "text": "The atmosphere here has completely flipped in the last three overs. The batting side is finding gaps with absolute ease!"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_05_b.mp3",
+        "text": "Spot on, Nitin. The captain pushed mid off back too early, allowing those easy singles that completely relieve the pressure."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_05_c.mp3",
+        "text": "Now the fielding unit looks rattled! Watch how the bowling change is about to unfold right here."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_06",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "momentum_shift",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "excited",
+    "cooldownGroup": "pod_between_ball_momentum_shift_06",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_06_a.mp3",
+        "text": "Hold on, look at the field placement changing again. The skipper is finally sensing the momentum slipping away completely."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_06_b.mp3",
+        "text": "Indeed! They conceded twelve runs in that previous over alone. How does a bowling unit recover from such aggressive stroke play?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_06_c.mp3",
+        "text": "By pitching it fuller and attacking the stumps. If they keep bowling short, this partnership will take the game away."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_07",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "field_restrictions",
+    "phase": [
+      "powerplay",
+      "middle"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_field_restrictions_07",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_07_a.mp3",
+        "text": "The captain has pulled mid off right back to the fence, leaving a massive highway in the ring."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_07_b.mp3",
+        "text": "Spot on, Nitin. It is a direct challenge to the batter, daring them to loft over the inner circle."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_07_c.mp3",
+        "text": "And with this wearing surface, that invitation might just tempt someone into playing one rash shot too many!"
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_08",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "field_restrictions",
+    "phase": [
+      "powerplay",
+      "middle"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_field_restrictions_08",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_08_a.mp3",
+        "text": "Hold on, look at that drastic field shift. Deep backward square leg is gone, replaced by a catching short mid wicket."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_08_b.mp3",
+        "text": "Ah, anticipating the pull shot on this sluggish track, are they? That is aggressive captaincy under pressure!"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_08_c.mp3",
+        "text": "Brilliant tactical chess. They are completely taking away the easy single and forcing the batter to improvise."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_09",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "powerplay_tactics",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_powerplay_tactics_09",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_09_a.mp3",
+        "text": "The powerplay is fully unlocked, and this opening pair is looking to muscle everything through the line. How does the captain respond?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_09_b.mp3",
+        "text": "Spot on, Nitin. You have to push mid off back immediately before they start treating this new hard ball like a training session."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_09_c.mp3",
+        "text": "True enough, but leave too many back and those effortless lofted drives over extra cover will keep sailing right into the grandstands!"
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_10",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "powerplay_tactics",
+    "phase": [
+      "powerplay"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_powerplay_tactics_10",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_10_a.mp3",
+        "text": "Hold on, look at the slip cordon disappearing already! The captain is panicking slightly against this relentless early boundary hitting."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_10_b.mp3",
+        "text": "Panicking or playing chess, Jocelyn? Removing the slip fielder saves four runs, but it might gift the batter a very early reprieve."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_10_c.mp3",
+        "text": "It is a massive gamble. With the surface offering just a hint of sideways movement, you need that catching cushion while the ball shines."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_11",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "partnership",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_partnership_11",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_11_a.mp3",
+        "text": "Look at how smoothly this partnership is ticking over right now. Not a single false stroke in sight."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_11_b.mp3",
+        "text": "Spot on. One is using soft hands into the leg side while his partner simply rotates the strike."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_11_c.mp3",
+        "text": "That brilliant running between the wickets is really forcing the captain to alter his entire field strategy."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_12",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "partnership",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_partnership_12",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_12_a.mp3",
+        "text": "Hold on, look at the unspoken understanding between these two. They are converting singles into twos effortlessly."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_12_b.mp3",
+        "text": "It completely rattles the bowlers when every single ball yields some positive intent on this surface."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_12_c.mp3",
+        "text": "Exactly. They are complementing each other so well that the fielding side is visibly starting to tire out."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_13",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "chase_equation",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_chase_equation_13",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_13_a.mp3",
+        "text": "Hold on, look at the required rate creeping past twelve an over now! How do they balance aggression against survival on this tricky surface?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_13_b.mp3",
+        "text": "Spot on, Nitin. They cannot just slog blindly. The batters need to target one specific bowler, exploit the shorter boundary, and rotate strike smartly."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_13_c.mp3",
+        "text": "Precisely! One big over completely shifts the pressure back onto the fielding captain. Let us see if this partnership has the nerve for it."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_14",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "chase_equation",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_chase_equation_14",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_14_a.mp3",
+        "text": "Looking at the field settings, the captain has pushed everyone back, conceding singles while guarding the boundary ropes religiously."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_14_b.mp3",
+        "text": "Which is brilliant captaincy, but it leaves the door wide open for these batters to milk the gaps and run hard twos!"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_14_c.mp3",
+        "text": "Exactly, if they keep their cool heads, those twos will break the bowler's rhythm far quicker than any risky aerial shot."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_15",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "final_overs",
+    "phase": [
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "climactic",
+    "cooldownGroup": "pod_between_ball_final_overs_15",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_15_a.mp3",
+        "text": "Hold on, look at the deep fielders sprinting back to the rope as the captain completely alters his boundary-riding strategy."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_15_b.mp3",
+        "text": "Spot on, Nitin. With batters hunting those wide yorkers, pushing everyone deep is the only way to save crucial boundaries here."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_15_c.mp3",
+        "text": "True, but if the bowler misses by even an inch, those slower cutters into the pitch suddenly become very dangerous options."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_16",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "final_overs",
+    "phase": [
+      "death"
+    ],
+    "pressure": [
+      "high",
+      "clutch"
+    ],
+    "tone": "climactic",
+    "cooldownGroup": "pod_between_ball_final_overs_16",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_16_a.mp3",
+        "text": "Frankly, bowling defensive wide yorkers right now plays right into the hands of a batter who loves sitting deep in the crease."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_16_b.mp3",
+        "text": "Are you suggesting they abandon the wide line entirely and bring those fielders back inside the ring for extra catching pressure?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_16_c.mp3",
+        "text": "Not quite, but mixing in cutters that grip into this wearing surface will definitely create hesitation before any big swing."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_17",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "drinks_break",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_drinks_break_17",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_17_a.mp3",
+        "text": "The drinks are out on the field at last. How do you assess this first half of the innings?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_17_b.mp3",
+        "text": "It has been a tactical chess match. The batters have respected the good deliveries while punishing anything slightly loose."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_17_c.mp3",
+        "text": "Spot on. Dressing room messages must be about maintaining this exact tempo without taking unnecessary risks now."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_18",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "drinks_break",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "low",
+      "medium"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_between_ball_drinks_break_18",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_18_a.mp3",
+        "text": "Hold on, look at the captain talking intensely with the spinners right near the drinks cart."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_18_b.mp3",
+        "text": "They know the surface is starting to take some turn. Expect a heavy spin barrage after this break."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_18_c.mp3",
+        "text": "Precisely. If the batting side cannot find a way to rotate strike against spin, pressure mounts rapidly."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_19",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "over_review",
+    "phase": [
+      "any"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_over_review_19",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_19_a.mp3",
+        "text": "That is the end of another gripping over, and the pressure is visibly mounting on this batting pair out in the middle."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_19_b.mp3",
+        "text": "Spot on, Nitin. The bowler changed angles beautifully, forcing the batter to play across the line instead of driving straight."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_19_c.mp3",
+        "text": "Fascinating tactics indeed, and now the captain has a big decision to make about shifting the field for the next over."
+      }
+    ]
+  },
+  {
+    "id": "en_btb_pod_20",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "between_ball",
+    "subType": "over_review",
+    "phase": [
+      "any"
+    ],
+    "pressure": [
+      "low",
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_between_ball_over_review_20",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_20_a.mp3",
+        "text": "Hold on, look at how that last delivery kept terribly low on the surface. That changes everything for the batters now."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/btb_pod_20_b.mp3",
+        "text": "You absolute star, I missed that completely! Does this mean the spinners are going to dominate this middle phase entirely?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/btb_pod_20_c.mp3",
+        "text": "Without a doubt. If they bowl into that footmark with genuine turn, survival becomes almost impossible against the new ball."
+      }
+    ]
+  },
+  {
+    "id": "en_extp_pod_01",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "over_complete",
+    "subType": "generic",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_over_complete_generic_01",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/extp_pod_01_a.mp3",
+        "text": "What a masterclass in tactical chess from the fielding side during that gripping over!"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/extp_pod_01_b.mp3",
+        "text": "Absolute brilliance! Shifting the catching cordon tighter choked every single run off the bat."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/extp_pod_01_c.mp3",
+        "text": "Brilliant reading of the surface. Let us see how the batting lineup answers this mounting pressure."
+      }
+    ]
+  },
+  {
+    "id": "en_extp_pod_02",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "over_complete",
+    "subType": "generic",
+    "phase": [
+      "middle",
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_over_complete_generic_02",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/extp_pod_02_a.mp3",
+        "text": "Hold on, look at the captain adjusting mid off a fraction wider as the over ends."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/extp_pod_02_b.mp3",
+        "text": "Spot on analysis! They are completely denying the batter any room to free their arms."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/extp_pod_02_c.mp3",
+        "text": "Precisely. If this tight line continues, a rash stroke is just waiting to happen soon."
+      }
+    ]
+  },
+  {
+    "id": "en_extp_pod_03",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "situation",
+    "subType": "balanced",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "medium"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_situation_balanced_03",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/extp_pod_03_a.mp3",
+        "text": "We are dead level at the halfway mark here, Jocelyn. Does this batting side hold the upper hand on this surface?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/extp_pod_03_b.mp3",
+        "text": "Hold on, Nitin. Look at how that last delivery gripped. The bowling attack clearly owns the psychological advantage right now."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/extp_pod_03_c.mp3",
+        "text": "Fair point! But with eight wickets in hand, I still fancy the batters to accelerate beautifully after the drinks break."
+      }
+    ]
+  },
+  {
+    "id": "en_extp_pod_04",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "situation",
+    "subType": "balanced",
+    "phase": [
+      "middle"
+    ],
+    "pressure": [
+      "medium"
+    ],
+    "tone": "calm",
+    "cooldownGroup": "pod_situation_balanced_04",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/extp_pod_04_a.mp3",
+        "text": "Spot on with your reading earlier, Nitin, but this fielding captain is strangling the run rate brilliantly with these clever angles."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/extp_pod_04_b.mp3",
+        "text": "You really think so? The batters look entirely comfortable rotating strike against the spinners without taking any unnecessary risks at all."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/extp_pod_04_c.mp3",
+        "text": "Comfortable, yes, but the scoreboard pressure is quietly mounting. One sharp caught behind changes this dynamic instantly in favor of the bowling side."
+      }
+    ]
+  },
+  {
+    "id": "en_extp_pod_05",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "innings_break",
+    "subType": "generic",
+    "phase": [
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_innings_break_generic_05",
+    "clips": [
+      {
+        "speaker": "lead",
+        "file": "en/extp_pod_05_a.mp3",
+        "text": "That is a fascinating first half on a pitch that kept everyone guessing through the powerplay."
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/extp_pod_05_b.mp3",
+        "text": "Spot on. The captain read the surface brilliantly, squeezing the scoring rate right when the ball softened."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/extp_pod_05_c.mp3",
+        "text": "So this total is right around par, meaning the batting side must respect those early overs."
+      }
+    ]
+  },
+  {
+    "id": "en_extp_pod_06",
+    "lang": "en",
+    "format": "podcast",
+    "eventType": "innings_break",
+    "subType": "generic",
+    "phase": [
+      "death"
+    ],
+    "pressure": [
+      "medium",
+      "high"
+    ],
+    "tone": "focused",
+    "cooldownGroup": "pod_innings_break_generic_06",
+    "clips": [
+      {
+        "speaker": "analyst",
+        "file": "en/extp_pod_06_a.mp3",
+        "text": "Hold on, look at how dry that turf is near the popping crease. Defending this total will be tricky."
+      },
+      {
+        "speaker": "lead",
+        "file": "en/extp_pod_06_b.mp3",
+        "text": "You really think the spinners will struggle once the dew settles in under the lights?"
+      },
+      {
+        "speaker": "analyst",
+        "file": "en/extp_pod_06_c.mp3",
+        "text": "Absolutely. Unless the pacers strike early, this chase could turn into a walk in the park."
+      }
+    ]
+  }
+]

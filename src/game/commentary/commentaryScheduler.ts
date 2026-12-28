@@ -57,7 +57,7 @@ export class CommentaryScheduler {
     return LIVE_LOCKED_PHASES.has(this.lifecyclePhase);
   }
 
-  public setLifecyclePhase(phase: MatchLifecyclePhase, delayMs = 1_450): void {
+  public setLifecyclePhase(phase: MatchLifecyclePhase, delayMs = 900): void {
     if (this.destroyed) return;
     this.lifecyclePhase = phase;
 
@@ -71,14 +71,14 @@ export class CommentaryScheduler {
     }
   }
 
-  public notifyPlaybackFinished(delayMs = 1_250): void {
+  public notifyPlaybackFinished(delayMs = 950): void {
     if (this.destroyed) return;
     if (SAFE_GAP_PHASES.has(this.lifecyclePhase)) {
       this.scheduleBetweenBallCheck(delayMs);
     }
   }
 
-  public scheduleBetweenBallCheck(delayMs = 1_450): void {
+  public scheduleBetweenBallCheck(delayMs = 900): void {
     if (this.destroyed || typeof setTimeout !== 'function') return;
     this.cancelPending();
 

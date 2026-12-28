@@ -276,15 +276,15 @@ export function ScorecardModal({
 
     return (
       <div className="rounded-xl border border-white/10 bg-[#081020] overflow-hidden">
-        <div className="flex items-center justify-between px-3.5 py-2.5 bg-[#0E1B33] border-b border-white/10">
-          <div className="flex items-center gap-2">
+        <div className="flex items-center justify-between gap-2 px-3.5 py-2.5 bg-[#0E1B33] border-b border-white/10">
+          <div className="flex items-center gap-2 min-w-0">
             <TeamCrest teamId={teamId} size="xs" />
-            <span className="text-xs font-bold uppercase tracking-wider text-white">
+            <span className="text-xs font-bold uppercase tracking-wider text-white truncate">
               {teamName} Innings
             </span>
           </div>
           {score && (
-            <span className="font-mono-num text-sm font-bold text-[#FFC20F]">
+            <span className="font-mono-num text-sm font-bold text-[#FFC20F] shrink-0">
               {score.runs}/{score.wickets}{' '}
               <span className="text-slate-400 text-xs">({formatOvers(score.balls)} ov)</span>
             </span>
@@ -378,7 +378,7 @@ export function ScorecardModal({
           </button>
         </div>
 
-        <div className="p-4 space-y-3.5">
+        <div className="p-4 pb-6 pb-safe space-y-3.5">
           <div className="rounded-xl border border-[#FFC20F]/30 bg-gradient-to-r from-[#17223B] to-[#0D1628] p-3.5 flex items-center justify-between gap-3">
             <div className="min-w-0">
               <div className="text-xs font-bold text-[#FFC20F]">

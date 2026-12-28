@@ -70,7 +70,7 @@ export class CalibrationSession {
     }
     const estFps = this.frameTimes.length;
     const dimsValid = videoWidth >= 160 && videoHeight >= 120;
-    const fpsReady = dimsValid && (estFps >= 8 || this.frameTimes.length >= 4);
+    const fpsReady = dimsValid && (estFps >= 6 || this.frameTimes.length >= 2);
 
     if (!fpsReady) {
       this.handsHoldMs = 0;
@@ -147,7 +147,7 @@ export class CalibrationSession {
     const shoulderVis =
       (bestShoulder >= CALIBRATION_THRESHOLDS.shoulderVisStrong &&
         (minShoulder >= CALIBRATION_THRESHOLDS.shoulderVisWeak || hipVis)) ||
-      (lsVis >= 0.36 && rsVis >= 0.36);
+      (lsVis >= 0.24 && rsVis >= 0.24);
     const elbowsVis =
       bestElbow >= CALIBRATION_THRESHOLDS.elbowVisStrong ||
       (leVis >= CALIBRATION_THRESHOLDS.elbowVisWeak && reVis >= CALIBRATION_THRESHOLDS.elbowVisWeak);
@@ -271,9 +271,9 @@ export class CalibrationSession {
       };
     }
 
-    // Hands hold window (~200ms) before locking into stance baseline capture
-    this.handsHoldMs = Math.min(200, this.handsHoldMs + dtMs);
-    if (this.handsHoldMs < 200) {
+    // Hands hold window (~100ms) before locking into stance baseline capture
+    this.handsHoldMs = Math.min(100, this.handsHoldMs + dtMs);
+    if (this.handsHoldMs < 100) {
       return {
         check: {
           step: 'hands_check',
@@ -293,7 +293,7 @@ export class CalibrationSession {
     }
 
     const step: CalibrationStepId = 'stance_capture';
-    const stanceRequiredMs = 950;
+    const stanceRequiredMs = 650;
     if (holdingStill) {
       this.stanceHoldMs = Math.min(stanceRequiredMs, this.stanceHoldMs + dtMs);
       this.stanceSamples.push({
@@ -321,7 +321,7 @@ export class CalibrationSession {
     }
 
     const progress = Math.min(1, this.stanceHoldMs / stanceRequiredMs);
-    if (this.stanceHoldMs >= stanceRequiredMs && this.stanceSamples.length >= 4) {
+    if (this.stanceHoldMs >= stanceRequiredMs && this.stanceSamples.length >= 3) {
       const s = this.stanceSamples;
       const lwRest = { x: median(s.map((x) => x.lwX)), y: median(s.map((x) => x.lwY)) };
       const rwRest = { x: median(s.map((x) => x.rwX)), y: median(s.map((x) => x.rwY)) };

@@ -4,24 +4,26 @@
   "targetBitrateKbps": 48,
   "channels": 1,
   "sampleRateHz": 24000,
-  "totalScripts": 500,
-  "totalClips": 604,
-  "availableScripts": 2,
-  "availableClips": 2,
+  "totalScripts": 576,
+  "totalClips": 832,
+  "availableScripts": 244,
+  "availableClips": 484,
   "counts": {
     "en": {
-      "scripts": 250,
-      "clips": 302,
+      "scripts": 288,
+      "clips": 416,
       "pairs": 52,
-      "availableScripts": 1,
-      "availableClips": 1
+      "podcasts": 38,
+      "availableScripts": 122,
+      "availableClips": 239
     },
     "hi": {
-      "scripts": 250,
-      "clips": 302,
+      "scripts": 288,
+      "clips": 416,
       "pairs": 52,
-      "availableScripts": 1,
-      "availableClips": 1
+      "podcasts": 38,
+      "availableScripts": 122,
+      "availableClips": 245
     }
   },
   "entries": [
@@ -506,7 +508,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "triple_chase",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -600,7 +602,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "run_p_rot",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -628,7 +630,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "run_p_fit",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -656,7 +658,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "run_p_tempo",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1135,7 +1137,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "dot_p_sqz",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1164,7 +1166,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "dot_p_early",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1193,7 +1195,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "dot_p_death",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1221,7 +1223,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "dot_p_trap",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1272,7 +1274,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "beat_swg",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1295,7 +1297,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "beat_trn",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1412,7 +1414,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "edge_in",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1435,7 +1437,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "edge_sft",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1482,7 +1484,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "save_div",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1529,7 +1531,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "save_inf",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1576,7 +1578,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "near_rp",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1599,7 +1601,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "near_sf",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1623,7 +1625,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "edg_p_lck",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1652,7 +1654,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "edg_p_bt",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -1682,7 +1684,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "edg_p_sv",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -2176,7 +2178,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "four_p_rel",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -2205,7 +2207,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "four_p_art",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -2234,7 +2236,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "four_p_mom",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -2262,7 +2264,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "four_p_sht",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -2736,7 +2738,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "six_p_pw",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -2766,7 +2768,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "six_p_snd",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -2795,7 +2797,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "six_p_cl",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -2823,7 +2825,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "six_p_blz",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3299,7 +3301,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_col1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3323,7 +3325,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_col2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "analyst",
@@ -3392,7 +3394,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "wkt_nb1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3417,7 +3419,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "wkt_nb2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3463,7 +3465,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_p_b",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3492,7 +3494,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_p_l",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3521,7 +3523,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_p_r",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3550,7 +3552,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_p_co",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3606,7 +3608,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ext_wl",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3629,7 +3631,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ext_wo",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3745,7 +3747,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "ext_nw",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3769,7 +3771,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "ext_nd",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3839,7 +3841,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "ext_p_w",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3868,7 +3870,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "ext_p_n",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3896,7 +3898,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "mls_50a",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -3990,7 +3992,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "mls_100a",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4014,7 +4016,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "mls_100b",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4060,7 +4062,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "mls_p25",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4221,7 +4223,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "mls_p_50",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4249,7 +4251,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "mls_p_100",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4278,7 +4280,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "mls_p_p50",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4306,7 +4308,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "mls_p_p100",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4335,7 +4337,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "mls_p_50c",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4526,7 +4528,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "pp_s1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4549,7 +4551,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "pp_s2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "analyst",
@@ -4572,7 +4574,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "pp_e1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4595,7 +4597,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "pp_e2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "analyst",
@@ -4734,7 +4736,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ovr_p_cp",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4762,7 +4764,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "ovr_p_ex",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4790,7 +4792,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ovr_p_pp",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4820,7 +4822,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ovr_p_td",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4848,7 +4850,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ovr_p_sp",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4876,7 +4878,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "prs_l1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4922,7 +4924,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "prs_so",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -4971,7 +4973,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "prs_c2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5043,7 +5045,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "prs_ss",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5254,7 +5256,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "prs_p_l",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5283,7 +5285,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "prs_p_c",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5312,7 +5314,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "prs_p_b",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5341,7 +5343,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "prs_p_cb",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5369,7 +5371,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "prs_p_t",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5397,7 +5399,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "brk_tb",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5420,7 +5422,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "brk_tw",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5443,7 +5445,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "brk_i1a",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5558,7 +5560,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "brk_ibb",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5581,7 +5583,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "brk_ibl",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5627,7 +5629,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "brk_p_ib",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5655,7 +5657,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "brk_p_ts",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5683,7 +5685,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "brk_p_s1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5711,7 +5713,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "brk_p_s2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5881,7 +5883,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "end_l1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -5997,7 +5999,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "end_wr",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -6020,7 +6022,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "end_p_cl",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -6049,7 +6051,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "end_p_bg",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -6077,7 +6079,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "end_p_ti",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -6106,7 +6108,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "end_p_df",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -6601,7 +6603,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "triple_chase",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -6695,7 +6697,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "run_p_rot",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -6723,7 +6725,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "run_p_fit",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -6751,7 +6753,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "run_p_tempo",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7230,7 +7232,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "dot_p_sqz",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7259,7 +7261,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "dot_p_early",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7288,7 +7290,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "dot_p_death",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7316,7 +7318,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "dot_p_trap",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7367,7 +7369,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "beat_swg",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7390,7 +7392,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "beat_trn",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7507,7 +7509,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "edge_in",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7530,7 +7532,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "edge_sft",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7577,7 +7579,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "save_div",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7624,7 +7626,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "save_inf",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7671,7 +7673,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "near_rp",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7694,7 +7696,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "near_sf",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7718,7 +7720,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "edg_p_lck",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7747,7 +7749,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "edg_p_bt",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -7777,7 +7779,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "edg_p_sv",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -8271,7 +8273,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "four_p_rel",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -8300,7 +8302,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "four_p_art",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -8329,7 +8331,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "four_p_mom",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -8357,7 +8359,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "four_p_sht",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -8831,7 +8833,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "six_p_pw",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -8861,7 +8863,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "six_p_snd",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -8890,7 +8892,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "six_p_cl",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -8918,7 +8920,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "six_p_blz",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9394,7 +9396,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_col1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9418,7 +9420,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_col2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "analyst",
@@ -9487,7 +9489,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "wkt_nb1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9512,7 +9514,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "wkt_nb2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9558,7 +9560,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_p_b",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9587,7 +9589,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_p_l",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9616,7 +9618,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_p_r",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9645,7 +9647,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "wkt_p_co",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9701,7 +9703,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ext_wl",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9724,7 +9726,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ext_wo",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9840,7 +9842,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "ext_nw",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9864,7 +9866,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "ext_nd",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9934,7 +9936,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "ext_p_w",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9963,7 +9965,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "ext_p_n",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -9991,7 +9993,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "mls_50a",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10085,7 +10087,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "mls_100a",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10109,7 +10111,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "mls_100b",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10155,7 +10157,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "mls_p25",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10316,7 +10318,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "mls_p_50",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10344,7 +10346,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "mls_p_100",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10373,7 +10375,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "mls_p_p50",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10401,7 +10403,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "mls_p_p100",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10430,7 +10432,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "mls_p_50c",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10621,7 +10623,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "pp_s1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10644,7 +10646,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "pp_s2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "analyst",
@@ -10667,7 +10669,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "pp_e1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10690,7 +10692,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "pp_e2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "analyst",
@@ -10829,7 +10831,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ovr_p_cp",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10857,7 +10859,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "ovr_p_ex",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10885,7 +10887,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ovr_p_pp",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10915,7 +10917,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ovr_p_td",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10943,7 +10945,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "ovr_p_sp",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -10971,7 +10973,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "prs_l1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11017,7 +11019,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "prs_so",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11066,7 +11068,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "prs_c2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11138,7 +11140,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "prs_ss",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11349,7 +11351,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "prs_p_l",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11378,7 +11380,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "prs_p_c",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11407,7 +11409,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "prs_p_b",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11436,7 +11438,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "prs_p_cb",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11464,7 +11466,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "prs_p_t",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11492,7 +11494,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "brk_tb",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11515,7 +11517,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "brk_tw",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11538,7 +11540,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "brk_i1a",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11653,7 +11655,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "brk_ibb",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11676,7 +11678,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "brk_ibl",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11722,7 +11724,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "brk_p_ib",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11750,7 +11752,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "brk_p_ts",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11778,7 +11780,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "brk_p_s1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11806,7 +11808,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "brk_p_s2",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -11976,7 +11978,7 @@
       ],
       "tone": "focused",
       "cooldownGroup": "end_l1",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -12092,7 +12094,7 @@
       ],
       "tone": "calm",
       "cooldownGroup": "end_wr",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -12115,7 +12117,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "end_p_cl",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -12144,7 +12146,7 @@
       ],
       "tone": "excited",
       "cooldownGroup": "end_p_bg",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -12172,7 +12174,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "end_p_ti",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -12201,7 +12203,7 @@
       ],
       "tone": "climactic",
       "cooldownGroup": "end_p_df",
-      "available": false,
+      "available": true,
       "clips": [
         {
           "speaker": "lead",
@@ -12212,6 +12214,2596 @@
           "speaker": "analyst",
           "file": "hi/end_pair_04_b.mp3",
           "estimatedMs": 3422
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_01",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "stadium_opening",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_pre_match_stadium_opening_01",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_01_a.mp3",
+          "estimatedMs": 7482
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/pre_pod_01_b.mp3",
+          "estimatedMs": 8526
+        },
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_01_c.mp3",
+          "estimatedMs": 7830
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_02",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "stadium_opening",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_pre_match_stadium_opening_02",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_02.mp3",
+          "estimatedMs": 24874
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_03",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "pitch_report",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_pitch_report_03",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_03.mp3",
+          "estimatedMs": 22960
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_04",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "pitch_report",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_pitch_report_04",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_04.mp3",
+          "estimatedMs": 25396
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_05",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "squad_intro",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_squad_intro_05",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_05_a.mp3",
+          "estimatedMs": 5510
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/pre_pod_05_b.mp3",
+          "estimatedMs": 5916
+        },
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_05_c.mp3",
+          "estimatedMs": 5104
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_06",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "squad_intro",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_squad_intro_06",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_06_a.mp3",
+          "estimatedMs": 5220
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/pre_pod_06_b.mp3",
+          "estimatedMs": 5626
+        },
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_06_c.mp3",
+          "estimatedMs": 5626
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_07",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "team_walkout",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_pre_match_team_walkout_07",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_07_a.mp3",
+          "estimatedMs": 7192
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/pre_pod_07_b.mp3",
+          "estimatedMs": 7830
+        },
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_07_c.mp3",
+          "estimatedMs": 7540
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_08",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "team_walkout",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_pre_match_team_walkout_08",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_08_a.mp3",
+          "estimatedMs": 7134
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/pre_pod_08_b.mp3",
+          "estimatedMs": 7250
+        },
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_08_c.mp3",
+          "estimatedMs": 8004
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_09",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "batsman_walkout",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_batsman_walkout_09",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_09_a.mp3",
+          "estimatedMs": 6844
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/pre_pod_09_b.mp3",
+          "estimatedMs": 7250
+        },
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_09_c.mp3",
+          "estimatedMs": 6960
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_10",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "batsman_walkout",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_batsman_walkout_10",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_10_a.mp3",
+          "estimatedMs": 6728
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/pre_pod_10_b.mp3",
+          "estimatedMs": 6148
+        },
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_10_c.mp3",
+          "estimatedMs": 6554
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_11",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "practice_intro",
+      "phase": [
+        "any"
+      ],
+      "pressure": [
+        "low"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_pre_match_practice_intro_11",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_11_a.mp3",
+          "estimatedMs": 6786
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/pre_pod_11_b.mp3",
+          "estimatedMs": 7076
+        },
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_11_c.mp3",
+          "estimatedMs": 6902
+        }
+      ]
+    },
+    {
+      "id": "en_pre_pod_12",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "practice_intro",
+      "phase": [
+        "any"
+      ],
+      "pressure": [
+        "low"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_pre_match_practice_intro_12",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_12_a.mp3",
+          "estimatedMs": 7598
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/pre_pod_12_b.mp3",
+          "estimatedMs": 7714
+        },
+        {
+          "speaker": "lead",
+          "file": "en/pre_pod_12_c.mp3",
+          "estimatedMs": 6844
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_01",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "bowler_spell",
+      "phase": [
+        "powerplay",
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_bowler_spell_01",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_01_a.mp3",
+          "estimatedMs": 7308
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_01_b.mp3",
+          "estimatedMs": 7830
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_01_c.mp3",
+          "estimatedMs": 7366
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_02",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "bowler_spell",
+      "phase": [
+        "powerplay",
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_bowler_spell_02",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_02_a.mp3",
+          "estimatedMs": 8062
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_02_b.mp3",
+          "estimatedMs": 7250
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_02_c.mp3",
+          "estimatedMs": 7482
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_03",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "batter_form",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_batter_form_03",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_03_a.mp3",
+          "estimatedMs": 5858
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_03_b.mp3",
+          "estimatedMs": 6380
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_03_c.mp3",
+          "estimatedMs": 6786
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_04",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "batter_form",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_batter_form_04",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_04_a.mp3",
+          "estimatedMs": 5742
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_04_b.mp3",
+          "estimatedMs": 5742
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_04_c.mp3",
+          "estimatedMs": 7076
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_05",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "momentum_shift",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_between_ball_momentum_shift_05",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_05_a.mp3",
+          "estimatedMs": 6960
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_05_b.mp3",
+          "estimatedMs": 7192
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_05_c.mp3",
+          "estimatedMs": 5568
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_06",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "momentum_shift",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_between_ball_momentum_shift_06",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_06_a.mp3",
+          "estimatedMs": 7076
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_06_b.mp3",
+          "estimatedMs": 7424
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_06_c.mp3",
+          "estimatedMs": 6786
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_07",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "field_restrictions",
+      "phase": [
+        "powerplay",
+        "middle"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_field_restrictions_07",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_07_a.mp3",
+          "estimatedMs": 5452
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_07_b.mp3",
+          "estimatedMs": 5684
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_07_c.mp3",
+          "estimatedMs": 6264
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_08",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "field_restrictions",
+      "phase": [
+        "powerplay",
+        "middle"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_field_restrictions_08",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_08_a.mp3",
+          "estimatedMs": 6786
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_08_b.mp3",
+          "estimatedMs": 6322
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_08_c.mp3",
+          "estimatedMs": 6380
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_09",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "powerplay_tactics",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_powerplay_tactics_09",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_09_a.mp3",
+          "estimatedMs": 7772
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_09_b.mp3",
+          "estimatedMs": 7424
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_09_c.mp3",
+          "estimatedMs": 7772
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_10",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "powerplay_tactics",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_powerplay_tactics_10",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_10_a.mp3",
+          "estimatedMs": 7888
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_10_b.mp3",
+          "estimatedMs": 7598
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_10_c.mp3",
+          "estimatedMs": 7946
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_11",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "partnership",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_partnership_11",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_11_a.mp3",
+          "estimatedMs": 5800
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_11_b.mp3",
+          "estimatedMs": 5510
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_11_c.mp3",
+          "estimatedMs": 6264
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_12",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "partnership",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_partnership_12",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_12_a.mp3",
+          "estimatedMs": 6612
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_12_b.mp3",
+          "estimatedMs": 5858
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_12_c.mp3",
+          "estimatedMs": 6148
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_13",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "chase_equation",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_chase_equation_13",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_13_a.mp3",
+          "estimatedMs": 8120
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_13_b.mp3",
+          "estimatedMs": 8758
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_13_c.mp3",
+          "estimatedMs": 8062
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_14",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "chase_equation",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_chase_equation_14",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_14_a.mp3",
+          "estimatedMs": 7714
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_14_b.mp3",
+          "estimatedMs": 6728
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_14_c.mp3",
+          "estimatedMs": 7018
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_15",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "final_overs",
+      "phase": [
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "climactic",
+      "cooldownGroup": "pod_between_ball_final_overs_15",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_15_a.mp3",
+          "estimatedMs": 7192
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_15_b.mp3",
+          "estimatedMs": 7366
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_15_c.mp3",
+          "estimatedMs": 7134
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_16",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "final_overs",
+      "phase": [
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "climactic",
+      "cooldownGroup": "pod_between_ball_final_overs_16",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_16_a.mp3",
+          "estimatedMs": 7308
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_16_b.mp3",
+          "estimatedMs": 7482
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_16_c.mp3",
+          "estimatedMs": 7192
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_17",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "drinks_break",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_drinks_break_17",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_17_a.mp3",
+          "estimatedMs": 5220
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_17_b.mp3",
+          "estimatedMs": 7134
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_17_c.mp3",
+          "estimatedMs": 6496
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_18",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "drinks_break",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_drinks_break_18",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_18_a.mp3",
+          "estimatedMs": 5336
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_18_b.mp3",
+          "estimatedMs": 5684
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_18_c.mp3",
+          "estimatedMs": 6032
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_19",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "over_review",
+      "phase": [
+        "any"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_over_review_19",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_19_a.mp3",
+          "estimatedMs": 6844
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_19_b.mp3",
+          "estimatedMs": 7308
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_19_c.mp3",
+          "estimatedMs": 6844
+        }
+      ]
+    },
+    {
+      "id": "en_btb_pod_20",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "over_review",
+      "phase": [
+        "any"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_over_review_20",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_20_a.mp3",
+          "estimatedMs": 6844
+        },
+        {
+          "speaker": "lead",
+          "file": "en/btb_pod_20_b.mp3",
+          "estimatedMs": 7076
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/btb_pod_20_c.mp3",
+          "estimatedMs": 7192
+        }
+      ]
+    },
+    {
+      "id": "en_extp_pod_01",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "over_complete",
+      "subType": "generic",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_over_complete_generic_01",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/extp_pod_01_a.mp3",
+          "estimatedMs": 4988
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/extp_pod_01_b.mp3",
+          "estimatedMs": 5452
+        },
+        {
+          "speaker": "lead",
+          "file": "en/extp_pod_01_c.mp3",
+          "estimatedMs": 5742
+        }
+      ]
+    },
+    {
+      "id": "en_extp_pod_02",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "over_complete",
+      "subType": "generic",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_over_complete_generic_02",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/extp_pod_02_a.mp3",
+          "estimatedMs": 4698
+        },
+        {
+          "speaker": "lead",
+          "file": "en/extp_pod_02_b.mp3",
+          "estimatedMs": 4930
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/extp_pod_02_c.mp3",
+          "estimatedMs": 4988
+        }
+      ]
+    },
+    {
+      "id": "en_extp_pod_03",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "situation",
+      "subType": "balanced",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "medium"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_situation_balanced_03",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/extp_pod_03_a.mp3",
+          "estimatedMs": 6496
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/extp_pod_03_b.mp3",
+          "estimatedMs": 7308
+        },
+        {
+          "speaker": "lead",
+          "file": "en/extp_pod_03_c.mp3",
+          "estimatedMs": 6902
+        }
+      ]
+    },
+    {
+      "id": "en_extp_pod_04",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "situation",
+      "subType": "balanced",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "medium"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_situation_balanced_04",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/extp_pod_04_a.mp3",
+          "estimatedMs": 7656
+        },
+        {
+          "speaker": "lead",
+          "file": "en/extp_pod_04_b.mp3",
+          "estimatedMs": 8120
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/extp_pod_04_c.mp3",
+          "estimatedMs": 8758
+        }
+      ]
+    },
+    {
+      "id": "en_extp_pod_05",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "innings_break",
+      "subType": "generic",
+      "phase": [
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_innings_break_generic_05",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "en/extp_pod_05_a.mp3",
+          "estimatedMs": 5452
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/extp_pod_05_b.mp3",
+          "estimatedMs": 6206
+        },
+        {
+          "speaker": "lead",
+          "file": "en/extp_pod_05_c.mp3",
+          "estimatedMs": 5278
+        }
+      ]
+    },
+    {
+      "id": "en_extp_pod_06",
+      "lang": "en",
+      "format": "podcast",
+      "eventType": "innings_break",
+      "subType": "generic",
+      "phase": [
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_innings_break_generic_06",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "en/extp_pod_06_a.mp3",
+          "estimatedMs": 5742
+        },
+        {
+          "speaker": "lead",
+          "file": "en/extp_pod_06_b.mp3",
+          "estimatedMs": 4930
+        },
+        {
+          "speaker": "analyst",
+          "file": "en/extp_pod_06_c.mp3",
+          "estimatedMs": 5220
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_01",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "stadium_opening",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_pre_match_stadium_opening_01",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_01_a.mp3",
+          "estimatedMs": 4930
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_01_b.mp3",
+          "estimatedMs": 5626
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_01_c.mp3",
+          "estimatedMs": 5568
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_02",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "stadium_opening",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_pre_match_stadium_opening_02",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_02_a.mp3",
+          "estimatedMs": 5162
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_02_b.mp3",
+          "estimatedMs": 5510
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_02_c.mp3",
+          "estimatedMs": 4524
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_03",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "pitch_report",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_pitch_report_03",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_03_a.mp3",
+          "estimatedMs": 6264
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_03_b.mp3",
+          "estimatedMs": 6844
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_03_c.mp3",
+          "estimatedMs": 6090
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_04",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "pitch_report",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_pitch_report_04",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_04_a.mp3",
+          "estimatedMs": 7018
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_04_b.mp3",
+          "estimatedMs": 6902
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_04_c.mp3",
+          "estimatedMs": 6380
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_05",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "squad_intro",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_squad_intro_05",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_05_a.mp3",
+          "estimatedMs": 5974
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_05_b.mp3",
+          "estimatedMs": 6844
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_05_c.mp3",
+          "estimatedMs": 6264
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_06",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "squad_intro",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_squad_intro_06",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_06_a.mp3",
+          "estimatedMs": 6264
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_06_b.mp3",
+          "estimatedMs": 6960
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_06_c.mp3",
+          "estimatedMs": 6496
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_07",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "team_walkout",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_pre_match_team_walkout_07",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_07_a.mp3",
+          "estimatedMs": 4234
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_07_b.mp3",
+          "estimatedMs": 4930
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_07_c.mp3",
+          "estimatedMs": 4060
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_08",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "team_walkout",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_pre_match_team_walkout_08",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_08_a.mp3",
+          "estimatedMs": 4930
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_08_b.mp3",
+          "estimatedMs": 5220
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_08_c.mp3",
+          "estimatedMs": 4698
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_09",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "batsman_walkout",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_batsman_walkout_09",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_09_a.mp3",
+          "estimatedMs": 5568
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_09_b.mp3",
+          "estimatedMs": 5568
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_09_c.mp3",
+          "estimatedMs": 5916
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_10",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "batsman_walkout",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_pre_match_batsman_walkout_10",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_10_a.mp3",
+          "estimatedMs": 6264
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_10_b.mp3",
+          "estimatedMs": 6380
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_10_c.mp3",
+          "estimatedMs": 5510
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_11",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "practice_intro",
+      "phase": [
+        "any"
+      ],
+      "pressure": [
+        "low"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_pre_match_practice_intro_11",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_11_a.mp3",
+          "estimatedMs": 4872
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_11_b.mp3",
+          "estimatedMs": 5162
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_11_c.mp3",
+          "estimatedMs": 4350
+        }
+      ]
+    },
+    {
+      "id": "hi_pre_pod_12",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "pre_match",
+      "subType": "practice_intro",
+      "phase": [
+        "any"
+      ],
+      "pressure": [
+        "low"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_pre_match_practice_intro_12",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_12_a.mp3",
+          "estimatedMs": 5684
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/pre_pod_12_b.mp3",
+          "estimatedMs": 4930
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/pre_pod_12_c.mp3",
+          "estimatedMs": 5336
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_01",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "bowler_spell",
+      "phase": [
+        "powerplay",
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_bowler_spell_01",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_01_a.mp3",
+          "estimatedMs": 5046
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_01_b.mp3",
+          "estimatedMs": 5452
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_01_c.mp3",
+          "estimatedMs": 5104
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_02",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "bowler_spell",
+      "phase": [
+        "powerplay",
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_bowler_spell_02",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_02_a.mp3",
+          "estimatedMs": 5684
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_02_b.mp3",
+          "estimatedMs": 5394
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_02_c.mp3",
+          "estimatedMs": 5162
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_03",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "batter_form",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_batter_form_03",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_03_a.mp3",
+          "estimatedMs": 5510
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_03_b.mp3",
+          "estimatedMs": 5800
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_03_c.mp3",
+          "estimatedMs": 5684
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_04",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "batter_form",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_batter_form_04",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_04_a.mp3",
+          "estimatedMs": 6554
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_04_b.mp3",
+          "estimatedMs": 6902
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_04_c.mp3",
+          "estimatedMs": 6380
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_05",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "momentum_shift",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_between_ball_momentum_shift_05",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_05_a.mp3",
+          "estimatedMs": 5220
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_05_b.mp3",
+          "estimatedMs": 5684
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_05_c.mp3",
+          "estimatedMs": 4640
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_06",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "momentum_shift",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "excited",
+      "cooldownGroup": "pod_between_ball_momentum_shift_06",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_06_a.mp3",
+          "estimatedMs": 7308
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_06_b.mp3",
+          "estimatedMs": 7598
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_06_c.mp3",
+          "estimatedMs": 6670
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_07",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "field_restrictions",
+      "phase": [
+        "powerplay",
+        "middle"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_field_restrictions_07",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_07_a.mp3",
+          "estimatedMs": 5336
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_07_b.mp3",
+          "estimatedMs": 5684
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_07_c.mp3",
+          "estimatedMs": 4582
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_08",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "field_restrictions",
+      "phase": [
+        "powerplay",
+        "middle"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_field_restrictions_08",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_08_a.mp3",
+          "estimatedMs": 5800
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_08_b.mp3",
+          "estimatedMs": 4872
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_08_c.mp3",
+          "estimatedMs": 4466
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_09",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "powerplay_tactics",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_powerplay_tactics_09",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_09_a.mp3",
+          "estimatedMs": 6206
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_09_b.mp3",
+          "estimatedMs": 5684
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_09_c.mp3",
+          "estimatedMs": 5858
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_10",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "powerplay_tactics",
+      "phase": [
+        "powerplay"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_powerplay_tactics_10",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_10_a.mp3",
+          "estimatedMs": 6148
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_10_b.mp3",
+          "estimatedMs": 5800
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_10_c.mp3",
+          "estimatedMs": 4988
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_11",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "partnership",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_partnership_11",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_11_a.mp3",
+          "estimatedMs": 5510
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_11_b.mp3",
+          "estimatedMs": 5278
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_11_c.mp3",
+          "estimatedMs": 5916
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_12",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "partnership",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_partnership_12",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_12_a.mp3",
+          "estimatedMs": 5568
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_12_b.mp3",
+          "estimatedMs": 6496
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_12_c.mp3",
+          "estimatedMs": 6438
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_13",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "chase_equation",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_chase_equation_13",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_13_a.mp3",
+          "estimatedMs": 4872
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_13_b.mp3",
+          "estimatedMs": 4640
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_13_c.mp3",
+          "estimatedMs": 5742
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_14",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "chase_equation",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_chase_equation_14",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_14_a.mp3",
+          "estimatedMs": 5162
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_14_b.mp3",
+          "estimatedMs": 4640
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_14_c.mp3",
+          "estimatedMs": 5104
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_15",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "final_overs",
+      "phase": [
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "climactic",
+      "cooldownGroup": "pod_between_ball_final_overs_15",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_15_a.mp3",
+          "estimatedMs": 5336
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_15_b.mp3",
+          "estimatedMs": 5510
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_15_c.mp3",
+          "estimatedMs": 4988
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_16",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "final_overs",
+      "phase": [
+        "death"
+      ],
+      "pressure": [
+        "high",
+        "clutch"
+      ],
+      "tone": "climactic",
+      "cooldownGroup": "pod_between_ball_final_overs_16",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_16_a.mp3",
+          "estimatedMs": 5626
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_16_b.mp3",
+          "estimatedMs": 5220
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_16_c.mp3",
+          "estimatedMs": 5336
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_17",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "drinks_break",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_drinks_break_17",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_17_a.mp3",
+          "estimatedMs": 6032
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_17_b.mp3",
+          "estimatedMs": 5974
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_17_c.mp3",
+          "estimatedMs": 5858
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_18",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "drinks_break",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "low",
+        "medium"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_between_ball_drinks_break_18",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_18_a.mp3",
+          "estimatedMs": 5104
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_18_b.mp3",
+          "estimatedMs": 6264
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_18_c.mp3",
+          "estimatedMs": 5684
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_19",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "over_review",
+      "phase": [
+        "any"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_over_review_19",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_19_a.mp3",
+          "estimatedMs": 6032
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_19_b.mp3",
+          "estimatedMs": 6148
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_19_c.mp3",
+          "estimatedMs": 6206
+        }
+      ]
+    },
+    {
+      "id": "hi_btb_pod_20",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "between_ball",
+      "subType": "over_review",
+      "phase": [
+        "any"
+      ],
+      "pressure": [
+        "low",
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_between_ball_over_review_20",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_20_a.mp3",
+          "estimatedMs": 5510
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/btb_pod_20_b.mp3",
+          "estimatedMs": 6148
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/btb_pod_20_c.mp3",
+          "estimatedMs": 5916
+        }
+      ]
+    },
+    {
+      "id": "hi_extp_pod_01",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "over_complete",
+      "subType": "generic",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_over_complete_generic_01",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/extp_pod_01_a.mp3",
+          "estimatedMs": 4582
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/extp_pod_01_b.mp3",
+          "estimatedMs": 5800
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/extp_pod_01_c.mp3",
+          "estimatedMs": 5220
+        }
+      ]
+    },
+    {
+      "id": "hi_extp_pod_02",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "over_complete",
+      "subType": "generic",
+      "phase": [
+        "middle",
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_over_complete_generic_02",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/extp_pod_02_a.mp3",
+          "estimatedMs": 5162
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/extp_pod_02_b.mp3",
+          "estimatedMs": 5278
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/extp_pod_02_c.mp3",
+          "estimatedMs": 5046
+        }
+      ]
+    },
+    {
+      "id": "hi_extp_pod_03",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "situation",
+      "subType": "balanced",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "medium"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_situation_balanced_03",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/extp_pod_03_a.mp3",
+          "estimatedMs": 5046
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/extp_pod_03_b.mp3",
+          "estimatedMs": 5162
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/extp_pod_03_c.mp3",
+          "estimatedMs": 5394
+        }
+      ]
+    },
+    {
+      "id": "hi_extp_pod_04",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "situation",
+      "subType": "balanced",
+      "phase": [
+        "middle"
+      ],
+      "pressure": [
+        "medium"
+      ],
+      "tone": "calm",
+      "cooldownGroup": "pod_situation_balanced_04",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/extp_pod_04_a.mp3",
+          "estimatedMs": 5104
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/extp_pod_04_b.mp3",
+          "estimatedMs": 5742
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/extp_pod_04_c.mp3",
+          "estimatedMs": 5336
+        }
+      ]
+    },
+    {
+      "id": "hi_extp_pod_05",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "innings_break",
+      "subType": "generic",
+      "phase": [
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_innings_break_generic_05",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "lead",
+          "file": "hi/extp_pod_05_a.mp3",
+          "estimatedMs": 5626
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/extp_pod_05_b.mp3",
+          "estimatedMs": 5626
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/extp_pod_05_c.mp3",
+          "estimatedMs": 6496
+        }
+      ]
+    },
+    {
+      "id": "hi_extp_pod_06",
+      "lang": "hi",
+      "format": "podcast",
+      "eventType": "innings_break",
+      "subType": "generic",
+      "phase": [
+        "death"
+      ],
+      "pressure": [
+        "medium",
+        "high"
+      ],
+      "tone": "focused",
+      "cooldownGroup": "pod_innings_break_generic_06",
+      "available": true,
+      "clips": [
+        {
+          "speaker": "analyst",
+          "file": "hi/extp_pod_06_a.mp3",
+          "estimatedMs": 6322
+        },
+        {
+          "speaker": "lead",
+          "file": "hi/extp_pod_06_b.mp3",
+          "estimatedMs": 6844
+        },
+        {
+          "speaker": "analyst",
+          "file": "hi/extp_pod_06_c.mp3",
+          "estimatedMs": 5916
         }
       ]
     }

@@ -13,8 +13,8 @@ export interface CameraAutoPauseConfig {
 
 export const CAMERA_AUTO_PAUSE_CONFIG: CameraAutoPauseConfig = {
   gracePeriodMs: 1100,
-  recoverConfirmMs: 350,
-  staleWatchdogMs: 1200,
+  recoverConfirmMs: 180,
+  staleWatchdogMs: 1400,
   pauseCooldownMs: 800,
 };
 

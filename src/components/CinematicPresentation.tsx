@@ -37,6 +37,15 @@ export interface CenturyBatterSummary {
   teamShort: string;
 }
 
+export interface WicketCrossingSummary {
+  outName: string;
+  outRuns: number;
+  outBalls: number;
+  dismissal: string;
+  incoming: SquadPlayer;
+  teamShort: string;
+}
+
 export interface CinematicPresentationProps {
   cueId: CinematicCueId;
   progress: number;
@@ -53,6 +62,7 @@ export interface CinematicPresentationProps {
   resolvedToss: ResolvedTossResult | null;
   winSummary: MatchResultSummary | null;
   centuryBatter?: CenturyBatterSummary | null;
+  wicketCrossing?: WicketCrossingSummary | null;
   onBroadcastEvent?: (
     event: 'toss_result' | 'toss_decision' | 'match_start',
     toss?: ResolvedTossResult
@@ -94,6 +104,7 @@ export function CinematicPresentation({
   resolvedToss,
   winSummary,
   centuryBatter = null,
+  wicketCrossing = null,
   onBroadcastEvent,
   onTossAnimState,
   onTossResolved,
@@ -108,7 +119,8 @@ export function CinematicPresentation({
     spec.blocking &&
     cueId !== 'match_win' &&
     cueId !== 'fifty_celebration' &&
-    cueId !== 'century_celebration';
+    cueId !== 'century_celebration' &&
+    cueId !== 'batter_crossing';
   const championTheme =
     isTournamentFinal && tournamentFormatId && winSummary?.didWin === true
       ? TOURNAMENT_CELEBRATION_THEMES[tournamentFormatId]
@@ -537,6 +549,38 @@ export function CinematicPresentation({
               <span className="truncate">1. {openingBatter.name}</span>
               <span className="text-slate-500">·</span>
               <span className="truncate">2. {openingNonStriker.name}</span>
+            </div>
+          </div>
+        )}
+
+        {/* WICKET CROSSING: Dismissed batter walks off past incoming new batter */}
+        {cueId === 'batter_crossing' && wicketCrossing && (
+          <div className="ng-fade-up mx-auto w-full max-w-md rounded-2xl bg-[#040914]/90 border border-[#F5C542]/45 px-3 py-2.5 shadow-xl mb-1">
+            <div className="grid grid-cols-2 gap-2.5 items-center">
+              <div className="min-w-0 pr-2 border-r border-white/12">
+                <div className="flex items-center gap-1.5 text-[9px] font-mono-num font-bold uppercase tracking-[0.12em] text-red-400">
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-red-500 shrink-0" />
+                  <span className="truncate">Out · {wicketCrossing.dismissal}</span>
+                </div>
+                <div className="font-display text-lg sm:text-xl text-slate-200 leading-tight truncate mt-0.5">
+                  {wicketCrossing.outName}
+                </div>
+                <div className="text-[10px] font-mono-num text-slate-400 tabular-nums">
+                  {wicketCrossing.outRuns} ({wicketCrossing.outBalls}b)
+                </div>
+              </div>
+              <div className="min-w-0 text-right">
+                <div className="flex items-center justify-end gap-1.5 text-[9px] font-mono-num font-bold uppercase tracking-[0.12em] text-[#78FF06]">
+                  <span className="truncate">No. {wicketCrossing.incoming.battingOrder} Incoming</span>
+                  <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#78FF06] shrink-0" />
+                </div>
+                <div className="font-display text-lg sm:text-xl text-white leading-tight truncate mt-0.5">
+                  {wicketCrossing.incoming.name}
+                </div>
+                <div className="text-[10px] font-mono-num text-[#F5C542] tabular-nums truncate">
+                  {wicketCrossing.incoming.handedness} · AVG {wicketCrossing.incoming.career.average.toFixed(1)} · SR {wicketCrossing.incoming.career.strikeRate.toFixed(0)}
+                </div>
+              </div>
             </div>
           </div>
         )}

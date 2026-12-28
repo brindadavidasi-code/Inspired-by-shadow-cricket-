@@ -71,7 +71,8 @@ export type TopicCategory =
   | 'final_overs'
   | 'innings_break'
   | 'match_conclusion'
-  | 'drinks_break';
+  | 'drinks_break'
+  | 'match_intro';
 
 export interface OverHistoryEntry {
   overNumber: number;
@@ -99,7 +100,7 @@ export interface CommentaryClipFile {
 export interface CommentaryClipEntry {
   id: string;
   lang: ActiveSpeechLanguage;
-  format: 'solo' | 'pair';
+  format: 'solo' | 'pair' | 'podcast';
   eventType: string;
   subType: string;
   phase: Array<MatchPhase | 'any'>;

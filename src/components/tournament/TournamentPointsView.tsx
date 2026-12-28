@@ -58,7 +58,7 @@ export function TournamentPointsView({
         className="rounded-2xl border border-white/15 bg-[#09142B] overflow-hidden shadow-xl"
       >
         {/* Table Column Header */}
-        <div className="grid grid-cols-12 items-center px-3 py-2.5 bg-[#0F1E3C] border-b border-white/12 text-[11px] font-display tracking-wider text-slate-200 uppercase">
+        <div className="grid grid-cols-12 items-center px-2 sm:px-3 py-2.5 bg-[#0F1E3C] border-b border-white/12 text-[10.5px] sm:text-[11px] font-display tracking-wider text-slate-200 uppercase">
           <div className="col-span-1">POS</div>
           <div className="col-span-4 pl-1 border-l border-white/15">TEAM</div>
           <div className="col-span-1 text-center">P</div>
@@ -80,7 +80,7 @@ export function TournamentPointsView({
             return (
               <div key={row.teamId}>
                 <div
-                  className={`grid grid-cols-12 items-center px-3 py-2.5 text-xs border-b border-white/8 relative ${
+                  className={`grid grid-cols-12 items-center px-2 sm:px-3 py-2.5 text-[11px] sm:text-xs border-b border-white/8 relative ${
                     isUser
                       ? 'bg-gradient-to-r from-[#3D3112] via-[#2B2516] to-[#121C30] shadow-[inset_0_1px_0_rgba(255,194,15,0.45),inset_0_-1px_0_rgba(255,194,15,0.45)]'
                       : 'bg-transparent'
@@ -122,9 +122,9 @@ export function TournamentPointsView({
                   </div>
                   <div className="col-span-2 flex justify-end">
                     <span
-                      className={`font-mono-num font-semibold ${
+                      className={`font-mono-num text-[10px] sm:text-xs font-semibold whitespace-nowrap ${
                         highlightLeaderNrr
-                          ? 'px-1.5 py-0.5 rounded border border-[#FFC20F]/70 bg-[#FFC20F]/15 text-[#FFE066]'
+                          ? 'px-1 sm:px-1.5 py-0.5 rounded border border-[#FFC20F]/70 bg-[#FFC20F]/15 text-[#FFE066]'
                           : row.nrr > 0
                             ? 'text-emerald-300'
                             : row.nrr < 0

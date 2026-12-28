@@ -88,14 +88,30 @@ export class CommentaryQueue {
     }
 
     // Determine whether this event should preempt the currently playing lower-priority line
+    const isLiveBallOrOver =
+      !item.eventType.startsWith('between_ball') &&
+      item.eventType !== 'pre_match' &&
+      item.eventType !== 'toss' &&
+      item.eventType !== 'innings_start';
     const shouldPreemptActive =
       this.active !== null &&
-      item.priority <= 2 &&
-      item.priority < this.active.priority;
+      ((item.priority <= 2 && item.priority < this.active.priority) ||
+        (isLiveBallOrOver &&
+          item.priority <= 5 &&
+          this.active.eventType === 'between_ball'));
 
     // For normal ball-by-ball (priority 5), replace any stale queued priority-5 line so audio never lags behind play
     if (item.priority === 5) {
       this.pending = this.pending.filter((entry) => entry.priority < 5);
+    }
+
+    // Keep at most 2 pending pre_match cues queued so cutscene audio stays synchronized with screen
+    if (item.eventType === 'pre_match') {
+      const pendingPre = this.pending.filter((entry) => entry.eventType === 'pre_match');
+      if (pendingPre.length >= 2) {
+        const dropId = pendingPre[0].id;
+        this.pending = this.pending.filter((entry) => entry.id !== dropId);
+      }
     }
 
     // Keep priority order stable (lower priority number first, FIFO within equal priority)
@@ -140,6 +156,18 @@ export class CommentaryQueue {
     if (!this.active) return;
     if (id && this.active.id !== id) return;
     this.active = null;
+  }
+
+  public dropPendingByEventType(eventTypePrefix: string): string[] {
+    const removedIds: string[] = [];
+    this.pending = this.pending.filter((entry) => {
+      if (entry.eventType.startsWith(eventTypePrefix)) {
+        removedIds.push(entry.id);
+        return false;
+      }
+      return true;
+    });
+    return removedIds;
   }
 
   public clear(resetActive = true): void {
