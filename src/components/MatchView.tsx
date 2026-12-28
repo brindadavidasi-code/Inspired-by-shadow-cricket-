@@ -124,6 +124,16 @@ import {
   type ResolvedTossResult,
 } from '../game/cinematics/cinematicEngine';
 import { BroadcastAudioController } from '../game/cinematics/broadcastAudio';
+import {
+  CommentaryEventManager,
+  type CommentaryUiSnapshot,
+} from '../game/commentary/commentaryEventManager';
+import {
+  COMMENTARY_LANGUAGE_OPTIONS,
+  buildCommentarySettingsPatch,
+  resolveCommentaryConfig,
+} from '../game/commentary/commentarySettings';
+import { COMMENTARY_MODE_LABELS } from '../game/commentary/commentaryTypes';
 import { CalibrationOverlay } from './CalibrationOverlay';
 import {
   CinematicPresentation,
@@ -409,7 +419,23 @@ export function MatchView({
   }
   const broadcastMatchStartSpokenRef = useRef(false);
 
+  const commentaryManagerRef = useRef<CommentaryEventManager | null>(null);
+  if (!commentaryManagerRef.current) {
+    commentaryManagerRef.current = new CommentaryEventManager(resolveCommentaryConfig(settings));
+  }
+  const [commentaryUi, setCommentaryUi] = useState<CommentaryUiSnapshot>(() =>
+    commentaryManagerRef.current!.getSnapshot()
+  );
+
   useEffect(() => {
+    const mgr = commentaryManagerRef.current;
+    if (!mgr) return;
+    return mgr.subscribe(setCommentaryUi);
+  }, []);
+
+  useEffect(() => {
+    const commCfg = resolveCommentaryConfig(settings);
+    commentaryManagerRef.current?.configure(commCfg);
     soundEngine.configure(settings.soundEnabled, settings.crowdEnabled, {
       crowdVolume: settings.crowdVolume ?? 0.55,
       paEnabled: settings.paEnabled !== false,
@@ -433,6 +459,9 @@ export function MatchView({
     settings.paVolume,
     settings.musicEnabled,
     settings.musicVolume,
+    settings.commentaryEnabled,
+    settings.commentaryLanguage,
+    settings.commentaryVolume,
   ]);
 
   const [controlMode, setControlMode] = useState<ControlMode>(initialControlMode);
@@ -946,14 +975,17 @@ export function MatchView({
     const handlePageHide = () => {
       persistRef.current();
       broadcastAudioRef.current?.stopAll();
+      commentaryManagerRef.current?.stop();
       stopCameraResources();
     };
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
         persistRef.current();
         broadcastAudioRef.current?.setPaused(true);
+        commentaryManagerRef.current?.setPaused(true);
       } else {
         broadcastAudioRef.current?.setPaused(simRef.current.paused);
+        commentaryManagerRef.current?.setPaused(simRef.current.paused);
       }
     };
     window.addEventListener('pagehide', handlePageHide);
@@ -968,6 +1000,7 @@ export function MatchView({
       simRef.current.umpireSignal = 'idle';
       simRef.current.umpireAnim = 0;
       broadcastAudioRef.current?.stopAll();
+      commentaryManagerRef.current?.destroy();
       soundEngine.stopAmbientCrowd();
       stopCameraResources();
     };
@@ -1036,6 +1069,19 @@ export function MatchView({
 
       if (summary.didWin) {
         soundEngine.playCrowdCheer('win');
+      }
+      if (config.mode !== 'nets') {
+        const winnerName = summary.isTie
+          ? null
+          : summary.didWin
+            ? playerTeam.name
+            : opponentTeam.name;
+        commentaryManagerRef.current?.emitMatchEnd(
+          winnerName,
+          summary.isTie,
+          summary.subtitle,
+          simRef.current.role === 'batting' ? finalPlayerBalls : finalOppBalls
+        );
       }
 
       if (
@@ -1116,6 +1162,7 @@ export function MatchView({
         setCurrentDelivery(first);
       }
       const winnerName = result.winner === 'player' ? playerTeam.name : opponentTeam.name;
+      commentaryManagerRef.current?.emitToss(winnerName, result.decision);
       const msg = `${winnerName} won the toss & chose to ${result.decision} first.`;
       commentaryRef.current = msg;
       setCommentary(msg);
@@ -1220,6 +1267,7 @@ export function MatchView({
   // Sync broadcast music bed, crowd swells, and soft PA chimes with active cinematic cue (NO TTS voice)
   useEffect(() => {
     broadcastAudioRef.current?.setPaused(paused);
+    commentaryManagerRef.current?.setPaused(paused);
     if (!cinematicUi) {
       broadcastAudioRef.current?.stopMusicBed();
       return;
@@ -1513,6 +1561,41 @@ export function MatchView({
       setLastOutcome(normalizedOutcome);
       const nextIsPp = isPowerplayOver(res.next.legalBalls, activeMaxOvers, config.mode);
       const ppEndedNote = wasPowerplay && !nextIsPp && isOverComplete ? ' Powerplay ends next over!' : '';
+      if (config.mode !== 'nets') {
+        commentaryManagerRef.current?.processDeliveryOutcome(
+          normalizedOutcome,
+          delivery,
+          {
+            battingTeam: s.role === 'batting' ? playerTeam.name : opponentTeam.name,
+            bowlingTeam: s.role === 'batting' ? opponentTeam.name : playerTeam.name,
+            runs: res.next.runs,
+            wickets: res.next.wickets,
+            legalBalls: res.next.legalBalls,
+            maxOvers: activeMaxOvers,
+            targetRuns: s.targetRuns,
+            strikerName: prevStriker.name,
+            strikerRuns: updatedScoringBatter?.runs ?? prevStriker.runs,
+            strikerBalls: updatedScoringBatter?.balls ?? prevStriker.balls,
+            nonStrikerName: res.next.nonStriker.name,
+            bowlerName: currentBowlerRef.current.name,
+            bowlerStyle: currentBowlerRef.current.style,
+            isPowerplay: nextIsPp,
+            isSuperOver: activeMaxOvers === 1,
+            inningsNum: s.inningsNum,
+          },
+          ballSeqRef.current
+        );
+        if (pendingCenturyBatterRef.current) {
+          const ms = pendingCenturyBatterRef.current;
+          commentaryManagerRef.current?.emitMilestone(
+            ms.cueId === 'century_celebration' ? 'century' : 'fifty',
+            ms.name,
+            ms.runs,
+            ms.balls,
+            res.next.legalBalls
+          );
+        }
+      }
       const nextComment =
         res.next.endReason === 'all_out'
           ? `ALL OUT for ${res.next.runs}! ${normalizedOutcome.commentary}`
@@ -1747,6 +1830,7 @@ export function MatchView({
           };
           inningsBreakRef.current = breakSnapshot;
           setInningsBreak(breakSnapshot);
+          commentaryManagerRef.current?.emitInningsBreak(firstRuns, config.overs);
           persistRef.current();
           return;
         }
@@ -1788,6 +1872,24 @@ export function MatchView({
         s.overBreak = true;
         setOverSummary(null);
         setIncomingBatterCard(incoming);
+        commentaryManagerRef.current?.emitNewBatter(incoming.name, {
+          battingTeam: s.role === 'batting' ? playerTeam.name : opponentTeam.name,
+          bowlingTeam: s.role === 'batting' ? opponentTeam.name : playerTeam.name,
+          runs: cur.runs,
+          wickets: cur.wickets,
+          legalBalls: cur.legalBalls,
+          maxOvers: config.overs,
+          targetRuns: s.targetRuns,
+          strikerName: incoming.name,
+          strikerRuns: 0,
+          strikerBalls: 0,
+          nonStrikerName: cur.nonStriker.name,
+          bowlerName: currentBowlerRef.current.name,
+          bowlerStyle: currentBowlerRef.current.style,
+          isPowerplay: isPowerplayOver(cur.legalBalls, config.overs, config.mode),
+          isSuperOver: config.overs === 1,
+          inningsNum: s.inningsNum,
+        });
         return;
       }
 
@@ -1833,6 +1935,32 @@ export function MatchView({
         };
         overSummaryRef.current = summarySnap;
         setOverSummary(summarySnap);
+        commentaryManagerRef.current?.emitOverComplete(
+          completedOverIdx + 1,
+          runsConceded,
+          wickets,
+          completedBowler.name,
+          nextBowler.name,
+          {
+            battingTeam: s.role === 'batting' ? playerTeam.name : opponentTeam.name,
+            bowlingTeam: s.role === 'batting' ? opponentTeam.name : playerTeam.name,
+            runs: cur.runs,
+            wickets: cur.wickets,
+            legalBalls: cur.legalBalls,
+            maxOvers: config.overs,
+            targetRuns: s.targetRuns,
+            strikerName: cur.striker.name,
+            strikerRuns: cur.striker.runs,
+            strikerBalls: cur.striker.balls,
+            nonStrikerName: cur.nonStriker.name,
+            bowlerName: completedBowler.name,
+            bowlerStyle: completedBowler.style,
+            isPowerplay: isNextPP,
+            isSuperOver: config.overs === 1,
+            inningsNum: s.inningsNum,
+          },
+          getPowerplayOvers(config.overs)
+        );
         persistRef.current();
         return;
       }
@@ -4655,12 +4783,7 @@ export function MatchView({
 
       {/* BOTTOM CONTROLS AREA (Hidden during blocking cutscenes) */}
       <div className={`absolute inset-x-0 bottom-0 z-10 pt-1.5 pl-safe pr-safe pb-safe sm:p-4 flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-none ${blockingCinematicActive ? 'hidden' : ''}`}>
-        {/* Minimal single-line commentary (hidden in Practice Nets & while outcome badge is active) */}
-        {!isPracticeMode && !resultBannerVisible && commentary && (
-          <div className="max-w-md text-center px-3 py-0.5 rounded-full bg-[#060E1F]/78 border border-white/10 text-[10px] sm:text-[11px] text-slate-200 truncate">
-            {commentary}
-          </div>
-        )}
+        {/* Audio-only commentary: zero captions, subtitles, transcripts, or overlays during gameplay */}
 
         {/* BATTING HUD: Timing Bar + Swipe Strip (pointer-events-none so swipes anywhere hit the stage) */}
         {role === 'batting' && (
@@ -4971,6 +5094,14 @@ export function MatchView({
                   setReadyCountdownUi(2);
                   setCurrentDelivery(first);
                   setPhaseUi('ready');
+                  commentaryManagerRef.current?.resetInnings();
+                  commentaryManagerRef.current?.emitInningsStart(
+                    2,
+                    playerTeam.name,
+                    config.overs,
+                    inningsBreak.target,
+                    getPowerplayOvers(config.overs)
+                  );
                   const msg = `2nd Innings underway — Need ${inningsBreak.target} to win!`;
                   commentaryRef.current = msg;
                   setCommentary(msg);
@@ -4999,6 +5130,14 @@ export function MatchView({
                   setBowlReleaseSweetSpot(false);
                   setShowBowlTelemetry(false);
                   setPhaseUi('bowling_target');
+                  commentaryManagerRef.current?.resetInnings();
+                  commentaryManagerRef.current?.emitInningsStart(
+                    2,
+                    opponentTeam.name,
+                    config.overs,
+                    inningsBreak.target,
+                    getPowerplayOvers(config.overs)
+                  );
                   const msg = `Defend ${inningsBreak.target - 1} runs! Aim on the pitch grid.`;
                   commentaryRef.current = msg;
                   setCommentary(msg);
@@ -5399,6 +5538,60 @@ export function MatchView({
                     </span>
                   </div>
                 ))}
+              </div>
+
+              <div className="space-y-2 border-t border-white/10 pt-3">
+                {(() => {
+                  const commCfg = resolveCommentaryConfig(settings);
+                  const modeLang = commCfg.language === 'hi' ? 'hi' : 'en';
+                  const modeLabel = COMMENTARY_MODE_LABELS[commentaryUi.mode][modeLang];
+                  return (
+                    <>
+                      <div className="flex items-center justify-between text-xs font-bold uppercase tracking-wider text-slate-300">
+                        <span>Commentary</span>
+                        <span className="text-[#F5C542] font-mono-num">
+                          {commCfg.language === 'hi' ? 'हिन्दी' : commCfg.language === 'en' ? 'English' : 'Off'}
+                          {commCfg.language !== 'off' ? ` · ${modeLabel}` : ''}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {COMMENTARY_LANGUAGE_OPTIONS.map((opt) => (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            {...fastTap(() => onUpdateSettings(buildCommentarySettingsPatch(opt.id)))}
+                            className={`min-h-[34px] rounded-lg text-[11px] font-bold border cursor-pointer ${
+                              commCfg.language === opt.id
+                                ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                                : 'bg-[#071226] border-white/14 text-slate-300'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="w-[88px] text-[10px] font-bold uppercase tracking-wider text-slate-400 shrink-0">
+                          Voice Vol
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={Math.round(commCfg.volume * 100)}
+                          disabled={!commCfg.enabled}
+                          onChange={(e) =>
+                            onUpdateSettings({ commentaryVolume: Number(e.target.value) / 100 })
+                          }
+                          className="flex-1 accent-[#F5C542] h-2 disabled:opacity-35"
+                        />
+                        <span className="w-8 text-right font-mono-num text-[10px] text-slate-300">
+                          {Math.round(commCfg.volume * 100)}%
+                        </span>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="flex items-center justify-between text-sm">

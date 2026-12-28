@@ -223,6 +223,7 @@ export interface SettingsState {
   cameraInvertX?: boolean;
   cinematicsEnabled?: boolean;
   commentaryEnabled?: boolean;
+  commentaryLanguage?: 'en' | 'hi' | 'off';
   commentaryVolume?: number;
   crowdVolume?: number;
   paEnabled?: boolean;

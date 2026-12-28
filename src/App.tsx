@@ -17,6 +17,11 @@ import {
 } from './game/data';
 import { DIFFICULTY_LABELS, DIFFICULTY_ORDER } from './game/difficulty';
 import {
+  COMMENTARY_LANGUAGE_OPTIONS,
+  buildCommentarySettingsPatch,
+  resolveCommentaryConfig,
+} from './game/commentary/commentarySettings';
+import {
   clearQuickMatch,
   clearTournamentMatch,
   createMatchId,
@@ -684,6 +689,65 @@ export default function App() {
                     );
                   })}
                 </div>
+              </div>
+
+              <div className="py-3.5 space-y-2.5">
+                {(() => {
+                  const commCfg = resolveCommentaryConfig(settings);
+                  return (
+                    <>
+                      <div className="flex items-center justify-between gap-2">
+                        <div>
+                          <div className="text-sm font-semibold text-white">Commentary Language</div>
+                          <div className="text-[11px] text-slate-400">
+                            Audio-only broadcast (English / Hindi)
+                          </div>
+                        </div>
+                        <span className="text-[10px] font-mono-num font-bold uppercase text-[#F5C542]">
+                          {commCfg.language === 'hi' ? 'हिन्दी' : commCfg.language === 'en' ? 'English' : 'Off'}
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {COMMENTARY_LANGUAGE_OPTIONS.map((opt) => {
+                          const active = commCfg.language === opt.id;
+                          return (
+                            <button
+                              key={opt.id}
+                              type="button"
+                              {...fastTap(() => updateSettings(buildCommentarySettingsPatch(opt.id)))}
+                              className={`min-h-[38px] rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                                active
+                                  ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                                  : 'bg-[#071226] border-white/14 text-slate-300'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                      <div className="flex items-center gap-2.5 pt-0.5">
+                        <span className="w-[96px] text-[10px] font-bold uppercase tracking-wider text-slate-300 shrink-0">
+                          Voice Vol
+                        </span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={Math.round(commCfg.volume * 100)}
+                          disabled={!commCfg.enabled}
+                          onChange={(e) =>
+                            updateSettings({ commentaryVolume: Number(e.target.value) / 100 })
+                          }
+                          className="flex-1 accent-[#F5C542] h-2 disabled:opacity-35"
+                        />
+                        <span className="w-9 text-right font-mono-num text-[11px] text-slate-300">
+                          {Math.round(commCfg.volume * 100)}%
+                        </span>
+                      </div>
+                    </>
+                  );
+                })()}
               </div>
 
               <div className="py-3.5 last:pb-0 space-y-2.5">

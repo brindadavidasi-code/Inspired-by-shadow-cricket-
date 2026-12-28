@@ -12,6 +12,11 @@ import {
 import { TeamCrest, TeamJersey } from './tournament/TournamentShared';
 import { FIELD_PRESETS, STADIUMS, TEAMS, getStadium, getTeam } from '../game/data';
 import { DIFFICULTY_LABELS, DIFFICULTY_ORDER } from '../game/difficulty';
+import {
+  COMMENTARY_LANGUAGE_OPTIONS,
+  buildCommentarySettingsPatch,
+  resolveCommentaryConfig,
+} from '../game/commentary/commentarySettings';
 import { soundEngine } from '../game/audio';
 import { fastTap } from '../utils/touchUtils';
 import type {
@@ -661,6 +666,43 @@ export function QuickMatchSetup({
                     </option>
                   ))}
                 </select>
+              </div>
+
+              <div>
+                <div className="flex items-center justify-between mb-1.5">
+                  <span className="text-[10.5px] text-slate-300 font-semibold">
+                    Commentary Language
+                  </span>
+                  <span className="text-[10px] font-mono-num font-bold uppercase text-[#F5C542]">
+                    {resolveCommentaryConfig(settings).language === 'hi'
+                      ? 'हिन्दी'
+                      : resolveCommentaryConfig(settings).language === 'en'
+                        ? 'English'
+                        : 'Off'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {COMMENTARY_LANGUAGE_OPTIONS.map((opt) => {
+                    const active = resolveCommentaryConfig(settings).language === opt.id;
+                    return (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        {...fastTap(() => {
+                          soundEngine.playClick();
+                          onUpdateSettings(buildCommentarySettingsPatch(opt.id));
+                        })}
+                        className={`min-h-[38px] rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                            : 'bg-[#071226] border-white/14 text-slate-200 hover:border-white/30'
+                        }`}
+                      >
+                        {opt.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             </section>
           </div>

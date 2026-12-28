@@ -324,6 +324,7 @@ export const DEFAULT_SETTINGS: SettingsState = {
   controlMode: 'swipe',
   cinematicsEnabled: true,
   commentaryEnabled: true,
+  commentaryLanguage: 'en',
   commentaryVolume: 0.9,
   crowdVolume: 0.55,
   paEnabled: true,
@@ -363,7 +364,23 @@ export function loadSettings(): SettingsState {
       const graphicsQuality = validQualities.includes(parsed.graphicsQuality as GraphicsQualityPreference)
         ? (parsed.graphicsQuality as GraphicsQualityPreference)
         : DEFAULT_SETTINGS.graphicsQuality;
-      return { ...DEFAULT_SETTINGS, ...parsed, difficulty, controlMode: mode, graphicsQuality };
+      const commentaryLanguage: 'en' | 'hi' | 'off' =
+        parsed.commentaryLanguage === 'en' ||
+        parsed.commentaryLanguage === 'hi' ||
+        parsed.commentaryLanguage === 'off'
+          ? parsed.commentaryLanguage
+          : parsed.commentaryEnabled === false
+            ? 'off'
+            : 'en';
+      return {
+        ...DEFAULT_SETTINGS,
+        ...parsed,
+        difficulty,
+        controlMode: mode,
+        graphicsQuality,
+        commentaryLanguage,
+        commentaryEnabled: commentaryLanguage !== 'off',
+      };
     }
     // One-time migration from v1: preserve user preferences, reset controlMode to Touch ('swipe')
     const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_KEY);
