@@ -4,14 +4,27 @@ import { getCatchTrajectoryPlan, sampleCatchFlightPosition } from './catchTrajec
 import {
   ACTIVE_MATCH_SCHEMA_VERSION,
   ACTIVE_MATCH_STORAGE_KEY,
+  PRACTICE_SESSION_STORAGE_KEY,
+  QUICK_MATCH_STORAGE_KEY,
+  TOURNAMENT_MATCH_STORAGE_KEY,
   clearInProgressMatch,
+  clearPracticeSessionState,
+  clearQuickMatch,
+  clearTournamentMatch,
   computeMatchResumeDisplay,
+  createMatchId,
   deriveBowlerFiguresFromLog,
   hasMatchMeaningfulProgress,
   isSavedMatchForFixture,
   isSavedMatchForTournament,
   loadInProgressMatch,
+  loadPracticeSessionState,
+  loadQuickMatch,
+  loadTournamentMatch,
   saveInProgressMatch,
+  savePracticeSessionState,
+  saveQuickMatch,
+  saveTournamentMatch,
 } from './matchPersistence';
 import { evaluateShot, generateDelivery, simulateBotShot } from './physics';
 import { createNewTournament, recordMatchResult } from './tournamentEngine';
@@ -475,7 +488,7 @@ test('Catch trajectory strictly handles Keeper, Close-in, and Outfield catches a
     true,
     'dubai',
     'RHB',
-    'pro',
+    'medium',
     'balanced',
     0.95,
     { isFreeHit: true }
@@ -491,8 +504,8 @@ test('AI opponent bats realistically: punishes hittable balls without forced dot
   let stdOuts = 0;
   let stdMisses = 0;
   for (let i = 0; i < N; i++) {
-    const d = generateDelivery('dubai', 'pro', 'mixed', false);
-    const o = simulateBotShot(d, 0.68, 'dubai', 'pro', 'balanced', i % 2 === 0 ? 'RHB' : 'LHB');
+    const d = generateDelivery('dubai', 'medium', 'mixed', false);
+    const o = simulateBotShot(d, 0.68, 'dubai', 'medium', 'balanced', i % 2 === 0 ? 'RHB' : 'LHB');
     stdRuns += o.runs;
     if (o.runs === 0 && !o.dismissal) stdDots += 1;
     if (o.dismissal) stdOuts += 1;
@@ -500,7 +513,7 @@ test('AI opponent bats realistically: punishes hittable balls without forced dot
   }
 
   const stdRpo = (stdRuns / N) * 6;
-  assert.ok(stdRpo >= 6.5 && stdRpo <= 12.0, `Expected balanced pro RPO (got ${stdRpo.toFixed(2)})`);
+  assert.ok(stdRpo >= 6.5 && stdRpo <= 12.0, `Expected balanced medium RPO (got ${stdRpo.toFixed(2)})`);
   assert.ok(stdDots / N <= 0.40, `Expected <= 40% dots on standard bowling (got ${stdDots}/${N})`);
   assert.ok(stdOuts / N <= 0.08, `Expected <= 8% dismissals per ball (got ${stdOuts}/${N})`);
   assert.ok(stdMisses / N <= 0.12, `Expected <= 12% misses (got ${stdMisses}/${N})`);
@@ -527,10 +540,152 @@ test('AI opponent bats realistically: punishes hittable balls without forced dot
       isNoBall: false,
       targetHitStumps: false,
     };
-    const o = simulateBotShot(looseDelivery, 0.35, 'dubai', 'pro', 'balanced', 'RHB');
+    const o = simulateBotShot(looseDelivery, 0.35, 'dubai', 'medium', 'balanced', 'RHB');
     looseRuns += o.runs;
     if (o.runs === 0 && !o.dismissal) looseDots += 1;
   }
   assert.ok((looseRuns / 200) * 6 >= 10.0, 'AI must punish loose full toss deliveries');
   assert.ok(looseDots / 200 <= 0.15, 'AI must not dot out repeatedly on loose full tosses');
 });
+
+test('Quick Match save survives Practice Mode enter/exit and keeps independent storage namespaces', () => {
+  const storage = createMemoryStorage();
+  const quickMatchId = createMatchId('quick');
+  const quickSnap = makeSampleMatchSnapshot({
+    matchId: quickMatchId,
+    config: { ...makeSampleMatchSnapshot().config, mode: 'quick', overs: 10 },
+    playerRuns: 48,
+    playerWickets: 2,
+    playerBalls: 25,
+    tournamentId: undefined,
+    fixtureId: undefined,
+  });
+
+  // Save unfinished Quick Match
+  assert.equal(saveQuickMatch(quickSnap, storage), true);
+  assert.ok(storage.getItem(QUICK_MATCH_STORAGE_KEY));
+  assert.equal(storage.getItem(TOURNAMENT_MATCH_STORAGE_KEY), null);
+
+  // Enter & play Practice Mode (save & clear practice session state)
+  assert.equal(
+    savePracticeSessionState(
+      { filter: 'fast', role: 'batting', ballsFaced: 14, sweetSpots: 6 },
+      storage
+    ),
+    true
+  );
+  assert.ok(storage.getItem(PRACTICE_SESSION_STORAGE_KEY));
+  const netsSnapshot = makeSampleMatchSnapshot({
+    config: { ...makeSampleMatchSnapshot().config, mode: 'nets' },
+  });
+  assert.equal(saveInProgressMatch(netsSnapshot, storage), false);
+  clearPracticeSessionState(storage);
+
+  // Quick Match must remain 100% intact with identical matchId, score, wickets, overs, and teams
+  const reloaded = loadQuickMatch(storage);
+  assert.ok(reloaded);
+  assert.equal(reloaded.matchId, quickMatchId);
+  assert.equal(reloaded.config.mode, 'quick');
+  assert.equal(reloaded.config.overs, 10);
+  assert.equal(reloaded.playerRuns, 48);
+  assert.equal(reloaded.playerWickets, 2);
+  assert.equal(reloaded.playerBalls, 25);
+});
+
+test('Quick Match and Tournament saves coexist independently without overwriting or clearing each other', () => {
+  const storage = createMemoryStorage();
+  const tr = createNewTournament('t20_wc', 'ind');
+  const fixture = tr.fixtures[0];
+  const quickId = createMatchId('quick');
+  const tourId = createMatchId('tournament');
+
+  const quickSnap = makeSampleMatchSnapshot({
+    matchId: quickId,
+    config: { ...makeSampleMatchSnapshot().config, mode: 'quick', overs: 5 },
+    playerRuns: 33,
+    playerWickets: 1,
+    playerBalls: 12,
+    tournamentId: undefined,
+    fixtureId: undefined,
+  });
+  const tourSnap = makeSampleMatchSnapshot({
+    matchId: tourId,
+    tournamentId: tr.id,
+    fixtureId: fixture.id,
+    config: { ...makeSampleMatchSnapshot().config, mode: 'tournament', overs: 20 },
+    playerRuns: 112,
+    playerWickets: 4,
+    playerBalls: 76,
+  });
+
+  // Save both simultaneously
+  assert.equal(saveQuickMatch(quickSnap, storage), true);
+  assert.equal(saveTournamentMatch(tourSnap, storage), true);
+
+  // Cross-mode saves are rejected safely
+  assert.equal(saveQuickMatch(tourSnap, storage), false);
+  assert.equal(saveTournamentMatch(quickSnap, storage), false);
+
+  // Scenario saves are rejected without touching either mode
+  const scenarioSnap = makeSampleMatchSnapshot({
+    config: { ...makeSampleMatchSnapshot().config, mode: 'scenario' },
+  });
+  assert.equal(saveInProgressMatch(scenarioSnap, storage), false);
+
+  // Completing/clearing Quick Match leaves Tournament completely intact
+  clearQuickMatch(storage);
+  assert.equal(loadQuickMatch(storage), null);
+  const loadedTour = loadTournamentMatch(storage);
+  assert.ok(loadedTour);
+  assert.equal(loadedTour.matchId, tourId);
+  assert.equal(loadedTour.playerRuns, 112);
+
+  // Starting a fresh Quick Match replaces only Quick Match; Tournament remains untouched
+  const freshQuickId = createMatchId('quick');
+  assert.notEqual(freshQuickId, quickId);
+  assert.equal(
+    saveQuickMatch(
+      makeSampleMatchSnapshot({
+        matchId: freshQuickId,
+        config: { ...makeSampleMatchSnapshot().config, mode: 'quick', overs: 2 },
+        playerRuns: 14,
+        playerBalls: 5,
+      }),
+      storage
+    ),
+    true
+  );
+  clearTournamentMatch(storage);
+  assert.equal(loadTournamentMatch(storage), null);
+  const stillQuick = loadQuickMatch(storage);
+  assert.ok(stillQuick);
+  assert.equal(stillQuick.matchId, freshQuickId);
+  assert.equal(stillQuick.playerRuns, 14);
+});
+
+test('Legacy shared storage key migrates cleanly into the matching isolated mode namespace', () => {
+  const storage = createMemoryStorage();
+  const legacyQuick = makeSampleMatchSnapshot({
+    matchId: 'legacy_q_1',
+    config: { ...makeSampleMatchSnapshot().config, mode: 'quick', overs: 20 },
+    playerRuns: 67,
+    playerWickets: 2,
+    playerBalls: 44,
+    tournamentId: undefined,
+    fixtureId: undefined,
+  });
+  storage.setItem(ACTIVE_MATCH_STORAGE_KEY, JSON.stringify(legacyQuick));
+
+  // Loading Tournament must NOT steal or delete the legacy Quick Match save
+  assert.equal(loadTournamentMatch(storage), null);
+  assert.ok(storage.getItem(ACTIVE_MATCH_STORAGE_KEY));
+
+  // Loading Quick Match migrates it into QUICK_MATCH_STORAGE_KEY and cleans up legacy key
+  const migrated = loadQuickMatch(storage);
+  assert.ok(migrated);
+  assert.equal(migrated.matchId, 'legacy_q_1');
+  assert.equal(migrated.playerRuns, 67);
+  assert.ok(storage.getItem(QUICK_MATCH_STORAGE_KEY));
+  assert.equal(storage.getItem(ACTIVE_MATCH_STORAGE_KEY), null);
+});
+

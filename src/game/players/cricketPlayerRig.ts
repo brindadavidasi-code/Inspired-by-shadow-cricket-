@@ -387,47 +387,58 @@ export function buildCricketPlayer(
       ? new THREE.Color('#2B3038')
       : deriveAccentColor(jerseyColor, '#38BDF8');
 
-  const jerseyMat = new THREE.MeshStandardMaterial({
+  const jerseyMat = new THREE.MeshPhysicalMaterial({
     color: jerseyColor,
-    roughness: 0.50,
+    roughness: 0.52,
     metalness: 0.02,
+    sheen: 0.24,
+    sheenRoughness: 0.72,
+    envMapIntensity: 0.44,
     normalMap: assets.fabricNormalTex,
-    normalScale: new THREE.Vector2(0.18, 0.18),
+    normalScale: new THREE.Vector2(0.24, 0.24),
     ...(opts.fieldEmissiveLift
-      ? { emissive: jerseyColor, emissiveIntensity: 0.22 }
+      ? { emissive: jerseyColor, emissiveIntensity: 0.20 }
       : {}),
   });
 
-  const pantsMat = new THREE.MeshStandardMaterial({
+  const pantsMat = new THREE.MeshPhysicalMaterial({
     color: pantsColor,
-    roughness: 0.54,
+    roughness: 0.56,
     metalness: 0.01,
+    sheen: 0.16,
+    sheenRoughness: 0.78,
+    envMapIntensity: 0.38,
     normalMap: assets.fabricNormalTex,
-    normalScale: new THREE.Vector2(0.14, 0.14),
+    normalScale: new THREE.Vector2(0.20, 0.20),
     ...(opts.fieldEmissiveLift
-      ? { emissive: pantsColor, emissiveIntensity: 0.16 }
+      ? { emissive: pantsColor, emissiveIntensity: 0.15 }
       : {}),
   });
 
   const accentMat = new THREE.MeshStandardMaterial({
     color: accentColorObj,
     roughness: 0.42,
+    envMapIntensity: 0.42,
     ...(opts.fieldEmissiveLift
       ? { emissive: accentColorObj, emissiveIntensity: 0.14 }
       : {}),
   });
 
-  const helmetMat = new THREE.MeshStandardMaterial({
+  const helmetMat = new THREE.MeshPhysicalMaterial({
     color: opts.helmetColor ?? defaultHelmet,
-    roughness: 0.26,
-    metalness: 0.24,
+    roughness: 0.24,
+    metalness: 0.20,
+    clearcoat: 0.72,
+    clearcoatRoughness: 0.18,
+    envMapIntensity: 0.82,
   });
 
   const capMat = new THREE.MeshStandardMaterial({
     color: jerseyColor,
-    roughness: 0.48,
+    roughness: 0.50,
+    envMapIntensity: 0.36,
     ...(opts.fieldEmissiveLift
-      ? { emissive: jerseyColor, emissiveIntensity: 0.16 }
+      ? { emissive: jerseyColor, emissiveIntensity: 0.15 }
       : {}),
   });
 
@@ -436,6 +447,7 @@ export function buildCricketPlayer(
     color: padColor,
     roughness: 0.36,
     metalness: 0.04,
+    envMapIntensity: 0.48,
     normalMap: assets.padNormalTex,
     normalScale: new THREE.Vector2(0.36, 0.36),
     ...(opts.fieldEmissiveLift

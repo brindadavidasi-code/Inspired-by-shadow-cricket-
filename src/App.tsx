@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX, X } from 'lucide-react';
 import { MatchView } from './components/MatchView';
 import { MenuView } from './components/MenuView';
@@ -15,12 +15,17 @@ import {
   saveSettings,
   saveStats,
 } from './game/data';
+import { DIFFICULTY_LABELS, DIFFICULTY_ORDER } from './game/difficulty';
 import {
-  clearInProgressMatch,
+  clearQuickMatch,
+  clearTournamentMatch,
+  createMatchId,
   isSavedMatchForFixture,
   isSavedMatchForTournament,
-  loadInProgressMatch,
-  saveInProgressMatch,
+  loadQuickMatch,
+  loadTournamentMatch,
+  saveQuickMatch,
+  saveTournamentMatch,
 } from './game/matchPersistence';
 import {
   clearSavedTournament,
@@ -35,6 +40,7 @@ import {
 import type {
   ControlMode,
   FieldPresetId,
+  GraphicsQualityPreference,
   InningsRole,
   MatchConfig,
   MatchResultSummary,
@@ -61,6 +67,7 @@ export default function App() {
   const [opponentTeamId, setOpponentTeamId] = useState('aus');
   const [overs, setOvers] = useState(2);
   const [startRole, setStartRole] = useState<InningsRole>('batting');
+  const [autoToss, setAutoToss] = useState<boolean>(false);
   const [twoInnings, setTwoInnings] = useState(true);
   const [fieldPreset, setFieldPreset] = useState<FieldPresetId>('balanced');
 
@@ -75,13 +82,27 @@ export default function App() {
     loadSavedTournament() ? 'dashboard' : 'select'
   );
   const [activeTournamentMatchId, setActiveTournamentMatchId] = useState<string | null>(null);
-  const [savedActiveMatch, setSavedActiveMatch] = useState<SavedInProgressMatch | null>(() =>
-    loadInProgressMatch()
+  const [savedQuickMatch, setSavedQuickMatch] = useState<SavedInProgressMatch | null>(() =>
+    loadQuickMatch()
+  );
+  const [savedTournamentMatch, setSavedTournamentMatch] = useState<SavedInProgressMatch | null>(() =>
+    loadTournamentMatch()
   );
   const [resumingSavedMatch, setResumingSavedMatch] = useState<SavedInProgressMatch | null>(null);
+  const [activeMatchId, setActiveMatchId] = useState<string | undefined>(undefined);
+  const settingsOpenedAtRef = useRef(0);
+
+  const openSettingsModal = () => {
+    settingsOpenedAtRef.current = Date.now();
+    setShowSettingsModal(true);
+  };
 
   useEffect(() => {
-    soundEngine.configure(settings.soundEnabled, settings.crowdEnabled);
+    soundEngine.configure(settings.soundEnabled, settings.crowdEnabled, {
+      crowdVolume: settings.crowdVolume ?? 0.55,
+      paEnabled: settings.paEnabled !== false,
+      paVolume: settings.paVolume ?? 0.45,
+    });
     saveSettings(settings);
   }, [settings]);
 
@@ -101,32 +122,31 @@ export default function App() {
 
   const launchMatch = (cfg: MatchConfig, savedMatchToResume: SavedInProgressMatch | null = null) => {
     soundEngine.playClick();
-    if (!savedMatchToResume) {
-      clearInProgressMatch();
-      setSavedActiveMatch(null);
-    }
     setResumingSavedMatch(savedMatchToResume);
+    setActiveMatchId(savedMatchToResume?.matchId ?? createMatchId(cfg.mode));
     setMatchConfig(cfg);
     setMatchKey((k) => k + 1);
     setScreen('PLAYING');
   };
 
   const handleResumeQuickMatch = () => {
-    if (!savedActiveMatch || savedActiveMatch.config.mode !== 'quick') return;
+    if (!savedQuickMatch || savedQuickMatch.config.mode !== 'quick') return;
     soundEngine.playClick();
-    launchMatch(savedActiveMatch.config, savedActiveMatch);
+    launchMatch(savedQuickMatch.config, savedQuickMatch);
   };
 
   const handleDiscardSavedQuickMatch = () => {
     soundEngine.playClick();
-    clearInProgressMatch();
-    setSavedActiveMatch(null);
-    setResumingSavedMatch(null);
+    clearQuickMatch();
+    setSavedQuickMatch(null);
+    if (resumingSavedMatch?.config.mode === 'quick') {
+      setResumingSavedMatch(null);
+    }
   };
 
   const launchQuickMatch = () => {
-    clearInProgressMatch();
-    setSavedActiveMatch(null);
+    clearQuickMatch();
+    setSavedQuickMatch(null);
     setResumingSavedMatch(null);
     const opp = opponentTeamId === playerTeamId ? TEAMS.find((t) => t.id !== playerTeamId)!.id : opponentTeamId;
     launchMatch({
@@ -136,6 +156,7 @@ export default function App() {
       opponentTeamId: opp,
       overs,
       role: startRole,
+      autoToss,
       twoInnings,
       wicketsLimit: Math.min(10, Math.max(3, overs * 2)),
       fieldPreset,
@@ -178,9 +199,11 @@ export default function App() {
 
   const handleStartNewTournament = (formatId: TournamentFormatId, chosenTeamId: string) => {
     soundEngine.playClick();
-    clearInProgressMatch();
-    setSavedActiveMatch(null);
-    setResumingSavedMatch(null);
+    clearTournamentMatch();
+    setSavedTournamentMatch(null);
+    if (resumingSavedMatch?.config.mode === 'tournament') {
+      setResumingSavedMatch(null);
+    }
     const fresh = createNewTournament(formatId, chosenTeamId);
     setSavedTournament(fresh);
     setActiveTournamentMatchId(null);
@@ -191,11 +214,13 @@ export default function App() {
     if (!savedTournament || !fixture.teamAId || !fixture.teamBId || fixture.status !== 'upcoming') {
       return;
     }
-    if (isSavedMatchForFixture(savedActiveMatch, savedTournament, fixture)) {
+    if (isSavedMatchForFixture(savedTournamentMatch, savedTournament, fixture)) {
       setActiveTournamentMatchId(fixture.id);
-      launchMatch(savedActiveMatch.config, savedActiveMatch);
+      launchMatch(savedTournamentMatch.config, savedTournamentMatch);
       return;
     }
+    clearTournamentMatch();
+    setSavedTournamentMatch(null);
     const oppId =
       fixture.teamAId === savedTournament.playerTeamId ? fixture.teamBId : fixture.teamAId;
     setActiveTournamentMatchId(fixture.id);
@@ -209,20 +234,22 @@ export default function App() {
       twoInnings: true,
       wicketsLimit: savedTournament.wicketsLimit,
       fieldPreset: 'balanced',
+      tournamentFormatId: savedTournament.formatId,
+      isTournamentFinal: fixture.stage === 'FINAL',
     });
   };
 
   const handleContinueTournamentMatch = (fixture: TournamentFixture) => {
     if (
       !savedTournament ||
-      !isSavedMatchForTournament(savedActiveMatch, savedTournament) ||
-      savedActiveMatch.fixtureId !== fixture.id
+      !isSavedMatchForTournament(savedTournamentMatch, savedTournament) ||
+      savedTournamentMatch.fixtureId !== fixture.id
     ) {
       handleTournamentMatchStart(fixture);
       return;
     }
     setActiveTournamentMatchId(fixture.id);
-    launchMatch(savedActiveMatch.config, savedActiveMatch);
+    launchMatch(savedTournamentMatch.config, savedTournamentMatch);
   };
 
   const handleSimulateAIFixture = (fixtureId: string) => {
@@ -239,9 +266,15 @@ export default function App() {
     const newRecord = summary.config.mode !== 'nets' && summary.playerRuns > stats.highScore;
     summary.earnedNewRecord = newRecord;
 
-    clearInProgressMatch();
-    setSavedActiveMatch(null);
+    if (summary.config.mode === 'quick') {
+      clearQuickMatch();
+      setSavedQuickMatch(null);
+    } else if (summary.config.mode === 'tournament') {
+      clearTournamentMatch();
+      setSavedTournamentMatch(null);
+    }
     setResumingSavedMatch(null);
+    setActiveMatchId(undefined);
 
     let wonFinalTournament = false;
     if (
@@ -296,26 +329,44 @@ export default function App() {
         settings={settings}
         cameraEnabled={settings.controlMode === 'camera'}
         tournamentId={matchConfig.mode === 'tournament' ? savedTournament?.id : undefined}
+        tournamentFormatId={
+          matchConfig.mode === 'tournament' ? savedTournament?.formatId : undefined
+        }
         fixtureId={
           matchConfig.mode === 'tournament' ? activeTournamentMatchId ?? undefined : undefined
         }
+        matchId={activeMatchId}
         initialSavedMatch={resumingSavedMatch}
         onPersistSnapshot={(snap) => {
-          saveInProgressMatch(snap);
-          setSavedActiveMatch(snap);
+          if (snap.config.mode === 'quick') {
+            saveQuickMatch(snap);
+            setSavedQuickMatch(snap);
+          } else if (snap.config.mode === 'tournament') {
+            saveTournamentMatch(snap);
+            setSavedTournamentMatch(snap);
+          }
         }}
         onUpdateSettings={updateSettings}
         onComplete={handleMatchComplete}
         onRestart={() => {
-          clearInProgressMatch();
-          setSavedActiveMatch(null);
+          if (matchConfig.mode === 'quick') {
+            clearQuickMatch();
+            setSavedQuickMatch(null);
+          } else if (matchConfig.mode === 'tournament') {
+            clearTournamentMatch();
+            setSavedTournamentMatch(null);
+          }
           setResumingSavedMatch(null);
+          setActiveMatchId(createMatchId(matchConfig.mode));
           setMatchKey((k) => k + 1);
         }}
         onExit={() => {
           soundEngine.stopAmbientCrowd();
-          const latest = loadInProgressMatch();
-          setSavedActiveMatch(latest);
+          if (matchConfig.mode === 'quick') {
+            setSavedQuickMatch(loadQuickMatch());
+          } else if (matchConfig.mode === 'tournament') {
+            setSavedTournamentMatch(loadTournamentMatch());
+          }
           setScreen(matchConfig.mode === 'tournament' ? 'TOURNAMENT' : 'MENU');
         }}
       />
@@ -328,7 +379,7 @@ export default function App() {
       <div className="min-h-screen bg-[#060E1F] text-slate-100">
         <TournamentView
           tournament={savedTournament}
-          savedActiveMatch={savedActiveMatch}
+          savedActiveMatch={savedTournamentMatch}
           screenMode={tournamentScreenMode}
           defaultTeamId={playerTeamId}
           onChangeScreenMode={setTournamentScreenMode}
@@ -339,10 +390,12 @@ export default function App() {
           onSimulateToNextUserMatch={handleSimulateToNextUserMatch}
           onAbandonSaved={() => {
             clearSavedTournament();
-            clearInProgressMatch();
+            clearTournamentMatch();
             setSavedTournament(null);
-            setSavedActiveMatch(null);
-            setResumingSavedMatch(null);
+            setSavedTournamentMatch(null);
+            if (resumingSavedMatch?.config.mode === 'tournament') {
+              setResumingSavedMatch(null);
+            }
             setActiveTournamentMatchId(null);
             setTournamentScreenMode('select');
           }}
@@ -388,6 +441,7 @@ export default function App() {
         opponentTeamId={opponentTeamId}
         overs={overs}
         startRole={startRole}
+        autoToss={autoToss}
         twoInnings={twoInnings}
         fieldPreset={fieldPreset}
         onChangeStadium={setStadiumId}
@@ -395,9 +449,10 @@ export default function App() {
         onChangeOpponentTeam={setOpponentTeamId}
         onChangeOvers={setOvers}
         onChangeStartRole={setStartRole}
+        onChangeAutoToss={setAutoToss}
         onChangeTwoInnings={setTwoInnings}
         onChangeFieldPreset={setFieldPreset}
-        savedActiveMatch={savedActiveMatch}
+        savedActiveMatch={savedQuickMatch}
         onUpdateSettings={updateSettings}
         onLaunchQuickMatch={launchQuickMatch}
         onResumeQuickMatch={handleResumeQuickMatch}
@@ -405,14 +460,19 @@ export default function App() {
         onLaunchNets={launchNets}
         onLaunchScenario={launchScenario}
         onOpenTournament={() => setScreen('TOURNAMENT')}
-        onOpenSettings={() => setShowSettingsModal(true)}
+        onOpenSettings={openSettingsModal}
       />
 
       {/* SETTINGS MODAL */}
       {showSettingsModal && (
         <div
           className="fixed inset-0 z-50 bg-[#040914]/86 flex items-end sm:items-center justify-center pt-safe pb-safe px-safe"
-          onClick={() => setShowSettingsModal(false)}
+          onClick={(e) => {
+            if (e.target !== e.currentTarget) return;
+            // Prevent a delayed synthetic click from the opening tap (especially corner icon) from immediately closing the modal.
+            if (Date.now() - settingsOpenedAtRef.current < 350) return;
+            setShowSettingsModal(false);
+          }}
         >
           <div
             onClick={(e) => e.stopPropagation()}
@@ -485,6 +545,34 @@ export default function App() {
                 </div>
               </div>
 
+              <div className="py-3.5">
+                <div className="flex items-center justify-between mb-2">
+                  <div>
+                    <div className="text-sm font-semibold text-white">Difficulty</div>
+                    <div className="text-[11px] text-slate-400">Timing, bowling speed &amp; fielding</div>
+                  </div>
+                  <span className="text-[11px] font-mono-num font-bold uppercase text-[#F5C542]">
+                    {DIFFICULTY_LABELS[settings.difficulty]}
+                  </span>
+                </div>
+                <div className="grid grid-cols-4 gap-1.5">
+                  {DIFFICULTY_ORDER.map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      {...fastTap(() => updateSettings({ difficulty: d }))}
+                      className={`min-h-[40px] px-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                        settings.difficulty === d
+                          ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                          : 'bg-[#071226] border-white/14 text-slate-300'
+                      }`}
+                    >
+                      {DIFFICULTY_LABELS[d]}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="flex items-center justify-between py-3.5 gap-3">
                 <div>
                   <div className="text-sm font-semibold text-white">Pitch Bounce Ring</div>
@@ -526,7 +614,7 @@ export default function App() {
                 </button>
               </div>
 
-              <div className="flex items-center justify-between py-3.5 last:pb-0 gap-3">
+              <div className="flex items-center justify-between py-3.5 gap-3">
                 <div>
                   <div className="text-sm font-semibold text-white">Crowd Ambience</div>
                   <div className="text-[11px] text-slate-400">Live stadium atmosphere</div>
@@ -542,6 +630,118 @@ export default function App() {
                 >
                   {settings.crowdEnabled ? 'ON' : 'OFF'}
                 </button>
+              </div>
+
+              <div className="flex items-center justify-between py-3.5 gap-3">
+                <div>
+                  <div className="text-sm font-semibold text-white">Match Cinematics</div>
+                  <div className="text-[11px] text-slate-400">Pre-match intros &amp; cutscenes</div>
+                </div>
+                <button
+                  type="button"
+                  {...fastTap(() =>
+                    updateSettings({ cinematicsEnabled: !(settings.cinematicsEnabled !== false) })
+                  )}
+                  className={`px-4 min-h-[42px] min-w-[68px] rounded-xl text-xs font-bold border cursor-pointer transition-colors ${
+                    settings.cinematicsEnabled !== false
+                      ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                      : 'bg-[#071226] border-white/14 text-slate-300'
+                  }`}
+                >
+                  {settings.cinematicsEnabled !== false ? 'ON' : 'OFF'}
+                </button>
+              </div>
+
+              <div className="py-3.5 space-y-2">
+                <div>
+                  <div className="text-sm font-semibold text-white">3D Graphics Quality</div>
+                  <div className="text-[11px] text-slate-400">
+                    Lighting, shadows, textures &amp; mobile FPS balance
+                  </div>
+                </div>
+                <div className="grid grid-cols-5 gap-1.5">
+                  {([
+                    { id: 'auto' as GraphicsQualityPreference, label: 'Auto' },
+                    { id: 'low' as GraphicsQualityPreference, label: 'Low' },
+                    { id: 'medium' as GraphicsQualityPreference, label: 'Med' },
+                    { id: 'high' as GraphicsQualityPreference, label: 'High' },
+                    { id: 'ultra' as GraphicsQualityPreference, label: 'Ultra' },
+                  ]).map((q) => {
+                    const active = (settings.graphicsQuality ?? 'auto') === q.id;
+                    return (
+                      <button
+                        key={q.id}
+                        type="button"
+                        {...fastTap(() => updateSettings({ graphicsQuality: q.id }))}
+                        className={`min-h-[38px] rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                          active
+                            ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                            : 'bg-[#071226] border-white/14 text-slate-300'
+                        }`}
+                      >
+                        {q.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="py-3.5 last:pb-0 space-y-2.5">
+                <div>
+                  <div className="text-sm font-semibold text-white">Stadium Audio Mix</div>
+                  <div className="text-[11px] text-slate-400">
+                    Independent levels for crowd, PA &amp; music
+                  </div>
+                </div>
+                {([
+                  {
+                    label: 'Crowd',
+                    enabled: settings.crowdEnabled,
+                    volume: settings.crowdVolume ?? 0.55,
+                    toggle: () => updateSettings({ crowdEnabled: !settings.crowdEnabled }),
+                    setVol: (v: number) => updateSettings({ crowdVolume: v }),
+                  },
+                  {
+                    label: 'Stadium PA',
+                    enabled: settings.paEnabled !== false,
+                    volume: settings.paVolume ?? 0.45,
+                    toggle: () => updateSettings({ paEnabled: !(settings.paEnabled !== false) }),
+                    setVol: (v: number) => updateSettings({ paVolume: v }),
+                  },
+                  {
+                    label: 'Music',
+                    enabled: settings.musicEnabled !== false,
+                    volume: settings.musicVolume ?? 0.35,
+                    toggle: () => updateSettings({ musicEnabled: !(settings.musicEnabled !== false) }),
+                    setVol: (v: number) => updateSettings({ musicVolume: v }),
+                  },
+                ] as const).map((item) => (
+                  <div key={item.label} className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      {...fastTap(item.toggle)}
+                      className={`w-[96px] min-h-[34px] rounded-xl text-[10px] font-bold uppercase tracking-wider border shrink-0 cursor-pointer transition-colors ${
+                        item.enabled
+                          ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
+                          : 'bg-[#071226] border-white/14 text-slate-400'
+                      }`}
+                    >
+                      {item.label}
+                    </button>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={Math.round(item.volume * 100)}
+                      disabled={!item.enabled}
+                      onChange={(e) => item.setVol(Number(e.target.value) / 100)}
+                      className="flex-1 accent-[#F5C542] h-2 disabled:opacity-35"
+                    />
+                    <span className="w-9 text-right font-mono-num text-[11px] text-slate-300">
+                      {Math.round(item.volume * 100)}%
+                    </span>
+                  </div>
+                ))}
               </div>
             </div>
 

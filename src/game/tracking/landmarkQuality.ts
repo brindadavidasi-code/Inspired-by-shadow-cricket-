@@ -35,7 +35,7 @@ export const LIVE_THRESHOLDS = {
 export const TRACKING_USER_HINTS: Record<'GOOD' | 'LOW' | 'LOST', string> = {
   GOOD: 'Ready — keep your stance',
   LOW: 'Side-on OK — keep lead hand visible',
-  LOST: 'ক্যামেরার সামনে ফিরে আসুন',
+  LOST: 'Step back into camera view',
 };
 
 function weightedAverage(aVal: number, aW: number, bVal: number, bW: number): number {

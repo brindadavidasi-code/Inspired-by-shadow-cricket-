@@ -1,22 +1,27 @@
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
   createStrikerBatterRig,
   createWillowTexture,
   detectSoftwareGL,
 } from '../game/cricket3DScene';
 import {
+  resolveGraphicsQualityProfile,
+  type GraphicsQualityProfile,
+} from '../game/graphicsQuality';
+import {
   createSoftShadowTexture,
   createStadiumEnvironment,
+  createVenueEnvironmentTexture,
   getTonePalette,
   type StadiumEnvironmentController,
   type TonePalette,
 } from '../game/stadiumEnvironment';
-import type { StadiumId } from '../game/types';
+import type { GraphicsQualityPreference, StadiumDef, StadiumId } from '../game/types';
 
 interface HomeHero3DProps {
   stadiumId?: StadiumId;
+  graphicsQuality?: GraphicsQualityPreference;
   fallbackImage?: string;
   onReady?: () => void;
 }
@@ -53,11 +58,18 @@ function createJerseyBackTexture(): THREE.CanvasTexture {
  * Fully disposes all WebGL resources on unmount so gameplay & camera tracking
  * have 100% GPU headroom.
  */
-export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage, onReady }: HomeHero3DProps) {
+export function HomeHero3D({
+  stadiumId = 'mumbai',
+  graphicsQuality = 'auto',
+  fallbackImage,
+  onReady,
+}: HomeHero3DProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const stadiumEnvRef = useRef<StadiumEnvironmentController | null>(null);
   const heroPaletteRef = useRef<Partial<TonePalette> | null>(null);
   const initialStadiumRef = useRef<StadiumId>(stadiumId);
+  const initialQualityRef = useRef<GraphicsQualityPreference>(graphicsQuality);
+  const applyQualityRef = useRef<((pref: GraphicsQualityPreference) => void) | null>(null);
   const onReadyRef = useRef<(() => void) | undefined>(onReady);
   onReadyRef.current = onReady;
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -105,13 +117,19 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage, onReady }: Hom
       (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
         Math.min(window.innerWidth, window.innerHeight) < 768);
 
+    let activeHeroProfile: GraphicsQualityProfile = resolveGraphicsQualityProfile(
+      isSoftwareGl,
+      isMobileGpu,
+      initialQualityRef.current
+    );
+
     renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileGpu ? 1.5 : 2)
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, activeHeroProfile.pixelRatioCap)
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.14;
-    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.enabled = !isSoftwareGl && activeHeroProfile.shadowMapSize > 0;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const initW = Math.max(1, mountEl.clientWidth || window.innerWidth);
@@ -123,7 +141,9 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage, onReady }: Hom
     mountEl.innerHTML = '';
     mountEl.appendChild(renderer.domElement);
 
-    const maxAniso = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const maxAniso = isSoftwareGl
+      ? 1
+      : Math.min(activeHeroProfile.anisoCap, renderer.capabilities.getMaxAnisotropy());
     const reducedMotion =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -136,17 +156,30 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage, onReady }: Hom
 
     const scene = new THREE.Scene();
     let envTarget: THREE.WebGLRenderTarget | null = null;
-    try {
-      const pmrem = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      envTarget = pmrem.fromScene(roomEnv, 0.04);
-      roomEnv.dispose();
-      pmrem.dispose();
-      scene.environment = envTarget.texture;
-    } catch {
-      envTarget?.dispose();
-      envTarget = null;
-    }
+    let latestHeroPal: TonePalette | null = null;
+    let latestHeroTone: StadiumDef['ambientTone'] = 'dusk';
+
+    const applyHeroHdrEnv = (pal: TonePalette, skyTone: StadiumDef['ambientTone']) => {
+      latestHeroPal = pal;
+      latestHeroTone = skyTone;
+      const envW = activeHeroProfile.hdriEnvSize || 64;
+      const envH = Math.max(32, Math.floor(envW / 2));
+      let eqTex: THREE.CanvasTexture | null = null;
+      try {
+        eqTex = createVenueEnvironmentTexture(pal, skyTone, envW, envH);
+        eqTex.mapping = THREE.EquirectangularReflectionMapping;
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        pmrem.compileEquirectangularShader();
+        const nextTarget = pmrem.fromEquirectangular(eqTex);
+        pmrem.dispose();
+        eqTex.dispose();
+        envTarget?.dispose();
+        envTarget = nextTarget;
+        scene.environment = envTarget.texture;
+      } catch {
+        eqTex?.dispose();
+      }
+    };
 
     const camera = new THREE.PerspectiveCamera(56, initW / initH, 0.15, 260);
 
@@ -156,20 +189,19 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage, onReady }: Hom
 
     const keyLight = new THREE.DirectionalLight('#FFF1D4', 2.45);
     keyLight.position.set(16, 28, -20);
-    if (!isSoftwareGl) {
-      keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(isMobileGpu ? 512 : 1024, isMobileGpu ? 512 : 1024);
-      keyLight.shadow.camera.near = 2;
-      keyLight.shadow.camera.far = 80;
-      const d = 8;
-      keyLight.shadow.camera.left = -d;
-      keyLight.shadow.camera.right = d;
-      keyLight.shadow.camera.top = d;
-      keyLight.shadow.camera.bottom = -d;
-      keyLight.shadow.bias = -0.0006;
-      keyLight.shadow.normalBias = 0.025;
-      keyLight.shadow.radius = 2.4;
-    }
+    const heroShadowSize = activeHeroProfile.shadowMapSize || 512;
+    keyLight.shadow.mapSize.set(heroShadowSize, heroShadowSize);
+    keyLight.shadow.camera.near = 2;
+    keyLight.shadow.camera.far = 80;
+    const d = 8;
+    keyLight.shadow.camera.left = -d;
+    keyLight.shadow.camera.right = d;
+    keyLight.shadow.camera.top = d;
+    keyLight.shadow.camera.bottom = -d;
+    keyLight.shadow.bias = -0.0006;
+    keyLight.shadow.normalBias = 0.025;
+    keyLight.shadow.radius = activeHeroProfile.shadowRadius;
+    keyLight.castShadow = !isSoftwareGl && activeHeroProfile.shadowMapSize > 0;
     scene.add(keyLight);
 
     // Cool rear-left rim light separating the blue jersey & helmet from the stadium bowl
@@ -223,14 +255,45 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage, onReady }: Hom
         includePitch: false,
         includeSightscreen: false,
         includeMarkings: false,
-        crowdCount: 768,
+        crowdCount: Math.min(840, activeHeroProfile.crowdCount),
+        outfieldTexSize: activeHeroProfile.outfieldTexSize,
         initialStadiumId: initialStadiumRef.current,
         initialPaletteOverride: heroPaletteOverride,
+        volumetricBeams: activeHeroProfile.volumetricBeams,
+        onEnvironmentChange: (pal, skyTone) => {
+          applyHeroHdrEnv(pal, skyTone);
+        },
       });
       stadiumEnvRef.current = stadiumEnv;
     } catch (err) {
       console.error('HomeHero3D stadium init failed:', err);
     }
+
+    applyQualityRef.current = (pref) => {
+      const nextProf = resolveGraphicsQualityProfile(isSoftwareGl, isMobileGpu, pref);
+      const prevHdri = activeHeroProfile.hdriEnvSize;
+      activeHeroProfile = nextProf;
+      renderer.setPixelRatio(
+        isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, nextProf.pixelRatioCap)
+      );
+      const canShadow = !isSoftwareGl && nextProf.shadowMapSize > 0;
+      renderer.shadowMap.enabled = canShadow;
+      keyLight.castShadow = canShadow;
+      keyLight.shadow.radius = nextProf.shadowRadius;
+      if (canShadow && keyLight.shadow.mapSize.x !== nextProf.shadowMapSize) {
+        keyLight.shadow.map?.dispose();
+        keyLight.shadow.map = null;
+        keyLight.shadow.mapSize.set(nextProf.shadowMapSize, nextProf.shadowMapSize);
+        keyLight.shadow.needsUpdate = true;
+      }
+      stadiumEnv?.setVolumetricBeamsEnabled?.(nextProf.volumetricBeams);
+      if (latestHeroPal && nextProf.hdriEnvSize !== prevHdri) {
+        applyHeroHdrEnv(latestHeroPal, latestHeroTone);
+      }
+      if (!disposed) {
+        renderer.render(scene, camera);
+      }
+    };
 
     // Soft radial contact shadow shared with player rig
     const softShadowTex = ownTex(createSoftShadowTexture());
@@ -478,6 +541,7 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage, onReady }: Hom
       disposed = true;
       stadiumEnvRef.current = null;
       heroPaletteRef.current = null;
+      applyQualityRef.current = null;
       rendererRef.current = null;
       sceneRef.current = null;
       cameraRef.current = null;
@@ -542,6 +606,10 @@ export function HomeHero3D({ stadiumId = 'mumbai', fallbackImage, onReady }: Hom
       console.error(`HomeHero3D failed switching stadium to ${stadiumId}:`, err);
     }
   }, [stadiumId]);
+
+  useEffect(() => {
+    applyQualityRef.current?.(graphicsQuality);
+  }, [graphicsQuality]);
 
   return (
     <div className="absolute inset-0 overflow-hidden bg-[#061B49]">

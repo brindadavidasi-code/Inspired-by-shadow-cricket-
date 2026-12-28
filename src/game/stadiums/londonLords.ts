@@ -4,6 +4,7 @@ import {
   createBoundaryPerimeter,
   createBrickTexture,
   createCrowdAtlasTexture,
+  createFieldDugoutsAndBroadcast,
   createFloodLedTexture,
   createFloodlightMast,
   createHaloSpriteTexture,
@@ -38,11 +39,13 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   const tracker = createResourceTracker();
   const group = new THREE.Group();
   const haloSprites: THREE.Sprite[] = [];
+  const beamMeshes: THREE.Mesh[] = [];
   const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
 
   // Classic restrained dark-green & white rope perimeter
   group.add(
-    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#166534', '#F8FAFC', 44, '#F8FAFC', false)
+    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#166534', '#F8FAFC', 44, '#F8FAFC', false),
+    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex)
   );
 
   // Venue-specific textures
@@ -451,7 +454,9 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
         ctx.floodHaloOpacity,
         '#E2E8F0',
         '#334155',
-        0.95
+        0.95,
+        beamMeshes,
+        ctx.volumetricBeams ?? true
       )
     );
   }
@@ -476,6 +481,7 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
     crowdUniforms: [crowd.uniforms],
     floodGlowMaterials,
     haloSprites,
+    beamMeshes,
     stats: {
       meshCount: drawStats.meshCount,
       instancedMeshCount: drawStats.instancedMeshCount,

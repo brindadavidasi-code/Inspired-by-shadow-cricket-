@@ -7,3 +7,9 @@ coverage/
 .env*
 !.env.example
 android/
+.aistudio/
+public/assets/aistudio/
+public/model_preview/
+standalone_player_model/
+standalone_player_models/
+standalone_player_v2/

@@ -2,22 +2,48 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   private soundEnabled = true;
   private crowdEnabled = true;
+  private crowdVolume = 0.55;
+  private paEnabled = true;
+  private paVolume = 0.45;
+  private duckFactor = 1.0;
   private crowdGain: GainNode | null = null;
   private crowdSource: AudioBufferSourceNode | null = null;
   private crowdRunning = false;
 
-  public configure(soundEnabled: boolean, crowdEnabled: boolean) {
+  private getTargetCrowdLevel(): number {
+    if (!this.crowdEnabled) return 0;
+    return 0.055 * this.crowdVolume * this.duckFactor;
+  }
+
+  public configure(
+    soundEnabled: boolean,
+    crowdEnabled: boolean,
+    opts?: { crowdVolume?: number; paEnabled?: boolean; paVolume?: number }
+  ) {
     this.soundEnabled = soundEnabled;
     this.crowdEnabled = crowdEnabled;
-    if (!crowdEnabled && this.crowdGain && this.ctx) {
-      this.crowdGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.15);
-    } else if (crowdEnabled && this.crowdGain && this.ctx && this.crowdRunning) {
-      this.crowdGain.gain.setTargetAtTime(0.032, this.ctx.currentTime, 0.25);
+    if (opts?.crowdVolume !== undefined) {
+      this.crowdVolume = Math.max(0, Math.min(1, opts.crowdVolume));
+    }
+    if (opts?.paEnabled !== undefined) {
+      this.paEnabled = opts.paEnabled;
+    }
+    if (opts?.paVolume !== undefined) {
+      this.paVolume = Math.max(0, Math.min(1, opts.paVolume));
+    }
+    if (this.crowdGain && this.ctx && this.crowdRunning) {
+      this.crowdGain.gain.setTargetAtTime(this.getTargetCrowdLevel(), this.ctx.currentTime, 0.2);
     }
   }
 
-  private ensureContext(): AudioContext | null {
-    if (!this.soundEnabled && !this.crowdEnabled) return null;
+  public setAmbienceDuck(ducked: boolean) {
+    this.duckFactor = ducked ? 0.52 : 1.0;
+    if (this.crowdGain && this.ctx && this.crowdRunning) {
+      this.crowdGain.gain.setTargetAtTime(this.getTargetCrowdLevel(), this.ctx.currentTime, 0.22);
+    }
+  }
+
+  public getAudioContext(): AudioContext | null {
     try {
       if (!this.ctx && typeof window !== 'undefined') {
         const AC =
@@ -35,6 +61,11 @@ class SoundEngine {
       this.ctx = null;
       return null;
     }
+  }
+
+  private ensureContext(): AudioContext | null {
+    if (!this.soundEnabled && !this.crowdEnabled && !this.paEnabled) return null;
+    return this.getAudioContext();
   }
 
   public startAmbientCrowd() {
@@ -64,7 +95,7 @@ class SoundEngine {
 
     const gain = ctx.createGain();
     gain.gain.value = 0;
-    gain.gain.setTargetAtTime(0.032, ctx.currentTime, 0.6);
+    gain.gain.setTargetAtTime(this.getTargetCrowdLevel(), ctx.currentTime, 0.55);
 
     whiteNoise.connect(filter);
     filter.connect(gain);
@@ -91,6 +122,76 @@ class SoundEngine {
     }
     this.crowdGain = null;
     this.crowdRunning = false;
+  }
+
+  public playBroadcastCrowdSwell(intensity: 'opening' | 'walkout' | 'toss' | 'intro' | 'start') {
+    if (!this.crowdEnabled || this.crowdVolume <= 0.01) return;
+    const ctx = this.getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const dur = intensity === 'walkout' || intensity === 'start' ? 2.4 : intensity === 'opening' ? 2.1 : 1.5;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const rise = Math.min(1, t / 0.28);
+      const fall = Math.pow(1 - t, 1.15);
+      d[i] = (Math.random() * 2 - 1) * rise * fall;
+    }
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    const baseFreq = intensity === 'toss' ? 480 : intensity === 'walkout' ? 760 : intensity === 'start' ? 920 : 620;
+    filter.frequency.setValueAtTime(baseFreq, now);
+    filter.frequency.exponentialRampToValueAtTime(baseFreq * 1.45, now + dur * 0.48);
+    filter.frequency.exponentialRampToValueAtTime(baseFreq * 0.85, now + dur);
+    filter.Q.value = 0.85;
+    const gain = ctx.createGain();
+    const peak =
+      (intensity === 'walkout' || intensity === 'start' ? 0.16 : intensity === 'opening' ? 0.12 : 0.085) *
+      this.crowdVolume *
+      this.duckFactor;
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(peak, now + dur * 0.25);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start(now);
+  }
+
+  public playPaChime(variant: 'welcome' | 'announce' | 'start' = 'announce') {
+    if (!this.paEnabled || this.paVolume <= 0.01) return;
+    const ctx = this.getAudioContext();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const notes =
+      variant === 'welcome'
+        ? [523.25, 659.25, 783.99]
+        : variant === 'start'
+          ? [659.25, 783.99, 1046.5]
+          : [587.33, 880];
+    const level = 0.075 * this.paVolume;
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const filt = ctx.createBiquadFilter();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.13);
+      filt.type = 'bandpass';
+      filt.frequency.value = freq * 1.15;
+      filt.Q.value = 1.6;
+      gain.gain.setValueAtTime(0.001, now + i * 0.13);
+      gain.gain.linearRampToValueAtTime(level, now + i * 0.13 + 0.025);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.13 + 0.65);
+      osc.connect(filt);
+      filt.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.13);
+      osc.stop(now + i * 0.13 + 0.68);
+    });
   }
 
   public playClick() {

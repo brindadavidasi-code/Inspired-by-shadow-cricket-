@@ -1,7 +1,12 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import type { RenderState } from './canvasRenderer';
 import { getCatchTrajectoryPlan, sampleCatchFlightPosition } from './catchTrajectory';
+import { sampleCinematicCamera, type CinematicCueId } from './cinematics/cinematicEngine';
 import {
   buildSharedFieldState,
   FIELD_DIMENSIONS,
@@ -20,6 +25,15 @@ import {
   type StrikerRestPose,
 } from './players';
 import {
+  createAdaptiveFpsMonitor,
+  createAshWoodDetailMaps,
+  resolveGraphicsQualityProfile,
+  stepDownQualityTier,
+  type GraphicsQualityPreference,
+  type GraphicsQualityProfile,
+  type GraphicsQualityTier,
+} from './graphicsQuality';
+import {
   createBoardTexture,
   createCrowdTexture,
   createFloodlightTower,
@@ -27,16 +41,23 @@ import {
   createSkyTexture,
   createSoftShadowTexture,
   createStadiumEnvironment,
+  createVenueEnvironmentTexture,
   getTonePalette,
   type TonePalette,
 } from './stadiumEnvironment';
 import { createPracticeNetEnvironment } from './practiceNetEnvironment';
+import {
+  createTournamentTrophyModel,
+  TOURNAMENT_CELEBRATION_THEMES,
+  type TournamentTrophyBuild,
+} from './tournamentTrophies';
 import type {
   DeliverySpec,
   FieldPresetId,
   Handedness,
   InningsRole,
   ShotOutcome,
+  TournamentFormatId,
   UmpireSignal,
 } from './types';
 
@@ -402,7 +423,8 @@ interface StumpsRig {
 function createStumpsRig(
   z: number,
   woodTex: THREE.CanvasTexture,
-  shadowMat: THREE.MeshBasicMaterial
+  shadowMat: THREE.MeshBasicMaterial,
+  woodDetail?: { normalMap: THREE.DataTexture; roughnessMap: THREE.DataTexture }
 ): StumpsRig {
   const group = new THREE.Group();
   group.position.set(0, 0, z);
@@ -415,8 +437,12 @@ function createStumpsRig(
 
   const woodMat = new THREE.MeshStandardMaterial({
     map: woodTex,
-    roughness: 0.34,
+    normalMap: woodDetail?.normalMap,
+    normalScale: new THREE.Vector2(0.32, 0.32),
+    roughnessMap: woodDetail?.roughnessMap,
+    roughness: 0.38,
     metalness: 0.04,
+    envMapIntensity: 0.48,
   });
   const bandMat = new THREE.MeshStandardMaterial({
     color: '#DC2626',
@@ -474,7 +500,11 @@ interface BowlerRig {
   dispose: () => void;
 }
 
-function createBowlerRig(ballTex: THREE.CanvasTexture, assets: SharedPlayerAssets): BowlerRig {
+function createBowlerRig(
+  ballTex: THREE.CanvasTexture,
+  assets: SharedPlayerAssets,
+  sharedShadowMat?: THREE.Material
+): BowlerRig {
   const hybrid = createHybridRoleRig('bowler', {
     assets,
     jerseyColor: '#1D4ED8',
@@ -482,6 +512,7 @@ function createBowlerRig(ballTex: THREE.CanvasTexture, assets: SharedPlayerAsset
     skinTone: SKIN_TONES[0],
     ballTexture: ballTex,
     includeShadowDisc: true,
+    shadowMaterial: sharedShadowMat,
     shadowScale: 0.96,
   });
 
@@ -528,7 +559,10 @@ interface UmpireRig {
   dispose: () => void;
 }
 
-function createUmpireRig(assets: SharedPlayerAssets): UmpireRig {
+function createUmpireRig(
+  assets: SharedPlayerAssets,
+  sharedShadowMat?: THREE.Material
+): UmpireRig {
   const hybrid = createHybridRoleRig('umpire', {
     assets,
     jerseyColor: '#E91E76',
@@ -536,6 +570,7 @@ function createUmpireRig(assets: SharedPlayerAssets): UmpireRig {
     accentColor: '#2B3038',
     skinTone: SKIN_TONES[1],
     includeShadowDisc: true,
+    shadowMaterial: sharedShadowMat,
     shadowScale: 0.94,
   });
 
@@ -983,6 +1018,13 @@ function isFieldedReturnBall(o: ShotOutcome): boolean {
   return o.distanceM > 4 && !o.isSix && !o.isFour && !o.isWide && o.dismissal !== 'CAUGHT';
 }
 
+function getRanBatRuns(o: ShotOutcome | null | undefined): number {
+  if (!o || o.isWide || o.isFour || o.isSix || o.dismissal !== null) return 0;
+  if (o.distanceM <= 2) return 0;
+  const batRuns = o.isNoBall ? Math.max(0, o.runs - 1) : o.runs;
+  return batRuns >= 1 && batRuns <= 3 ? batRuns : 0;
+}
+
 function getResultBallLandingPoint(o: ShotOutcome): { x: number; z: number } {
   const rad = (o.radarAngle * Math.PI) / 180;
   const maxR = o.isSix ? 72 : o.isFour ? 61.5 : Math.max(10, Math.min(56, o.radarDistFrac * 56));
@@ -1219,13 +1261,21 @@ export function createCricket3DScene(
     typeof navigator !== 'undefined' &&
     (/Android|iPhone|iPad|iPod/i.test(navigator.userAgent) ||
       Math.min(window.innerWidth, window.innerHeight) < 768);
+  const initState = getState();
+  let lastPref: GraphicsQualityPreference = initState.graphicsQuality ?? 'auto';
+  let autoFloorTier: GraphicsQualityTier | null = null;
+  let activeProfile: GraphicsQualityProfile = resolveGraphicsQualityProfile(
+    isSoftwareGl,
+    isMobileGpu,
+    lastPref
+  );
+
   if (isSoftwareGl) {
-    // Recreate lightweight context if possible without MSAA
     renderer.setPixelRatio(1);
     renderer.shadowMap.enabled = false;
   } else {
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isMobileGpu ? 1.5 : 2));
-    renderer.shadowMap.enabled = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeProfile.pixelRatioCap));
+    renderer.shadowMap.enabled = activeProfile.shadowMapSize > 0;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
   }
 
@@ -1248,26 +1298,64 @@ export function createCricket3DScene(
   };
   renderer.domElement.addEventListener('webglcontextlost', handleContextLost, false);
 
-  const maxAniso = isSoftwareGl ? 1 : Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const maxAniso = isSoftwareGl
+    ? 1
+    : Math.min(activeProfile.anisoCap, renderer.capabilities.getMaxAnisotropy());
 
-  // Environment IBL (RoomEnvironment on every device, safely guarded for legacy mobile GPUs)
   const scene = new THREE.Scene();
+  const isPracticeScene = Boolean(initState.isPractice);
   let envTarget: THREE.WebGLRenderTarget | null = null;
-  try {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    envTarget = pmrem.fromScene(roomEnv, 0.04);
-    roomEnv.dispose();
-    pmrem.dispose();
-    scene.environment = envTarget.texture;
-  } catch {
-    envTarget?.dispose();
-    envTarget = null;
+  let latestEnvPalette: TonePalette | null = null;
+  let latestEnvTone: 'warm' | 'day' | 'cool' | 'sunset' | 'dusk' | 'cloudy' = 'day';
+
+  const applyPracticeRoomEnvironment = () => {
+    try {
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      const nextTarget = pmrem.fromScene(roomEnv, 0.04);
+      roomEnv.dispose();
+      pmrem.dispose();
+      envTarget?.dispose();
+      envTarget = nextTarget;
+      scene.environment = envTarget.texture;
+    } catch {
+      envTarget?.dispose();
+      envTarget = null;
+    }
+  };
+
+  const applyVenueHdrEnvironment = (
+    pal: TonePalette,
+    skyTone: 'warm' | 'day' | 'cool' | 'sunset' | 'dusk' | 'cloudy'
+  ) => {
+    latestEnvPalette = pal;
+    latestEnvTone = skyTone;
+    if (isPracticeScene) return;
+    const envWidth = activeProfile.hdriEnvSize || 64;
+    const envHeight = Math.max(32, Math.floor(envWidth / 2));
+    let eqTex: THREE.CanvasTexture | null = null;
+    try {
+      eqTex = createVenueEnvironmentTexture(pal, skyTone, envWidth, envHeight);
+      eqTex.mapping = THREE.EquirectangularReflectionMapping;
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      pmrem.compileEquirectangularShader();
+      const nextTarget = pmrem.fromEquirectangular(eqTex);
+      pmrem.dispose();
+      eqTex.dispose();
+      envTarget?.dispose();
+      envTarget = nextTarget;
+      scene.environment = envTarget.texture;
+    } catch {
+      eqTex?.dispose();
+    }
+  };
+
+  if (isPracticeScene) {
+    applyPracticeRoomEnvironment();
   }
   scene.fog = new THREE.FogExp2('#B8D4E8', 0.004);
 
   const bowlingPovConfig = DEFAULT_BOWLING_POV_CONFIG;
-  const initState = getState();
   const aspect = initW / initH;
   const refPortraitTanHalf = Math.tan(THREE.MathUtils.degToRad(povConfig.fovPortrait * 0.5)) * 0.575;
   const getTargetFov = (role: InningsRole, asp: number) => {
@@ -1307,34 +1395,58 @@ export function createCricket3DScene(
     camera.lookAt(0, 1.02, -7.0);
   }
 
-  // Lights (Hemisphere + tight-frustum Sun Directional + Floodlight Rim Directional)
+  // Lights (Hemisphere + Full-pitch Sun Directional + Floodlight Rim + Opposing Bounce Fill)
   const hemiLight = new THREE.HemisphereLight('#A8D4FF', '#3E5D34', 1.15);
   scene.add(hemiLight);
 
   const sunLight = new THREE.DirectionalLight('#FFF4DE', 2.9);
   sunLight.position.set(24, 42, -18);
-  if (!isSoftwareGl) {
-    sunLight.castShadow = true;
-    const shadowSize = isMobileGpu ? 1024 : 2048;
-    sunLight.shadow.mapSize.set(shadowSize, shadowSize);
-    sunLight.shadow.camera.near = 2;
-    sunLight.shadow.camera.far = 96;
-    const d = 15;
-    sunLight.shadow.camera.left = -d;
-    sunLight.shadow.camera.right = d;
-    sunLight.shadow.camera.top = d;
-    sunLight.shadow.camera.bottom = -d;
-    sunLight.shadow.bias = -0.00035;
-    sunLight.shadow.normalBias = 0.02;
-    sunLight.shadow.radius = 2.6;
-  }
+  sunLight.target.position.set(0, 0, -2);
+  scene.add(sunLight.target);
+  const initialShadowSize = activeProfile.shadowMapSize || 1024;
+  sunLight.shadow.mapSize.set(initialShadowSize, initialShadowSize);
+  sunLight.shadow.camera.near = 2;
+  sunLight.shadow.camera.far = 110;
+  const shadowHalf = 21;
+  sunLight.shadow.camera.left = -shadowHalf;
+  sunLight.shadow.camera.right = shadowHalf;
+  sunLight.shadow.camera.top = shadowHalf;
+  sunLight.shadow.camera.bottom = -shadowHalf;
+  sunLight.shadow.bias = -0.00035;
+  sunLight.shadow.normalBias = 0.025;
+  sunLight.shadow.radius = activeProfile.shadowRadius;
+  sunLight.castShadow = !isSoftwareGl && activeProfile.shadowMapSize > 0;
   scene.add(sunLight);
 
   const rimLight = new THREE.DirectionalLight('#9CC9FF', 0.78);
   rimLight.position.set(-32, 22, 28);
   scene.add(rimLight);
 
-  const isPracticeScene = Boolean(initState.isPractice);
+  const bounceFillLight = new THREE.DirectionalLight('#CBD5E1', 0.34);
+  bounceFillLight.position.set(24, 18, 26);
+  scene.add(bounceFillLight);
+
+  // Subtle floodlight bloom + ACES OutputPass (hardware GPUs on High/Ultra tiers)
+  let composer: EffectComposer | null = null;
+  let bloomPass: UnrealBloomPass | null = null;
+  let useBloom = !isSoftwareGl && activeProfile.postProcessBloom;
+  if (!isSoftwareGl) {
+    try {
+      composer = new EffectComposer(renderer);
+      composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeProfile.pixelRatioCap));
+      composer.setSize(initW, initH);
+      composer.addPass(new RenderPass(scene, camera));
+      bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.24, 0.38, 0.92);
+      composer.addPass(bloomPass);
+      composer.addPass(new OutputPass());
+    } catch {
+      composer?.dispose();
+      composer = null;
+      bloomPass = null;
+      useBloom = false;
+    }
+  }
+
   // Dedicated Cricket Academy Net Practice cage for Practice Mode, full stadium for Matches
   const stadiumEnv = isPracticeScene
     ? createPracticeNetEnvironment({
@@ -1355,9 +1467,55 @@ export function createCricket3DScene(
         includePitch: true,
         includeSightscreen: true,
         includeMarkings: true,
-        crowdCount: 768,
+        crowdCount: activeProfile.crowdCount,
+        outfieldTexSize: activeProfile.outfieldTexSize,
         initialStadiumId: initState.stadiumId,
+        volumetricBeams: activeProfile.volumetricBeams,
+        teamHomeHex: initState.playerTeam?.primary,
+        teamAwayHex: initState.opponentTeam?.primary,
+        onEnvironmentChange: (pal, skyTone) => {
+          applyVenueHdrEnvironment(pal, skyTone);
+          bounceFillLight.color.set(pal.floodlightColor);
+          bounceFillLight.intensity = 0.16 + pal.floodlightIntensity * 0.38;
+        },
       });
+
+  const fpsMonitor = createAdaptiveFpsMonitor();
+  const applyQualityProfile = (nextProfile: GraphicsQualityProfile) => {
+    const prevHdriSize = activeProfile.hdriEnvSize;
+    activeProfile = nextProfile;
+
+    const pxRatio = isSoftwareGl
+      ? 1
+      : Math.min(window.devicePixelRatio || 1, activeProfile.pixelRatioCap);
+    renderer.setPixelRatio(pxRatio);
+
+    const canShadow = !isSoftwareGl && activeProfile.shadowMapSize > 0;
+    renderer.shadowMap.enabled = canShadow;
+    sunLight.castShadow = canShadow;
+    sunLight.shadow.radius = activeProfile.shadowRadius;
+    if (canShadow && sunLight.shadow.mapSize.x !== activeProfile.shadowMapSize) {
+      sunLight.shadow.map?.dispose();
+      sunLight.shadow.map = null;
+      sunLight.shadow.mapSize.set(activeProfile.shadowMapSize, activeProfile.shadowMapSize);
+      sunLight.shadow.needsUpdate = true;
+    }
+
+    useBloom = !isSoftwareGl && Boolean(composer) && activeProfile.postProcessBloom;
+    if (composer) {
+      const w = Math.max(1, mountEl.clientWidth || window.innerWidth);
+      const h = Math.max(1, mountEl.clientHeight || window.innerHeight);
+      composer.setPixelRatio(pxRatio);
+      composer.setSize(w, h);
+    }
+
+    if (!isPracticeScene && 'setVolumetricBeamsEnabled' in stadiumEnv) {
+      stadiumEnv.setVolumetricBeamsEnabled(activeProfile.volumetricBeams);
+    }
+    if (!isPracticeScene && latestEnvPalette && activeProfile.hdriEnvSize !== prevHdriSize) {
+      applyVenueHdrEnvironment(latestEnvPalette, latestEnvTone);
+    }
+  };
 
   // Shared soft radial contact shadow texture & material for ball and all field actors
   const softShadowTex = createSoftShadowTexture();
@@ -1371,10 +1529,11 @@ export function createCricket3DScene(
     polygonOffsetUnits: -1,
   });
 
-  // Grounded Stumps with varnished ash grain + soft base contact shadows
+  // Grounded Stumps with varnished ash grain + normal/roughness PBR maps + soft base contact shadows
   const stumpWoodTex = createStumpWoodTexture();
-  const bowlerStumps = createStumpsRig(-PITCH_HALF_LEN, stumpWoodTex, actorShadowMat);
-  const strikerStumps = createStumpsRig(PITCH_HALF_LEN, stumpWoodTex, actorShadowMat);
+  const stumpWoodDetail = createAshWoodDetailMaps(maxAniso);
+  const bowlerStumps = createStumpsRig(-PITCH_HALF_LEN, stumpWoodTex, actorShadowMat, stumpWoodDetail);
+  const strikerStumps = createStumpsRig(PITCH_HALF_LEN, stumpWoodTex, actorShadowMat, stumpWoodDetail);
   scene.add(bowlerStumps.group, strikerStumps.group);
 
   // Textures shared across props
@@ -1386,11 +1545,11 @@ export function createCricket3DScene(
   const sharedPlayerAssets = createSharedPlayerAssets();
 
   // Articulated Bowler + Umpire + Non-Striker + Wicketkeeper (Bowling POV) + 9 Fielders
-  const bowler = createBowlerRig(ballTex, sharedPlayerAssets);
+  const bowler = createBowlerRig(ballTex, sharedPlayerAssets, actorShadowMat);
   bowler.root.position.set(0.65, 0, -16.5);
   scene.add(bowler.root);
 
-  const umpire = createUmpireRig(sharedPlayerAssets);
+  const umpire = createUmpireRig(sharedPlayerAssets, actorShadowMat);
   const umpireHomeZ = -PITCH_HALF_LEN - 1.55;
   umpire.root.position.set(0, 0, umpireHomeZ);
   umpire.root.visible = !isPracticeScene;
@@ -1412,6 +1571,405 @@ export function createCricket3DScene(
     scene.add(f.root);
     fielderActors.push(f);
   }
+
+  // Dedicated clean jersey captains for Coin Toss (NO batting helmet, NO pads, NO cricket ball)
+  const tossCaptainHome = createFielderActor('CH', 'Home Captain', 9, sharedPlayerAssets, actorShadowMat);
+  tossCaptainHome.root.visible = false;
+  scene.add(tossCaptainHome.root);
+  const tossCaptainAway = createFielderActor('CA', 'Away Captain', 10, sharedPlayerAssets, actorShadowMat);
+  tossCaptainAway.root.visible = false;
+  scene.add(tossCaptainAway.root);
+
+  // Crisp 3D Gold Coin for Toss Ceremony with readable HEADS / TAILS canvas faces
+  const makeCoinFaceTexture = (label: 'HEADS' | 'TAILS'): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 512;
+    c.height = 512;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(210, 190, 20, 256, 256, 260);
+      if (label === 'HEADS') {
+        grad.addColorStop(0, '#FFF6B8');
+        grad.addColorStop(0.55, '#F5C542');
+        grad.addColorStop(1, '#B37B0E');
+      } else {
+        grad.addColorStop(0, '#FEF08A');
+        grad.addColorStop(0.55, '#EAB308');
+        grad.addColorStop(1, '#92400E');
+      }
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 512, 512);
+
+      // Outer milled rim ring
+      ctx.strokeStyle = '#061224';
+      ctx.lineWidth = 24;
+      ctx.beginPath();
+      ctx.arc(256, 256, 224, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Inner accent ring
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+      ctx.lineWidth = 8;
+      ctx.setLineDash([18, 12]);
+      ctx.beginPath();
+      ctx.arc(256, 256, 194, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Emblem above text
+      ctx.fillStyle = '#061224';
+      if (label === 'HEADS') {
+        // Bold crown silhouette
+        ctx.beginPath();
+        ctx.moveTo(192, 198);
+        ctx.lineTo(182, 146);
+        ctx.lineTo(222, 174);
+        ctx.lineTo(256, 128);
+        ctx.lineTo(290, 174);
+        ctx.lineTo(330, 146);
+        ctx.lineTo(320, 198);
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Bold cricket stumps / star crest silhouette
+        ctx.fillRect(228, 132, 12, 70);
+        ctx.fillRect(250, 126, 12, 76);
+        ctx.fillRect(272, 132, 12, 70);
+        ctx.fillRect(226, 126, 60, 8);
+      }
+
+      // Bold high-contrast label readable from phone screen top-down view
+      ctx.fillStyle = '#061224';
+      ctx.font = '900 102px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, 256, 304);
+
+      // Subtle engraved sub-label
+      ctx.fillStyle = 'rgba(6, 18, 36, 0.72)';
+      ctx.font = '800 30px system-ui, -apple-system, sans-serif';
+      ctx.fillText(label === 'HEADS' ? '★ CALL ★' : '◆ TOSS ◆', 256, 378);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(8, maxAniso);
+    tex.needsUpdate = true;
+    return tex;
+  };
+
+  const tossHeadsTex = makeCoinFaceTexture('HEADS');
+  const tossTailsTex = makeCoinFaceTexture('TAILS');
+  const tossCoinGroup = new THREE.Group();
+  const tossCoinRadius = 0.055;
+  const tossCoinThick = 0.012;
+  const tossCoinRim = new THREE.Mesh(
+    new THREE.CylinderGeometry(tossCoinRadius, tossCoinRadius, tossCoinThick, 32, 1, true),
+    new THREE.MeshStandardMaterial({
+      color: '#D4A017',
+      metalness: 0.85,
+      roughness: 0.24,
+      emissive: '#92400E',
+      emissiveIntensity: 0.18,
+    })
+  );
+  tossCoinRim.castShadow = true;
+  tossCoinGroup.add(tossCoinRim);
+
+  const tossHeadsCap = new THREE.Mesh(
+    new THREE.CircleGeometry(tossCoinRadius, 32),
+    new THREE.MeshStandardMaterial({
+      map: tossHeadsTex,
+      emissiveMap: tossHeadsTex,
+      emissive: new THREE.Color('#FDE68A'),
+      emissiveIntensity: 0.24,
+      metalness: 0.35,
+      roughness: 0.32,
+    })
+  );
+  tossHeadsCap.position.y = tossCoinThick * 0.5 + 0.001;
+  tossHeadsCap.rotation.x = -Math.PI / 2;
+  tossHeadsCap.receiveShadow = true;
+  tossCoinGroup.add(tossHeadsCap);
+
+  const tossTailsCap = new THREE.Mesh(
+    new THREE.CircleGeometry(tossCoinRadius, 32),
+    new THREE.MeshStandardMaterial({
+      map: tossTailsTex,
+      emissiveMap: tossTailsTex,
+      emissive: new THREE.Color('#FDE68A'),
+      emissiveIntensity: 0.24,
+      metalness: 0.35,
+      roughness: 0.32,
+    })
+  );
+  tossTailsCap.position.y = -(tossCoinThick * 0.5 + 0.001);
+  tossTailsCap.rotation.x = Math.PI / 2;
+  tossTailsCap.receiveShadow = true;
+  tossCoinGroup.add(tossTailsCap);
+
+  tossCoinGroup.visible = false;
+  scene.add(tossCoinGroup);
+
+  const tossCoinShadow = new THREE.Mesh(
+    new THREE.CircleGeometry(tossCoinRadius * 1.15, 24),
+    new THREE.MeshBasicMaterial({
+      color: '#000000',
+      transparent: true,
+      opacity: 0.38,
+      depthWrite: false,
+    })
+  );
+  tossCoinShadow.rotation.x = -Math.PI / 2;
+  tossCoinShadow.position.y = 0.006;
+  tossCoinShadow.visible = false;
+  scene.add(tossCoinShadow);
+
+  // Tournament Final Close-Up Championship Stage + Backdrop Wall + Winner Medals + Lifted Trophy + 3D Confetti
+  const trophyStageGroup = new THREE.Group();
+  trophyStageGroup.visible = false;
+  scene.add(trophyStageGroup);
+
+  const trophyPedestalMat = new THREE.MeshStandardMaterial({
+    color: '#0F172A',
+    metalness: 0.35,
+    roughness: 0.38,
+  });
+  const stageFrontDeck = new THREE.Mesh(
+    new THREE.BoxGeometry(6.2, 0.30, 1.65),
+    trophyPedestalMat
+  );
+  stageFrontDeck.position.set(0, 0.15, 0.28);
+  stageFrontDeck.receiveShadow = true;
+  trophyStageGroup.add(stageFrontDeck);
+
+  const stageBackRiser = new THREE.Mesh(
+    new THREE.BoxGeometry(5.8, 0.22, 0.92),
+    new THREE.MeshStandardMaterial({ color: '#111827', metalness: 0.38, roughness: 0.35 })
+  );
+  stageBackRiser.position.set(0, 0.41, -0.40);
+  stageBackRiser.receiveShadow = true;
+  trophyStageGroup.add(stageBackRiser);
+
+  const trophyRingMat = new THREE.MeshStandardMaterial({
+    color: '#F5C542',
+    emissive: '#F5C542',
+    emissiveIntensity: 0.95,
+    metalness: 0.65,
+    roughness: 0.22,
+  });
+  const stageFrontStrip = new THREE.Mesh(
+    new THREE.BoxGeometry(6.24, 0.055, 0.06),
+    trophyRingMat
+  );
+  stageFrontStrip.position.set(0, 0.285, 1.11);
+  trophyStageGroup.add(stageFrontStrip);
+
+  const backdropTexCache: Partial<Record<TournamentFormatId, THREE.CanvasTexture>> = {};
+  const makeChampionBackdropTexture = (formatId: TournamentFormatId): THREE.CanvasTexture => {
+    const cached = backdropTexCache[formatId];
+    if (cached) return cached;
+    const theme = TOURNAMENT_CELEBRATION_THEMES[formatId];
+    const c = document.createElement('canvas');
+    c.width = 768;
+    c.height = 384;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const bg = ctx.createLinearGradient(0, 0, 768, 384);
+      if (formatId === 'odi_wc') {
+        bg.addColorStop(0, '#071329');
+        bg.addColorStop(0.5, '#13274D');
+        bg.addColorStop(1, '#071329');
+      } else if (formatId === 't20_wc') {
+        bg.addColorStop(0, '#071B36');
+        bg.addColorStop(0.5, '#0E4A7B');
+        bg.addColorStop(1, '#071B36');
+      } else {
+        bg.addColorStop(0, '#042219');
+        bg.addColorStop(0.5, '#07503A');
+        bg.addColorStop(1, '#042219');
+      }
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, 768, 384);
+
+      // Bold angled stadium rays like broadcast trophy presentation walls
+      ctx.save();
+      ctx.translate(384, 150);
+      for (let r = 0; r < 14; r++) {
+        ctx.rotate((Math.PI * 2) / 14);
+        ctx.fillStyle = r % 2 === 0 ? theme.primaryHex : theme.secondaryHex;
+        ctx.globalAlpha = r % 2 === 0 ? 0.22 : 0.10;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-42, -320);
+        ctx.lineTo(42, -320);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // Center crest shield behind captain & trophy
+      ctx.globalAlpha = 0.92;
+      ctx.fillStyle = 'rgba(4, 10, 22, 0.72)';
+      ctx.beginPath();
+      ctx.roundRect(204, 34, 360, 140, 22);
+      ctx.fill();
+      ctx.lineWidth = 5;
+      ctx.strokeStyle = theme.primaryHex;
+      ctx.stroke();
+
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = theme.primaryHex;
+      ctx.font = '900 22px system-ui, -apple-system, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('NEXTGEN CRICKET', 384, 72);
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '900 44px system-ui, -apple-system, sans-serif';
+      const titleText =
+        formatId === 'odi_wc'
+          ? 'ODI WORLD CUP'
+          : formatId === 't20_wc'
+            ? 'T20 WORLD CUP'
+            : 'KNOCKOUT CUP';
+      ctx.fillText(titleText, 384, 124);
+
+      ctx.fillStyle = theme.secondaryHex;
+      ctx.font = '800 20px system-ui, -apple-system, sans-serif';
+      ctx.fillText('★ CHAMPIONS ★', 384, 156);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = Math.min(8, maxAniso);
+    tex.needsUpdate = true;
+    backdropTexCache[formatId] = tex;
+    return tex;
+  };
+
+  const backdropWallMat = new THREE.MeshStandardMaterial({
+    color: '#FFFFFF',
+    roughness: 0.45,
+    metalness: 0.12,
+    emissive: '#FFFFFF',
+    emissiveIntensity: 0.24,
+  });
+  const backdropWall = new THREE.Mesh(new THREE.PlaneGeometry(6.6, 3.25), backdropWallMat);
+  backdropWall.position.set(0, 1.88, -0.96);
+  trophyStageGroup.add(backdropWall);
+
+  const backdropTopTrim = new THREE.Mesh(new THREE.BoxGeometry(6.68, 0.08, 0.08), trophyRingMat);
+  backdropTopTrim.position.set(0, 3.50, -0.95);
+  trophyStageGroup.add(backdropTopTrim);
+
+  // Trophy holder sits directly in scene so captain raises it high overhead above the front row
+  const trophyHolder = new THREE.Group();
+  trophyHolder.visible = false;
+  scene.add(trophyHolder);
+
+  const trophySpotlight = new THREE.PointLight('#F5C542', 0, 10, 1.3);
+  trophySpotlight.position.set(0, 2.75, 2.95);
+  trophyStageGroup.add(trophySpotlight);
+
+  // 11 Gold Winner Medals worn around the chests of the winning squad
+  const medalGroup = new THREE.Group();
+  medalGroup.visible = false;
+  scene.add(medalGroup);
+  const medalDiscGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.014, 16);
+  const medalDiscMat = new THREE.MeshStandardMaterial({
+    color: '#F5C542',
+    metalness: 0.9,
+    roughness: 0.18,
+    emissive: '#B45309',
+    emissiveIntensity: 0.25,
+  });
+  const medalStrapGeo = new THREE.BoxGeometry(0.018, 0.13, 0.012);
+  const medalStrapMat = new THREE.MeshStandardMaterial({
+    color: '#DC2626',
+    roughness: 0.45,
+  });
+  const medalActors: THREE.Group[] = [];
+  for (let i = 0; i < 11; i++) {
+    const mg = new THREE.Group();
+    const disc = new THREE.Mesh(medalDiscGeo, medalDiscMat);
+    disc.rotation.x = Math.PI / 2;
+    mg.add(disc);
+    const strapL = new THREE.Mesh(medalStrapGeo, medalStrapMat);
+    strapL.position.set(-0.036, 0.068, -0.005);
+    strapL.rotation.z = 0.42;
+    mg.add(strapL);
+    const strapR = new THREE.Mesh(medalStrapGeo, medalStrapMat);
+    strapR.position.set(0.036, 0.068, -0.005);
+    strapR.rotation.z = -0.42;
+    mg.add(strapR);
+    medalGroup.add(mg);
+    medalActors.push(mg);
+  }
+
+  let activeTrophyFormat: TournamentFormatId | null = null;
+  let activeTrophyBuild: TournamentTrophyBuild | null = null;
+
+  const ensureTournamentTrophy = (formatId: TournamentFormatId) => {
+    if (activeTrophyFormat === formatId && activeTrophyBuild) return;
+    if (activeTrophyBuild) {
+      trophyHolder.remove(activeTrophyBuild.group);
+      activeTrophyBuild.dispose();
+      activeTrophyBuild = null;
+    }
+    const theme = TOURNAMENT_CELEBRATION_THEMES[formatId];
+    activeTrophyBuild = createTournamentTrophyModel(formatId);
+    activeTrophyBuild.group.scale.setScalar(0.58);
+    trophyHolder.add(activeTrophyBuild.group);
+    activeTrophyFormat = formatId;
+
+    const wallTex = makeChampionBackdropTexture(formatId);
+    backdropWallMat.map = wallTex;
+    backdropWallMat.emissiveMap = wallTex;
+    backdropWallMat.needsUpdate = true;
+    trophyPedestalMat.color.set(theme.plinthColor);
+    trophyRingMat.color.set(theme.ringEmissive);
+    trophyRingMat.emissive.set(theme.ringEmissive);
+    trophySpotlight.color.set(theme.primaryHex);
+    medalStrapMat.color.set(theme.primaryHex);
+  };
+
+  const confettiGroup = new THREE.Group();
+  confettiGroup.visible = false;
+  scene.add(confettiGroup);
+  const confettiGeo = new THREE.PlaneGeometry(0.11, 0.065);
+  const confettiPieces: {
+    mesh: THREE.Mesh;
+    mat: THREE.MeshBasicMaterial;
+    xSpan: number;
+    zOffset: number;
+    speed: number;
+    seed: number;
+    swirl: number;
+  }[] = [];
+  for (let i = 0; i < 72; i++) {
+    const mat = new THREE.MeshBasicMaterial({
+      color: '#F5C542',
+      side: THREE.DoubleSide,
+    });
+    const mesh = new THREE.Mesh(confettiGeo, mat);
+    confettiGroup.add(mesh);
+    confettiPieces.push({
+      mesh,
+      mat,
+      xSpan: (((i * 37) % 100) / 100 - 0.5) * 6.4,
+      zOffset: (((i * 17) % 100) / 100 - 0.5) * 2.4,
+      speed: 0.52 + ((i * 19) % 12) * 0.045,
+      seed: ((i * 29) % 100) / 100,
+      swirl: 0.35 + (i % 5) * 0.14,
+    });
+  }
+  let activeConfettiFormat: TournamentFormatId | null = null;
+  let celebrateColorsActive = false;
+  const hideTrophyCelebrationProps = () => {
+    trophyStageGroup.visible = false;
+    trophyHolder.visible = false;
+    medalGroup.visible = false;
+    trophySpotlight.intensity = 0;
+    confettiGroup.visible = false;
+  };
 
   // Active flight/result Cricket Ball + high-contrast visibility halo + soft radial ground shadow
   const ballTexHalo = createBallHaloTexture();
@@ -1445,6 +2003,148 @@ export function createCricket3DScene(
   );
   ballHalo.visible = false;
   scene.add(ballHalo);
+
+  // Subtle high-velocity cricket ball motion streak (fast deliveries & boundary hits)
+  const streakCanvas = document.createElement('canvas');
+  streakCanvas.width = 64;
+  streakCanvas.height = 16;
+  const sCtx = streakCanvas.getContext('2d')!;
+  const streakGrad = sCtx.createLinearGradient(0, 0, 64, 0);
+  streakGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.0)');
+  streakGrad.addColorStop(0.55, 'rgba(255, 230, 235, 0.25)');
+  streakGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.92)');
+  sCtx.fillStyle = streakGrad;
+  sCtx.fillRect(0, 0, 64, 16);
+  const streakTex = new THREE.CanvasTexture(streakCanvas);
+  streakTex.colorSpace = THREE.SRGBColorSpace;
+  streakTex.needsUpdate = true;
+
+  const streakGeo = new THREE.CylinderGeometry(0.005, 0.088, 1.0, 8, 1, true);
+  streakGeo.rotateX(Math.PI / 2);
+  const motionStreakMat = new THREE.MeshBasicMaterial({
+    map: streakTex,
+    color: '#FFD6DA',
+    transparent: true,
+    opacity: 0.30,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const motionStreakMesh = new THREE.Mesh(streakGeo, motionStreakMat);
+  motionStreakMesh.visible = false;
+  scene.add(motionStreakMesh);
+
+  // Zero-GC pre-allocated Pitch & Outfield Dust Particle System (triggered on bounce/hit/dive)
+  const MAX_DUST = 72;
+  const dustPos = new Float32Array(MAX_DUST * 3);
+  const dustVel = new Float32Array(MAX_DUST * 3);
+  const dustLife = new Float32Array(MAX_DUST);
+  const dustMaxLife = new Float32Array(MAX_DUST);
+  const dustColor = new Float32Array(MAX_DUST * 3);
+  for (let i = 0; i < MAX_DUST; i++) {
+    dustPos[i * 3 + 1] = -99;
+    dustLife[i] = 0;
+    dustMaxLife[i] = 1;
+  }
+  const dustCanvas = document.createElement('canvas');
+  dustCanvas.width = 32;
+  dustCanvas.height = 32;
+  const dCtx = dustCanvas.getContext('2d')!;
+  const dGrad = dCtx.createRadialGradient(16, 16, 1, 16, 16, 15);
+  dGrad.addColorStop(0.0, 'rgba(255, 255, 255, 0.92)');
+  dGrad.addColorStop(0.45, 'rgba(255, 255, 255, 0.42)');
+  dGrad.addColorStop(1.0, 'rgba(255, 255, 255, 0.0)');
+  dCtx.fillStyle = dGrad;
+  dCtx.fillRect(0, 0, 32, 32);
+  const dustTex = new THREE.CanvasTexture(dustCanvas);
+  dustTex.colorSpace = THREE.SRGBColorSpace;
+  dustTex.needsUpdate = true;
+
+  const dustGeo = new THREE.BufferGeometry();
+  const dustPosAttr = new THREE.BufferAttribute(dustPos, 3);
+  const dustColAttr = new THREE.BufferAttribute(dustColor, 3);
+  dustGeo.setAttribute('position', dustPosAttr);
+  dustGeo.setAttribute('color', dustColAttr);
+  const dustMat = new THREE.PointsMaterial({
+    size: 0.34,
+    map: dustTex,
+    transparent: true,
+    opacity: 0.44,
+    depthWrite: false,
+    vertexColors: true,
+    sizeAttenuation: true,
+  });
+  const dustPoints = new THREE.Points(dustGeo, dustMat);
+  dustPoints.frustumCulled = false;
+  scene.add(dustPoints);
+
+  let dustWriteIdx = 0;
+  let activeDustCount = 0;
+  const emitDust = (
+    wx: number,
+    wy: number,
+    wz: number,
+    count: number,
+    kind: 'pitch' | 'outfield'
+  ) => {
+    const budget = Math.min(MAX_DUST, activeProfile.particleBudget);
+    if (budget <= 0 || count <= 0) return;
+    const n = Math.min(count, budget);
+    const cr = kind === 'pitch' ? 0.85 : 0.72;
+    const cg = kind === 'pitch' ? 0.77 : 0.75;
+    const cb = kind === 'pitch' ? 0.62 : 0.53;
+    for (let i = 0; i < n; i++) {
+      const idx = dustWriteIdx % MAX_DUST;
+      dustWriteIdx += 1;
+      const angle = (i / Math.max(1, n)) * Math.PI * 2 + (dustWriteIdx * 0.618) % 1;
+      const spd = 0.7 + (i % 4) * 0.32;
+      dustPos[idx * 3] = wx + Math.cos(angle) * 0.08;
+      dustPos[idx * 3 + 1] = Math.max(0.03, wy);
+      dustPos[idx * 3 + 2] = wz + Math.sin(angle) * 0.08;
+      dustVel[idx * 3] = Math.cos(angle) * spd;
+      dustVel[idx * 3 + 1] = 0.55 + (i % 3) * 0.28;
+      dustVel[idx * 3 + 2] = Math.sin(angle) * spd;
+      dustMaxLife[idx] = 0.48 + (i % 3) * 0.14;
+      dustLife[idx] = dustMaxLife[idx];
+      dustColor[idx * 3] = cr;
+      dustColor[idx * 3 + 1] = cg;
+      dustColor[idx * 3 + 2] = cb;
+      activeDustCount = Math.max(activeDustCount, idx + 1);
+    }
+    dustPosAttr.needsUpdate = true;
+    dustColAttr.needsUpdate = true;
+  };
+
+  const updateDustParticles = (dt: number) => {
+    if (activeDustCount === 0) return;
+    let anyAlive = false;
+    for (let i = 0; i < MAX_DUST; i++) {
+      if (dustLife[i] <= 0) continue;
+      dustLife[i] -= dt;
+      if (dustLife[i] <= 0) {
+        dustLife[i] = 0;
+        dustPos[i * 3 + 1] = -99;
+        continue;
+      }
+      anyAlive = true;
+      const fade = Math.max(0, dustLife[i] / Math.max(0.01, dustMaxLife[i]));
+      const drag = Math.exp(-3.2 * dt);
+      dustVel[i * 3] *= drag;
+      dustVel[i * 3 + 1] = Math.max(-0.2, dustVel[i * 3 + 1] - 0.85 * dt);
+      dustVel[i * 3 + 2] *= drag;
+      dustPos[i * 3] += dustVel[i * 3] * dt;
+      dustPos[i * 3 + 1] = Math.max(0.02, dustPos[i * 3 + 1] + dustVel[i * 3 + 1] * dt);
+      dustPos[i * 3 + 2] += dustVel[i * 3 + 2] * dt;
+      dustColor[i * 3] *= 0.94 + fade * 0.06;
+      dustColor[i * 3 + 1] *= 0.94 + fade * 0.06;
+      dustColor[i * 3 + 2] *= 0.94 + fade * 0.06;
+    }
+    dustPosAttr.needsUpdate = true;
+    dustColAttr.needsUpdate = true;
+    if (!anyAlive) {
+      activeDustCount = 0;
+    }
+  };
 
   const ballShadow = new THREE.Mesh(
     new THREE.PlaneGeometry(0.38, 0.38),
@@ -1596,6 +2296,10 @@ export function createCricket3DScene(
   let appliedFieldingSecondary = '';
   let appliedBattingPrimary = '';
   let appliedBattingSecondary = '';
+  let appliedTossHomePrimary = '';
+  let appliedTossHomeSecondary = '';
+  let appliedTossAwayPrimary = '';
+  let appliedTossAwaySecondary = '';
   let curCrowdExcite = 0.08;
 
   const applyTeamAndField = (state: RenderState) => {
@@ -1625,6 +2329,23 @@ export function createCricket3DScene(
       appliedBattingSecondary = battingTeam.secondary;
       strikerActor.applyTeamColors(appliedBattingPrimary, appliedBattingSecondary);
       nonStriker.applyTeamColors(appliedBattingPrimary, appliedBattingSecondary);
+    }
+
+    if (
+      state.playerTeam.primary !== appliedTossHomePrimary ||
+      state.playerTeam.secondary !== appliedTossHomeSecondary
+    ) {
+      appliedTossHomePrimary = state.playerTeam.primary;
+      appliedTossHomeSecondary = state.playerTeam.secondary;
+      tossCaptainHome.applyTeamColors(appliedTossHomePrimary, appliedTossHomeSecondary);
+    }
+    if (
+      state.opponentTeam.primary !== appliedTossAwayPrimary ||
+      state.opponentTeam.secondary !== appliedTossAwaySecondary
+    ) {
+      appliedTossAwayPrimary = state.opponentTeam.primary;
+      appliedTossAwaySecondary = state.opponentTeam.secondary;
+      tossCaptainAway.applyTeamColors(appliedTossAwayPrimary, appliedTossAwaySecondary);
     }
 
     if (state.role === 'bowling' && appliedBowlingOverlayHandedness !== state.opponentHandedness) {
@@ -1658,14 +2379,25 @@ export function createCricket3DScene(
           continue;
         }
         f.root.visible = true;
+        f.root.scale.setScalar(1);
         f.id = sf.id;
         f.name = sf.name;
         f.side = sf.side;
         f.baseX = sf.worldX;
         f.baseZ = sf.worldZ;
+        f.skeleton.pelvis.position.y = f.basePelvisY;
         f.root.position.set(f.baseX, 0, f.baseZ);
+        f.root.rotation.set(0, 0, 0);
         f.root.lookAt(0, 0, CREASE_Z);
         drawFielderDebugLabel(f.debugCanvas, f.debugTex, sf.id, sf.name, sf.worldX, sf.worldZ);
+      }
+      // Guarantee role-scoped visibility whenever switching innings (e.g., 1st -> 2nd innings)
+      if (!isPracticeScene) {
+        umpire.root.visible = true;
+        nonStriker.root.visible = true;
+        bowler.root.visible = true;
+        wicketkeeper.root.visible = state.role === 'bowling';
+        strikerActor.root.visible = state.role === 'bowling';
       }
     }
     if (isPracticeScene) {
@@ -1676,6 +2408,15 @@ export function createCricket3DScene(
 
   // Pre-allocated math helpers (zero GC inside render loop)
   const tmpBallPos = new THREE.Vector3();
+  const prevBallPos = new THREE.Vector3();
+  const streakDir = new THREE.Vector3();
+  const streakUp = new THREE.Vector3(0, 0, 1);
+  const streakQuat = new THREE.Quaternion();
+  let prevBallWorldValid = false;
+  let prevBallPhase = '';
+  let prevBallY = 1;
+  let flightBounceEmitted = false;
+  let resultImpactEmitted = false;
   const tmpCamTargetPos = new THREE.Vector3();
   const tmpCamTargetLook = new THREE.Vector3();
   const curLookAt = new THREE.Vector3(
@@ -1685,6 +2426,8 @@ export function createCricket3DScene(
   );
   let activeCamRole: InningsRole = initState.role;
   let lastCutsceneActive = false;
+  let lastCinematicCueId: CinematicCueId | null = null;
+  let cinematicStaged = false;
   const trailTmp = new THREE.Vector3();
   let lastFrameMs = performance.now();
 
@@ -1837,7 +2580,7 @@ export function createCricket3DScene(
         throwTarget &&
           lp &&
           state.outcome &&
-          !(state.outcome.runs === 1 && lp.z > 2)
+          !(getRanBatRuns(state.outcome) === 1 && lp.z > 2)
       );
 
       if (isWicket) {
@@ -1937,6 +2680,9 @@ export function createCricket3DScene(
     const creaseZ = -PITCH_HALF_LEN + 1.15;
     const farCreaseZ = CREASE_Z - 1.1;
 
+    const nonStrikerRanRuns =
+      !isPracticeScene && state.phase === 'result' ? getRanBatRuns(state.outcome) : 0;
+
     if (state.phase === 'runup' || state.phase === 'bowling_release') {
       const p =
         state.phase === 'bowling_release'
@@ -1960,21 +2706,10 @@ export function createCricket3DScene(
       nonStriker.rightLegPivot.rotation.x = 0.22;
       nonStriker.leftArmPivot.rotation.x = -0.25;
       nonStriker.rightArmPivot.rotation.x = -0.45;
-    } else if (
-      !isPracticeScene &&
-      state.phase === 'result' &&
-      state.outcome &&
-      state.outcome.runs >= 1 &&
-      state.outcome.runs <= 3 &&
-      state.outcome.distanceM > 2 &&
-      !state.outcome.isFour &&
-      !state.outcome.isSix &&
-      !state.outcome.isWide &&
-      state.outcome.dismissal === null
-    ) {
-      // Sprint realistically between the wickets strictly on hit 1, 2, or 3 runs (never on 4s or 6s)
+    } else if (nonStrikerRanRuns > 0) {
+      // Sprint realistically between the wickets strictly on bat-ran 1, 2, or 3 runs (handles NB+1..NB+3 accurately)
       const p = Math.min(1, state.phaseProgress);
-      const laps = state.outcome.runs;
+      const laps = nonStrikerRanRuns;
       const rawLap = p * laps;
       const lapIdx = Math.min(laps - 1, Math.floor(rawLap));
       const u = rawLap - lapIdx;
@@ -2008,6 +2743,14 @@ export function createCricket3DScene(
   const _strikerHandR = new THREE.Vector3();
   const _strikerMid = new THREE.Vector3();
   const _strikerGripOff = new THREE.Vector3();
+  const _batAimDir = new THREE.Vector3();
+  const _batUpHint = new THREE.Vector3(0, 1, 0);
+  const _batAxisX = new THREE.Vector3();
+  const _batAxisY = new THREE.Vector3();
+  const _batAxisZ = new THREE.Vector3();
+  const _batBasisMat = new THREE.Matrix4();
+  const _batRecoilQuat = new THREE.Quaternion();
+  const _batLocalX = new THREE.Vector3(1, 0, 0);
 
   const updateStrikerBatter = (state: RenderState, nowS: number) => {
     if (state.role !== 'bowling') {
@@ -2017,26 +2760,17 @@ export function createCricket3DScene(
     strikerActor.root.visible = true;
     // Mirror stance X by opponent handedness: RHB stands leg-side (-X), LHB stands (+X)
     const mirror = state.opponentHandedness === 'RHB' ? 1 : -1;
-    const isRunning =
-      !isPracticeScene &&
-      state.phase === 'result' &&
-      state.phaseProgress >= 0.24 &&
-      Boolean(
-        state.outcome &&
-          state.outcome.runs >= 1 &&
-          state.outcome.runs <= 3 &&
-          state.outcome.distanceM > 2 &&
-          !state.outcome.isSix &&
-          !state.outcome.isFour &&
-          !state.outcome.isWide &&
-          state.outcome.dismissal === null
-      );
+    const strikerRanRuns =
+      !isPracticeScene && state.phase === 'result' && state.phaseProgress >= 0.24
+        ? getRanBatRuns(state.outcome)
+        : 0;
+    const isRunning = strikerRanRuns > 0;
 
     const glbRest = strikerActor.isGlbActive ? strikerActor.glbRestPose : null;
 
-    if (isRunning && state.outcome) {
+    if (isRunning) {
       const p = Math.min(1, Math.max(0, (state.phaseProgress - 0.24) / 0.76));
-      const laps = Math.min(3, Math.max(1, state.outcome.runs));
+      const laps = strikerRanRuns;
       const rawLap = p * laps;
       const lapIdx = Math.min(laps - 1, Math.floor(rawLap));
       const u = rawLap - lapIdx;
@@ -2524,8 +3258,7 @@ export function createCricket3DScene(
       state.phase === 'result' &&
         throwTarget &&
         lp &&
-        state.outcome &&
-        state.outcome.runs === 1 &&
+        getRanBatRuns(state.outcome) === 1 &&
         lp.z > 2
     );
     const trackX = isCatchingThrow
@@ -3004,6 +3737,20 @@ export function createCricket3DScene(
     const nowS = nowMs * 0.001;
 
     const state = getState();
+    const pref: GraphicsQualityPreference = state.graphicsQuality ?? 'auto';
+    if (pref !== lastPref) {
+      lastPref = pref;
+      autoFloorTier = null;
+      fpsMonitor.reset();
+      applyQualityProfile(resolveGraphicsQualityProfile(isSoftwareGl, isMobileGpu, pref));
+    } else if (pref === 'auto' && !isSoftwareGl) {
+      const steppedTier = fpsMonitor.sampleFrame(dt, activeProfile.tier);
+      if (steppedTier && steppedTier !== autoFloorTier) {
+        autoFloorTier = steppedTier;
+        applyQualityProfile(resolveGraphicsQualityProfile(isSoftwareGl, isMobileGpu, steppedTier));
+      }
+    }
+
     stadiumEnv.applyStadium(state.stadiumId);
     applyTeamAndField(state);
     const targetExcite =
@@ -3109,7 +3856,7 @@ export function createCricket3DScene(
         const bowlerCatchX = isSpin ? sideX - 0.12 : sideX - 0.28;
         const bowlerCatchZ = isSpin ? -8.75 : -7.15;
         // Throw straight to bowler's end on dots/2+ runs/infield; throw to keeper on singles behind square
-        const throwToKeeper = state.outcome.runs === 1 && lp.z > 2;
+        const throwToKeeper = getRanBatRuns(state.outcome) === 1 && lp.z > 2;
         if (throwToKeeper) {
           _tmpThrowTarget.set(0, 1.12, isSpin ? PITCH_HALF_LEN + 1.4 : PITCH_HALF_LEN + 2.8);
         } else {
@@ -3126,7 +3873,7 @@ export function createCricket3DScene(
         !isPracticeScene &&
         activeThrowTarget !== null &&
         state.phaseProgress >= 0.935 &&
-        !(state.outcome.runs === 1 && getResultBallLandingPoint(state.outcome).z > 2);
+        !(getRanBatRuns(state.outcome) === 1 && getResultBallLandingPoint(state.outcome).z > 2);
       const distCam = camera.position.distanceTo(tmpBallPos);
       const visScale = THREE.MathUtils.clamp(0.95 + (distCam - 4) / 26, 0.95, 2.2);
       ballMesh.visible = !caughtByBowler;
@@ -3198,6 +3945,80 @@ export function createCricket3DScene(
       trailLine.visible = false;
     }
 
+    // Track bounce/impact dust puffs & fast-ball velocity streak (zero GC)
+    if (state.phase !== prevBallPhase) {
+      prevBallPhase = state.phase;
+      flightBounceEmitted = false;
+      resultImpactEmitted = false;
+      prevBallWorldValid = false;
+    }
+    if (ballActive && ballMesh.visible) {
+      if (state.phase === 'flight' && state.delivery) {
+        const releaseZ = -9.45;
+        const targetZ = PITCH_HALF_LEN - 0.15;
+        const bounceZ = pitchNormToWorld(state.delivery.bounceX, state.delivery.bounceZ).z;
+        const bounceFrac = Math.max(0.24, Math.min(0.93, (bounceZ - releaseZ) / (targetZ - releaseZ)));
+        if (!flightBounceEmitted && state.phaseProgress >= bounceFrac) {
+          flightBounceEmitted = true;
+          const bw = pitchNormToWorld(state.delivery.bounceX, state.delivery.bounceZ);
+          emitDust(bw.x, 0.04, bw.z, 11, 'pitch');
+        }
+      } else if (state.phase === 'result' && state.outcome) {
+        if (!resultImpactEmitted && state.outcome.dismissal === 'BOWLED') {
+          resultImpactEmitted = true;
+          emitDust(0, 0.05, PITCH_HALF_LEN, 12, 'pitch');
+        } else if (
+          !resultImpactEmitted &&
+          prevBallWorldValid &&
+          prevBallY > 0.14 &&
+          tmpBallPos.y <= 0.09 &&
+          Math.hypot(tmpBallPos.x, tmpBallPos.z) < 62
+        ) {
+          resultImpactEmitted = true;
+          emitDust(tmpBallPos.x, 0.04, tmpBallPos.z, 9, 'outfield');
+        }
+      }
+
+      const showStreak =
+        activeProfile.motionStreak &&
+        prevBallWorldValid &&
+        ((state.phase === 'flight' && (state.delivery?.speedKph ?? 0) >= 122) ||
+          (state.phase === 'result' &&
+            Boolean(
+              state.outcome &&
+                (state.outcome.isSix ||
+                  state.outcome.isFour ||
+                  (state.outcome.exitSpeedKph ?? 0) >= 95)
+            )));
+      if (showStreak) {
+        streakDir.subVectors(tmpBallPos, prevBallPos);
+        const stepDist = streakDir.length();
+        const speedEstimate = stepDist / Math.max(0.004, dt);
+        if (stepDist > 0.01 && speedEstimate > 9) {
+          streakDir.divideScalar(stepDist);
+          const streakLen = THREE.MathUtils.clamp(speedEstimate * 0.036, 0.45, 2.2);
+          motionStreakMesh.visible = true;
+          motionStreakMesh.position.copy(tmpBallPos).addScaledVector(streakDir, -streakLen * 0.5);
+          streakQuat.setFromUnitVectors(streakUp, streakDir);
+          motionStreakMesh.quaternion.copy(streakQuat);
+          motionStreakMesh.scale.set(1, 1, streakLen);
+          motionStreakMat.opacity = THREE.MathUtils.clamp(speedEstimate * 0.0085, 0.14, 0.34);
+        } else {
+          motionStreakMesh.visible = false;
+        }
+      } else {
+        motionStreakMesh.visible = false;
+      }
+
+      prevBallPos.copy(tmpBallPos);
+      prevBallY = tmpBallPos.y;
+      prevBallWorldValid = true;
+    } else {
+      motionStreakMesh.visible = false;
+      prevBallWorldValid = false;
+    }
+    updateDustParticles(dt);
+
     updateStumps(state.stumpsBroken, state.phase === 'result' ? state.phaseProgress : 0);
     updateBowler(state, nowS, activeThrowTarget);
     updateNonStriker(state, nowS);
@@ -3240,29 +4061,1050 @@ export function createCricket3DScene(
       }
     }
 
-    // Update FOV smoothly for innings role OR broadcast umpire signal cutscene
+    // Always ensure umpire rests at home crease unless a toss cutscene temporarily stages them
+    const cinematicCue = state.cinematicCue?.active ? state.cinematicCue : null;
+    const cinematicActive = Boolean(cinematicCue);
+
+    let tossCamOverride: {
+      pos: [number, number, number];
+      lookAt: [number, number, number];
+      fov: number;
+    } | null = null;
+    let tossCamHardSnap = false;
+
+    if (cinematicCue && !isPracticeScene) {
+      cinematicStaged = true;
+      const t = Math.max(0, Math.min(1, cinematicCue.progress));
+      const glbRest = strikerActor.isGlbActive ? strikerActor.glbRestPose : null;
+
+      if (cinematicCue.id === 'stadium_opening' || cinematicCue.id === 'pitch_report') {
+        // Completely EMPTY stadium & unobstructed 22-yard pitch strip
+        umpire.root.visible = false;
+        bowler.root.visible = false;
+        nonStriker.root.visible = false;
+        strikerActor.root.visible = false;
+        wicketkeeper.root.visible = false;
+        tossCaptainHome.root.visible = false;
+        tossCaptainAway.root.visible = false;
+        tossCoinGroup.visible = false;
+        tossCoinShadow.visible = false;
+        hideTrophyCelebrationProps();
+        for (let i = 0; i < fielderActors.length; i++) {
+          fielderActors[i].root.visible = false;
+        }
+      } else if (cinematicCue.id === 'toss_ceremony') {
+        hideTrophyCelebrationProps();
+        // ONLY Umpire + 2 clean jersey captains + 3D gold toss coin (NO pads, NO helmets, NO fielders!)
+        bowler.root.visible = false;
+        nonStriker.root.visible = false;
+        strikerActor.root.visible = false;
+        wicketkeeper.root.visible = false;
+        for (let i = 0; i < fielderActors.length; i++) {
+          fielderActors[i].root.visible = false;
+        }
+
+        umpire.root.visible = true;
+        umpire.root.position.set(0, 0, -1.65);
+        umpire.root.rotation.y = 0;
+
+        tossCaptainHome.root.visible = true;
+        tossCaptainHome.root.position.set(-1.05, 0, -0.35);
+        tossCaptainHome.root.rotation.y = Math.PI * 0.44;
+        tossCaptainHome.skeleton.thighL.rotation.x = 0;
+        tossCaptainHome.skeleton.thighR.rotation.x = 0;
+        tossCaptainHome.skeleton.shoulderL.rotation.x = 0.08;
+        tossCaptainHome.skeleton.shoulderR.rotation.x = -0.14 + Math.sin(nowS * 2.2) * 0.04;
+
+        tossCaptainAway.root.visible = true;
+        tossCaptainAway.root.position.set(1.05, 0, -0.35);
+        tossCaptainAway.root.rotation.y = -Math.PI * 0.44;
+        tossCaptainAway.skeleton.thighL.rotation.x = 0;
+        tossCaptainAway.skeleton.thighR.rotation.x = 0;
+        tossCaptainAway.skeleton.shoulderL.rotation.x = 0.08;
+        tossCaptainAway.skeleton.shoulderR.rotation.x = -0.12 + Math.sin(nowS * 2.0 + 1.1) * 0.04;
+
+        const tossAnim = state.tossAnim;
+        const flipperSide = tossAnim?.flipper ?? 'player';
+        const flippingCaptain = flipperSide === 'opponent' ? tossCaptainAway : tossCaptainHome;
+        const handX = flipperSide === 'opponent' ? 0.66 : -0.66;
+        const handZ = flipperSide === 'opponent' ? -0.46 : -0.22;
+        const landX = 0.0;
+        const landY = tossCoinThick * 0.5 + 0.004;
+        const landZ = 0.24;
+        const portraitBoost = camera.aspect < 0.8 ? 10 : 0;
+
+        tossCoinGroup.visible = true;
+        tossCoinShadow.visible = true;
+
+        if (!tossAnim || tossAnim.phase === 'calling') {
+          // Captain holds coin ready in hand while waiting for player's Heads/Tails call
+          flippingCaptain.skeleton.shoulderR.rotation.x = -0.62 + Math.sin(nowS * 2.6) * 0.04;
+          tossCoinGroup.position.set(handX, 0.99 + Math.sin(nowS * 2.6) * 0.012, handZ);
+          tossCoinGroup.rotation.set(0.35, 0, 0);
+          tossCoinShadow.position.set(handX, 0.006, handZ);
+          tossCoinShadow.scale.setScalar(0.55);
+          (tossCoinShadow.material as THREE.MeshBasicMaterial).opacity = 0.16;
+        } else if (tossAnim.phase === 'flipping') {
+          const p = Math.max(0, Math.min(1, tossAnim.progress));
+          const finalTurns = tossAnim.result === 'TAILS' ? Math.PI * 9 : Math.PI * 8;
+
+          // Captain hand visibly flicks upward then relaxes
+          if (p < 0.22) {
+            const lift = p / 0.22;
+            const eLift = lift * lift * (3 - 2 * lift);
+            flippingCaptain.skeleton.shoulderR.rotation.x = THREE.MathUtils.lerp(-0.62, -2.18, eLift);
+          } else if (p < 0.55) {
+            const relax = (p - 0.22) / 0.33;
+            flippingCaptain.skeleton.shoulderR.rotation.x = THREE.MathUtils.lerp(-2.18, -0.35, relax);
+          } else {
+            flippingCaptain.skeleton.shoulderR.rotation.x = -0.35;
+          }
+
+          let coinX = handX;
+          let coinY = 0.99;
+          let coinZ = handZ;
+          let rotX = 0.35;
+          let rotZ = 0;
+
+          if (p < 0.12) {
+            // Brief hand raise before release
+            const r = p / 0.12;
+            coinY = THREE.MathUtils.lerp(0.99, 1.44, r);
+            coinX = THREE.MathUtils.lerp(handX, handX * 0.85, r);
+            rotX = THREE.MathUtils.lerp(0.35, Math.PI * 0.6, r);
+          } else if (p < 0.80) {
+            // Parabolic arc soaring upward & descending cleanly onto the pitch
+            const f = (p - 0.12) / 0.68;
+            const fEase = f * f * (3 - 2 * f);
+            coinX = THREE.MathUtils.lerp(handX * 0.85, landX, fEase);
+            coinZ = THREE.MathUtils.lerp(handZ, landZ, fEase);
+            const baseLin = THREE.MathUtils.lerp(1.44, landY, f);
+            coinY = baseLin + 4.0 * f * (1 - f) * 2.45;
+            const spinEase = 1 - Math.pow(1 - f, 1.65);
+            rotX = THREE.MathUtils.lerp(Math.PI * 0.6, finalTurns, spinEase);
+            rotZ = Math.sin(f * Math.PI * 4) * (1 - f) * 0.24;
+          } else if (p < 0.92) {
+            // Small crisp metallic bounce settling flat on the pitch surface
+            const b = (p - 0.80) / 0.12;
+            coinX = landX;
+            coinZ = landZ;
+            coinY = landY + Math.sin(b * Math.PI) * 0.06;
+            rotX = finalTurns + Math.sin(b * Math.PI) * 0.16;
+            rotZ = Math.sin(b * Math.PI * 2) * (1 - b) * 0.05;
+          } else {
+            // Resting dead flat showing HEADS or TAILS clearly facing UP
+            coinX = landX;
+            coinZ = landZ;
+            coinY = landY;
+            rotX = finalTurns;
+            rotZ = 0;
+          }
+
+          tossCoinGroup.position.set(coinX, coinY, coinZ);
+          tossCoinGroup.rotation.set(rotX, 0, rotZ);
+
+          tossCoinShadow.position.set(coinX, 0.006, coinZ);
+          const hNorm = Math.min(1, Math.max(0, (coinY - landY) / 3.3));
+          tossCoinShadow.scale.setScalar(THREE.MathUtils.lerp(1.08, 0.42, hNorm));
+          (tossCoinShadow.material as THREE.MeshBasicMaterial).opacity = THREE.MathUtils.lerp(0.45, 0.10, hNorm);
+
+          // Camera choreography:
+          // 1) Side angle seeing captain toss the coin up (0.0 -> 0.28)
+          // 2) Smooth chase arcing up over the coin as it falls down (0.28 -> 0.72)
+          // 3) Crisp top-down / high-angle close-up over the landed coin on the pitch (0.72 -> 1.0)
+          if (p < 0.28) {
+            const s = p / 0.28;
+            const se = s * s * (3 - 2 * s);
+            const sideSign = flipperSide === 'opponent' ? -1 : 1;
+            tossCamOverride = {
+              pos: [
+                THREE.MathUtils.lerp(sideSign * 1.85, sideSign * 1.25, se),
+                THREE.MathUtils.lerp(1.56, 2.55, se),
+                THREE.MathUtils.lerp(4.45, 3.10, se),
+              ],
+              lookAt: [
+                THREE.MathUtils.lerp(handX * 0.45, coinX * 0.75, se),
+                THREE.MathUtils.lerp(1.14, Math.max(1.15, coinY * 0.92), se),
+                THREE.MathUtils.lerp(handZ, coinZ, se),
+              ],
+              fov: 38 + portraitBoost * 0.6,
+            };
+          } else if (p < 0.72) {
+            const s = (p - 0.28) / 0.44;
+            const se = s * s * (3 - 2 * s);
+            const sideSign = flipperSide === 'opponent' ? -1 : 1;
+            tossCamOverride = {
+              pos: [
+                THREE.MathUtils.lerp(sideSign * 1.25, 0.0, se),
+                THREE.MathUtils.lerp(2.55, 0.92, se),
+                THREE.MathUtils.lerp(3.10, 0.72, se),
+              ],
+              lookAt: [
+                THREE.MathUtils.lerp(coinX * 0.75, landX, se),
+                THREE.MathUtils.lerp(Math.max(0.75, coinY), Math.max(0.03, coinY * 0.8), se),
+                THREE.MathUtils.lerp(coinZ, landZ - 0.01, se),
+              ],
+              fov: THREE.MathUtils.lerp(38, 31, se) + portraitBoost * 0.5,
+            };
+          } else {
+            const s = (p - 0.72) / 0.28;
+            const se = s * s * (3 - 2 * s);
+            const targetY = camera.aspect < 0.8 ? 0.44 : 0.36;
+            const targetZ = camera.aspect < 0.8 ? 0.44 : 0.40;
+            tossCamOverride = {
+              pos: [0.0, THREE.MathUtils.lerp(0.92, targetY, se), THREE.MathUtils.lerp(0.72, targetZ, se)],
+              lookAt: [landX, 0.01, landZ - 0.02],
+              fov: THREE.MathUtils.lerp(31, 28, se) + portraitBoost * 0.42,
+            };
+          }
+        } else {
+          // 'landed' phase — coin sits flat on the pitch showing exact HEADS / TAILS face UP
+          const finalAngle = tossAnim.result === 'TAILS' ? Math.PI : 0;
+          tossCoinGroup.position.set(landX, landY, landZ);
+          tossCoinGroup.rotation.set(finalAngle, 0, 0);
+          tossCoinShadow.position.set(landX, 0.006, landZ);
+          tossCoinShadow.scale.setScalar(1.08);
+          (tossCoinShadow.material as THREE.MeshBasicMaterial).opacity = 0.45;
+          flippingCaptain.skeleton.shoulderR.rotation.x = -0.25;
+
+          const holdY = camera.aspect < 0.8 ? 0.44 : 0.36;
+          const holdZ = camera.aspect < 0.8 ? 0.44 : 0.40;
+          tossCamOverride = {
+            pos: [Math.sin(nowS * 0.6) * 0.015, holdY, holdZ],
+            lookAt: [landX, 0.01, landZ - 0.02],
+            fov: 28 + portraitBoost * 0.42,
+          };
+          tossCamHardSnap = false;
+        }
+      } else if (cinematicCue.id === 'team_walkout') {
+        // Bowling/fielding XI walking onto the field in a single-file column (classic TV broadcast entrance!)
+        hideTrophyCelebrationProps();
+        tossCaptainHome.root.visible = false;
+        tossCaptainAway.root.visible = false;
+        tossCoinGroup.visible = false;
+        tossCoinShadow.visible = false;
+        strikerActor.root.visible = false;
+        nonStriker.root.visible = false;
+
+        const walkEase = t * t * (3 - 2 * t);
+        const leadZ = THREE.MathUtils.lerp(-25.5, -14.8, walkEase);
+        const spacing = 1.28;
+        const strideBase = Math.sin(t * Math.PI * 10);
+
+        umpire.root.visible = true;
+        umpire.root.position.set(0.55, Math.abs(strideBase) * 0.02, leadZ + 1.85);
+        umpire.root.rotation.y = 0;
+
+        // Slot 0: Bowler leading the single-file column
+        bowler.root.visible = true;
+        bowler.root.position.set(0.0, Math.abs(strideBase) * 0.032, leadZ);
+        bowler.root.rotation.y = 0;
+        bowler.leftLegPivot.rotation.x = strideBase * 0.36;
+        bowler.rightLegPivot.rotation.x = -strideBase * 0.36;
+        bowler.leftArmPivot.rotation.x = -strideBase * 0.26;
+        bowler.rightArmPivot.rotation.x = strideBase * 0.26;
+        bowler.rightArmPivot.rotation.z = -0.05;
+
+        // Slot 1: Wicketkeeper right behind bowler
+        const wkStride = Math.sin(t * Math.PI * 10 + 0.65);
+        wicketkeeper.root.visible = true;
+        wicketkeeper.root.position.set(0.11, Math.abs(wkStride) * 0.028, leadZ - spacing);
+        wicketkeeper.root.rotation.y = 0;
+        wicketkeeper.skeleton.thighL.rotation.x = wkStride * 0.34;
+        wicketkeeper.skeleton.thighR.rotation.x = -wkStride * 0.34;
+        wicketkeeper.skeleton.shoulderL.rotation.x = -wkStride * 0.24;
+        wicketkeeper.skeleton.shoulderR.rotation.x = wkStride * 0.24;
+
+        // Slots 2..10: All 9 fielders walking strictly behind in a clean single-file line
+        for (let i = 0; i < fielderActors.length; i++) {
+          const f = fielderActors[i];
+          const slot = i + 2;
+          const fStride = Math.sin(t * Math.PI * 10 + slot * 0.65);
+          const swayX = Math.sin(slot * 1.15) * 0.14;
+          f.root.visible = true;
+          f.root.position.set(swayX, Math.abs(fStride) * 0.028, leadZ - slot * spacing);
+          f.root.rotation.set(0, 0, 0);
+          f.skeleton.thighL.rotation.x = fStride * 0.36;
+          f.skeleton.thighR.rotation.x = -fStride * 0.36;
+          f.skeleton.shoulderL.rotation.x = -fStride * 0.26;
+          f.skeleton.shoulderR.rotation.x = fStride * 0.26;
+        }
+      } else if (cinematicCue.id === 'batsman_walkout') {
+        // Opening batters #1 & #2 walk in SIDE-BY-SIDE from the boundary toward the square (never snapping straight to crease!)
+        hideTrophyCelebrationProps();
+        tossCaptainHome.root.visible = false;
+        tossCaptainAway.root.visible = false;
+        tossCoinGroup.visible = false;
+        tossCoinShadow.visible = false;
+        umpire.root.visible = true;
+        umpire.root.position.set(0, 0, umpireHomeZ);
+        umpire.root.rotation.y = 0;
+        wicketkeeper.root.visible = true;
+        bowler.root.visible = true;
+        bowler.root.position.set(0.64, 0, -15.2);
+        bowler.root.rotation.y = 0;
+
+        for (let i = 0; i < fielderActors.length; i++) {
+          const f = fielderActors[i];
+          f.root.visible = true;
+          f.root.position.set(f.baseX, 0, f.baseZ);
+          f.root.lookAt(0, 0, CREASE_Z);
+          f.skeleton.thighL.rotation.x = 0;
+          f.skeleton.thighR.rotation.x = 0;
+          f.skeleton.shoulderL.rotation.x = 0;
+          f.skeleton.shoulderR.rotation.x = 0;
+        }
+
+        const walkEase = t * t * (3 - 2 * t);
+        const walkStride = Math.sin(t * Math.PI * 9);
+        const z = THREE.MathUtils.lerp(26.2, 18.2, walkEase);
+
+        strikerActor.root.visible = true;
+        strikerActor.root.position.set(-0.68, Math.abs(walkStride) * 0.03, z);
+        strikerActor.root.rotation.y = Math.PI;
+        if (glbRest) {
+          strikerActor.skeleton.thighL.rotation.set(walkStride * 0.34, 0, glbRest.thighL.z);
+          strikerActor.skeleton.thighR.rotation.set(-walkStride * 0.34, 0, glbRest.thighR.z);
+          strikerActor.skeleton.kneeL.rotation.x = Math.max(0.04, -walkStride * 0.38);
+          strikerActor.skeleton.kneeR.rotation.x = Math.max(0.04, walkStride * 0.38);
+          strikerActor.skeleton.spine.rotation.x = 0.05;
+        } else {
+          strikerActor.skeleton.thighL.rotation.x = walkStride * 0.34;
+          strikerActor.skeleton.thighR.rotation.x = -walkStride * 0.34;
+        }
+
+        const nsStride = Math.sin(t * Math.PI * 9 + 0.55);
+        nonStriker.root.visible = true;
+        nonStriker.root.position.set(0.68, Math.abs(nsStride) * 0.028, z + 0.18);
+        nonStriker.root.rotation.y = Math.PI;
+        nonStriker.leftLegPivot.rotation.x = nsStride * 0.34;
+        nonStriker.rightLegPivot.rotation.x = -nsStride * 0.34;
+        nonStriker.leftArmPivot.rotation.x = -nsStride * 0.22;
+        nonStriker.rightArmPivot.rotation.x = nsStride * 0.22;
+      } else if (cinematicCue.id === 'bowler_intro') {
+        hideTrophyCelebrationProps();
+        tossCaptainHome.root.visible = false;
+        tossCaptainAway.root.visible = false;
+        tossCoinGroup.visible = false;
+        tossCoinShadow.visible = false;
+        umpire.root.visible = true;
+        umpire.root.position.set(0, 0, umpireHomeZ);
+        umpire.root.rotation.y = 0;
+        const jogStride = Math.sin(t * Math.PI * 5);
+        bowler.root.visible = true;
+        bowler.root.position.set(0.55, Math.abs(jogStride) * 0.04, THREE.MathUtils.lerp(-16.2, -13.2, t));
+        bowler.root.rotation.y = 0.14;
+        bowler.leftLegPivot.rotation.x = jogStride * 0.34;
+        bowler.rightLegPivot.rotation.x = -jogStride * 0.34;
+        bowler.leftArmPivot.rotation.x = -jogStride * 0.25;
+        bowler.rightArmPivot.rotation.x = jogStride * 0.25;
+      } else if (cinematicCue.id === 'fifty_celebration' || cinematicCue.id === 'century_celebration') {
+        const isCentury = cinematicCue.id === 'century_celebration';
+        hideTrophyCelebrationProps();
+        tossCaptainHome.root.visible = false;
+        tossCaptainAway.root.visible = false;
+        tossCoinGroup.visible = false;
+        tossCoinShadow.visible = false;
+        umpire.root.visible = false;
+        bowler.root.visible = false;
+        wicketkeeper.root.visible = false;
+
+        // Background fielders applaud warmly toward the crease
+        for (let i = 0; i < fielderActors.length; i++) {
+          const f = fielderActors[i];
+          const clap = Math.abs(Math.sin(nowS * 7.2 + i * 0.8)) * 0.28;
+          f.root.visible = true;
+          f.root.position.set(f.baseX, 0, f.baseZ);
+          f.root.lookAt(0, 0, CREASE_Z);
+          f.skeleton.thighL.rotation.x = 0;
+          f.skeleton.thighR.rotation.x = 0;
+          f.skeleton.shoulderL.rotation.set(-0.92, 0, 0.22 - clap);
+          f.skeleton.shoulderR.rotation.set(-0.92, 0, -0.22 + clap);
+          f.skeleton.head.rotation.set(0, 0, 0);
+        }
+
+        // Non-striker stands beside striker clapping warmly
+        const nsClap = Math.abs(Math.sin(nowS * 8.0)) * 0.34;
+        nonStriker.root.visible = true;
+        nonStriker.root.position.set(1.04, 0, CREASE_Z - 0.14);
+        nonStriker.root.rotation.y = Math.PI - 0.44;
+        nonStriker.body.rotation.x = 0.04;
+        nonStriker.leftLegPivot.rotation.x = 0;
+        nonStriker.rightLegPivot.rotation.x = 0;
+        nonStriker.leftArmPivot.rotation.set(-1.05, 0, 0.24 - nsClap);
+        nonStriker.rightArmPivot.rotation.set(-1.12, 0, -0.24 + nsClap);
+
+        strikerActor.root.visible = true;
+        const basePelvisY = glbRest ? glbRest.pelvisY : 0.92;
+
+        // Lock bat handle strictly inside right glove (handR) for clean single-hand sky bat raises
+        const lockBatToRightHand = () => {
+          strikerActor.root.updateMatrixWorld(true);
+          strikerActor.skeleton.handR.getWorldPosition(_strikerHandR);
+          strikerActor.root.worldToLocal(_strikerHandR);
+          _strikerGripOff.set(0, -0.10, 0).applyQuaternion(strikerActor.batPivot.quaternion);
+          strikerActor.batPivot.position.copy(_strikerHandR).sub(_strikerGripOff);
+        };
+
+        // Align bat cleanly as a horizontal rifle barrel from handR (handle) through handL (blade support)
+        const lockBatAsDhoniRifle = (recoilKick: number) => {
+          strikerActor.root.updateMatrixWorld(true);
+          strikerActor.skeleton.handR.getWorldPosition(_strikerHandR);
+          strikerActor.skeleton.handL.getWorldPosition(_strikerHandL);
+          strikerActor.root.worldToLocal(_strikerHandR);
+          strikerActor.root.worldToLocal(_strikerHandL);
+
+          _batAimDir.subVectors(_strikerHandL, _strikerHandR);
+          if (_batAimDir.lengthSq() < 1e-4) {
+            _batAimDir.set(0, 0.08, 1);
+          }
+          _batAimDir.normalize();
+
+          // In bat local space, blade extends along -Y, handle knob at +Y, wide face along +Z
+          _batAxisY.copy(_batAimDir).negate();
+          _batUpHint.set(0, 1, 0);
+          _batAxisX.crossVectors(_batAxisY, _batUpHint);
+          if (_batAxisX.lengthSq() < 1e-4) {
+            _batAxisX.set(1, 0, 0);
+          }
+          _batAxisX.normalize();
+          _batAxisZ.crossVectors(_batAxisX, _batAxisY).normalize();
+          _batBasisMat.makeBasis(_batAxisX, _batAxisY, _batAxisZ);
+          strikerActor.batPivot.quaternion.setFromRotationMatrix(_batBasisMat);
+
+          // Apply sharp muzzle-up recoil pitch around bat's horizontal cross-axis on every shot
+          if (recoilKick > 0.001) {
+            _batRecoilQuat.setFromAxisAngle(_batLocalX, -recoilKick * 0.38);
+            strikerActor.batPivot.quaternion.multiply(_batRecoilQuat);
+          }
+
+          // Keep handle grip centered at handR (slightly behind so stock sits near shoulder/chest)
+          _strikerGripOff.set(0, -0.09, 0).applyQuaternion(strikerActor.batPivot.quaternion);
+          strikerActor.batPivot.position.copy(_strikerHandR).sub(_strikerGripOff);
+        };
+
+        if (!isCentury) {
+          // 50 HALF-CENTURY CELEBRATION — Dignified normal bat raise toward pavilion & crowd
+          const raiseRaw = t < 0.25 ? t / 0.25 : t > 0.80 ? (1 - t) / 0.20 : 1;
+          const raiseE = raiseRaw * raiseRaw * (3 - 2 * raiseRaw);
+          const acknowledgeYaw = Math.sin(Math.max(0, Math.min(1, (t - 0.22) / 0.62)) * Math.PI * 1.3) * 0.28;
+
+          strikerActor.root.position.set(0, 0, CREASE_Z - 0.15);
+          strikerActor.root.rotation.set(0, Math.PI + acknowledgeYaw * 0.45, 0);
+          strikerActor.skeleton.pelvis.position.y = basePelvisY;
+          strikerActor.skeleton.spine.rotation.set(-0.04 * raiseE, acknowledgeYaw * 0.55, 0);
+          strikerActor.skeleton.head.rotation.set(
+            t > 0.28 && t < 0.72 ? Math.sin(((t - 0.28) / 0.44) * Math.PI * 2) * 0.10 : 0,
+            acknowledgeYaw * 0.35,
+            0
+          );
+          strikerActor.skeleton.kneeL.rotation.x = 0.06;
+          strikerActor.skeleton.kneeR.rotation.x = 0.06;
+
+          const armRX = THREE.MathUtils.lerp(-0.34, -2.74, raiseE);
+          const armLX = THREE.MathUtils.lerp(-0.24, -0.52, raiseE);
+          if (glbRest) {
+            strikerActor.skeleton.thighL.rotation.set(0, 0, glbRest.thighL.z);
+            strikerActor.skeleton.thighR.rotation.set(0, 0, glbRest.thighR.z);
+            strikerActor.skeleton.upperArmL.rotation.set(armLX, 0, 0.26);
+            strikerActor.skeleton.upperArmR.rotation.set(armRX, 0, -0.20);
+            strikerActor.skeleton.forearmL.rotation.set(-0.42, 0, glbRest.forearmL.z);
+            strikerActor.skeleton.forearmR.rotation.set(THREE.MathUtils.lerp(-0.45, -0.16, raiseE), 0, glbRest.forearmR.z);
+          } else {
+            strikerActor.skeleton.thighL.rotation.x = 0;
+            strikerActor.skeleton.thighR.rotation.x = 0;
+            strikerActor.skeleton.upperArmL.rotation.set(armLX, 0, 0.22);
+            strikerActor.skeleton.upperArmR.rotation.set(armRX, 0, -0.18);
+          }
+
+          // Upright bat locked cleanly inside right glove, swaying gently as player salutes pavilion
+          strikerActor.batPivot.rotation.set(
+            THREE.MathUtils.lerp(-0.28, -2.96, raiseE),
+            0.14 * raiseE,
+            Math.sin(nowS * 3.0) * 0.06 * raiseE - 0.08
+          );
+          lockBatToRightHand();
+        } else {
+          // 100 CENTURY CELEBRATION — MS Dhoni's Gun-Shot Bat Celebration (3/4 side profile, rifle grip & 3 shots) + Sky Salute!
+          if (t < 0.18) {
+            // Beat 1: Quick proud bat raise & nod before turning into the Gun-Shot stance
+            const u1 = t / 0.18;
+            const u1e = u1 * u1 * (3 - 2 * u1);
+            strikerActor.root.position.set(0, 0, CREASE_Z - 0.15);
+            strikerActor.root.rotation.set(0, THREE.MathUtils.lerp(Math.PI, Math.PI - 0.56, u1e), 0);
+            strikerActor.skeleton.pelvis.position.y = basePelvisY;
+            strikerActor.skeleton.spine.rotation.set(-0.06 * u1e, 0, 0);
+            strikerActor.skeleton.head.rotation.set(Math.sin(u1 * Math.PI) * 0.10, 0, 0);
+            strikerActor.skeleton.kneeL.rotation.x = 0.08;
+            strikerActor.skeleton.kneeR.rotation.x = 0.08;
+            if (glbRest) {
+              strikerActor.skeleton.thighL.rotation.set(0, 0, glbRest.thighL.z);
+              strikerActor.skeleton.thighR.rotation.set(0, 0, glbRest.thighR.z);
+              strikerActor.skeleton.upperArmL.rotation.set(THREE.MathUtils.lerp(-0.42, -0.78, u1e), 0, 0.28);
+              strikerActor.skeleton.upperArmR.rotation.set(THREE.MathUtils.lerp(-0.42, -2.62, u1e), 0, -0.20);
+              strikerActor.skeleton.forearmL.rotation.set(-0.45, 0, glbRest.forearmL.z);
+              strikerActor.skeleton.forearmR.rotation.set(-0.18, 0, glbRest.forearmR.z);
+            } else {
+              strikerActor.skeleton.thighL.rotation.x = 0;
+              strikerActor.skeleton.thighR.rotation.x = 0;
+              strikerActor.skeleton.upperArmL.rotation.set(THREE.MathUtils.lerp(-0.42, -0.78, u1e), 0, 0.24);
+              strikerActor.skeleton.upperArmR.rotation.set(THREE.MathUtils.lerp(-0.42, -2.62, u1e), 0, -0.20);
+            }
+            strikerActor.batPivot.rotation.set(THREE.MathUtils.lerp(-0.32, -2.92, u1e), 0.12, -0.10);
+            lockBatToRightHand();
+          } else if (t < 0.78) {
+            // Beat 2: MS Dhoni Gun-Shot Celebration — 3/4 side profile so full rifle bat & 3 recoil kicks read clearly!
+            const u2 = (t - 0.18) / 0.60;
+            const crouchBlend = Math.min(1, u2 / 0.14);
+            const cb = crouchBlend * crouchBlend * (3 - 2 * crouchBlend);
+            const shotU = (u2 * 3) % 1;
+            const recoil = u2 > 0.10 && shotU < 0.36 ? Math.sin((shotU / 0.36) * Math.PI) : 0;
+            const aimSweep = THREE.MathUtils.lerp(-0.24, 0.28, u2);
+
+            strikerActor.root.position.set(0, 0, CREASE_Z - 0.15);
+            // 3/4 profile facing toward front-left crowd/dugout so camera sees the full bat length sideways-forward!
+            strikerActor.root.rotation.set(0, Math.PI - 0.64 + aimSweep * 0.42, 0);
+            strikerActor.skeleton.pelvis.position.y = basePelvisY - 0.08 * cb;
+            strikerActor.skeleton.spine.rotation.set(0.10 - recoil * 0.10, aimSweep * 0.35, 0);
+            strikerActor.skeleton.head.rotation.set(0.06 - recoil * 0.12, 0.18, 0);
+            strikerActor.skeleton.kneeL.rotation.x = THREE.MathUtils.lerp(0.08, 0.34, cb);
+            strikerActor.skeleton.kneeR.rotation.x = THREE.MathUtils.lerp(0.08, 0.22, cb);
+
+            if (glbRest) {
+              strikerActor.skeleton.thighL.rotation.set(-0.24 * cb, 0, glbRest.thighL.z);
+              strikerActor.skeleton.thighR.rotation.set(0.20 * cb, 0, glbRest.thighR.z);
+              // Right hand tucked near right chest/ribs holding bat handle; Left hand extended forward supporting blade
+              strikerActor.skeleton.upperArmR.rotation.set(-0.46 + recoil * 0.22, 0, -0.18);
+              strikerActor.skeleton.forearmR.rotation.set(-1.52 - recoil * 0.16, 0, glbRest.forearmR.z - 0.12);
+              strikerActor.skeleton.upperArmL.rotation.set(-1.32 + recoil * 0.14, 0, 0.34);
+              strikerActor.skeleton.forearmL.rotation.set(-0.38, 0, glbRest.forearmL.z + 0.08);
+            } else {
+              strikerActor.skeleton.thighL.rotation.x = -0.24 * cb;
+              strikerActor.skeleton.thighR.rotation.x = 0.20 * cb;
+              strikerActor.skeleton.upperArmR.rotation.set(-0.46 + recoil * 0.22, 0, -0.16);
+              strikerActor.skeleton.forearmR.rotation.set(-1.52 - recoil * 0.16, 0, 0.10);
+              strikerActor.skeleton.upperArmL.rotation.set(-1.32 + recoil * 0.14, 0, 0.32);
+              strikerActor.skeleton.forearmL.rotation.set(-0.38, 0, -0.08);
+            }
+            lockBatAsDhoniRifle(recoil);
+          } else {
+            // Beat 3: Stand tall & raise bat straight skyward in final triumphant salute!
+            const u3 = (t - 0.78) / 0.22;
+            const u3e = u3 * u3 * (3 - 2 * u3);
+            strikerActor.root.position.set(0, 0, CREASE_Z - 0.15);
+            strikerActor.root.rotation.set(0, THREE.MathUtils.lerp(Math.PI - 0.52, Math.PI, u3e), 0);
+            strikerActor.skeleton.pelvis.position.y = THREE.MathUtils.lerp(basePelvisY - 0.08, basePelvisY, u3e);
+            strikerActor.skeleton.spine.rotation.set(THREE.MathUtils.lerp(0.10, -0.05, u3e), 0, 0);
+            strikerActor.skeleton.head.rotation.set(-0.08 * u3e, 0, 0);
+            strikerActor.skeleton.kneeL.rotation.x = THREE.MathUtils.lerp(0.34, 0.06, u3e);
+            strikerActor.skeleton.kneeR.rotation.x = THREE.MathUtils.lerp(0.22, 0.06, u3e);
+
+            if (glbRest) {
+              strikerActor.skeleton.thighL.rotation.set(THREE.MathUtils.lerp(-0.24, 0, u3e), 0, glbRest.thighL.z);
+              strikerActor.skeleton.thighR.rotation.set(THREE.MathUtils.lerp(0.20, 0, u3e), 0, glbRest.thighR.z);
+              strikerActor.skeleton.upperArmL.rotation.set(THREE.MathUtils.lerp(-1.32, -0.44, u3e), 0, 0.28);
+              strikerActor.skeleton.upperArmR.rotation.set(THREE.MathUtils.lerp(-0.46, -2.78, u3e), 0, -0.18);
+              strikerActor.skeleton.forearmL.rotation.set(-0.42, 0, glbRest.forearmL.z);
+              strikerActor.skeleton.forearmR.rotation.set(THREE.MathUtils.lerp(-1.52, -0.16, u3e), 0, glbRest.forearmR.z);
+            } else {
+              strikerActor.skeleton.thighL.rotation.x = THREE.MathUtils.lerp(-0.24, 0, u3e);
+              strikerActor.skeleton.thighR.rotation.x = THREE.MathUtils.lerp(0.20, 0, u3e);
+              strikerActor.skeleton.upperArmL.rotation.set(THREE.MathUtils.lerp(-1.32, -0.44, u3e), 0, 0.24);
+              strikerActor.skeleton.upperArmR.rotation.set(THREE.MathUtils.lerp(-0.46, -2.78, u3e), 0, -0.18);
+              strikerActor.skeleton.forearmL.rotation.set(-0.42, 0, 0);
+              strikerActor.skeleton.forearmR.rotation.set(THREE.MathUtils.lerp(-1.52, -0.16, u3e), 0, 0);
+            }
+            strikerActor.batPivot.rotation.set(THREE.MathUtils.lerp(-1.55, -2.96, u3e), 0.12, -0.08);
+            lockBatToRightHand();
+          }
+        }
+      } else if (cinematicCue.id === 'match_win') {
+        tossCoinGroup.visible = false;
+        tossCoinShadow.visible = false;
+
+        const winSide = cinematicCue.winningSide ?? 'bowling';
+        const trophyFormatId =
+          cinematicCue.showTournamentTrophy && cinematicCue.tournamentFormatId
+            ? cinematicCue.tournamentFormatId
+            : null;
+        const trophyTheme = trophyFormatId
+          ? TOURNAMENT_CELEBRATION_THEMES[trophyFormatId]
+          : null;
+        const showTrophy = Boolean(trophyFormatId && trophyTheme && winSide !== 'tie');
+
+        const enterEase = Math.min(1, t / 0.25);
+        const e = enterEase * enterEase * (3 - 2 * enterEase);
+        const celebTempo = trophyTheme ? trophyTheme.celebrationTempo : 7.4;
+        const jumpAmp = trophyTheme ? trophyTheme.jumpAmplitude : 0.11;
+        const battingTeam = state.role === 'batting' ? state.playerTeam : state.opponentTeam;
+        const fieldingTeam = state.role === 'batting' ? state.opponentTeam : state.playerTeam;
+        const winningTeam = winSide === 'batting' ? battingTeam : fieldingTeam;
+
+        if (showTrophy && trophyFormatId && trophyTheme) {
+          // TOURNAMENT FINAL CLOSE-UP PODIUM CELEBRATION:
+          // Whole 11-player winning squad shoulder-to-shoulder on a two-tier Championship Stage,
+          // gold winner medals, Tournament Champion Backdrop behind them, confetti raining down,
+          // and center Captain lifting the distinct 3D Trophy high above his head!
+          umpire.root.visible = false;
+          bowler.root.visible = false;
+          wicketkeeper.root.visible = false;
+          strikerActor.root.visible = false;
+          nonStriker.root.visible = false;
+
+          const stageZ = 0.78;
+          trophyStageGroup.visible = true;
+          trophyStageGroup.position.set(0, 0, stageZ);
+          trophySpotlight.intensity = 3.2;
+
+          ensureTournamentTrophy(trophyFormatId);
+          if (activeConfettiFormat !== trophyFormatId) {
+            for (let c = 0; c < confettiPieces.length; c++) {
+              confettiPieces[c].mat.color.set(
+                trophyTheme.confettiColors[c % trophyTheme.confettiColors.length]
+              );
+            }
+            activeConfettiFormat = trophyFormatId;
+          }
+
+          confettiGroup.visible = true;
+          confettiGroup.position.set(0, 0, stageZ);
+          for (let c = 0; c < confettiPieces.length; c++) {
+            const p = confettiPieces[c];
+            const cycle = (nowS * p.speed + p.seed) % 1;
+            if (trophyFormatId === 'odi_wc') {
+              // Royal golden upward fountain arcs + raining ribbons behind & around stage
+              const x = p.xSpan + Math.sin(nowS * 2.2 + c) * p.swirl;
+              const y = c % 3 === 0 ? 0.4 + Math.sin(cycle * Math.PI) * 3.2 : 3.9 - cycle * 3.4;
+              p.mesh.position.set(x, y, p.zOffset);
+              p.mesh.rotation.set(nowS * 2.8 + c, nowS * 2.1, c * 0.5);
+            } else if (trophyFormatId === 't20_wc') {
+              // High-energy electric cyan/gold swirling shower across the T20 backdrop
+              const x = p.xSpan + Math.sin(nowS * 3.8 + c * 0.7) * (p.swirl * 1.4);
+              const y = 4.0 - cycle * 3.6;
+              p.mesh.position.set(x, y, p.zOffset + Math.cos(nowS * 2.4 + c) * 0.28);
+              p.mesh.rotation.set(nowS * 5.2 + c, nowS * 4.4, nowS * 3.6);
+            } else {
+              // Knockout Cup explosive confetti burst cascading over the squad
+              const x = p.xSpan * (0.65 + cycle * 0.45) + Math.cos(nowS * 3.0 + c) * p.swirl;
+              const y = 3.95 - cycle * 3.55;
+              p.mesh.position.set(x, y, p.zOffset);
+              p.mesh.rotation.set(nowS * 4.1 + c, nowS * 3.2, Math.sin(nowS * 4.5 + c));
+            }
+          }
+
+          // Re-color all 11 clean-jersey celebrating actors to the exact winning team colors
+          celebrateColorsActive = true;
+          const stagePlayers = [tossCaptainHome, tossCaptainAway, ...fielderActors];
+          for (let i = 0; i < stagePlayers.length; i++) {
+            stagePlayers[i].applyTeamColors(winningTeam.primary, winningTeam.secondary);
+          }
+
+          // Front Row (5 players on y = 0.30, z = 1.08), Center index 0 = Captain lifting Trophy!
+          // Back Row (6 players on raised tier y = 0.52, z = 0.42) standing cleanly between front shoulders
+          const stageSlots: { x: number; y: number; z: number; isCaptain: boolean }[] = [
+            { x: 0.0, y: 0.30, z: stageZ + 0.32, isCaptain: true },
+            { x: -0.92, y: 0.30, z: stageZ + 0.30, isCaptain: false },
+            { x: 0.92, y: 0.30, z: stageZ + 0.30, isCaptain: false },
+            { x: -1.80, y: 0.30, z: stageZ + 0.28, isCaptain: false },
+            { x: 1.80, y: 0.30, z: stageZ + 0.28, isCaptain: false },
+            { x: -0.46, y: 0.52, z: stageZ - 0.34, isCaptain: false },
+            { x: 0.46, y: 0.52, z: stageZ - 0.34, isCaptain: false },
+            { x: -1.36, y: 0.52, z: stageZ - 0.36, isCaptain: false },
+            { x: 1.36, y: 0.52, z: stageZ - 0.36, isCaptain: false },
+            { x: -2.22, y: 0.52, z: stageZ - 0.38, isCaptain: false },
+            { x: 2.22, y: 0.52, z: stageZ - 0.38, isCaptain: false },
+          ];
+
+          medalGroup.visible = true;
+          for (let i = 0; i < stagePlayers.length; i++) {
+            const actor = stagePlayers[i];
+            const slot = stageSlots[i];
+            const bounce = Math.abs(Math.sin(nowS * celebTempo + i * 0.55)) * jumpAmp * e;
+            const playerY = slot.y + bounce;
+
+            actor.root.visible = true;
+            actor.root.position.set(slot.x, playerY, slot.z);
+            // Slight inward celebratory angle toward center camera
+            actor.root.rotation.set(0, -slot.x * 0.06, 0);
+            actor.skeleton.thighL.rotation.x = Math.sin(nowS * celebTempo + i) * 0.12;
+            actor.skeleton.thighR.rotation.x = -Math.sin(nowS * celebTempo + i) * 0.12;
+
+            if (slot.isCaptain) {
+              // Captain raises BOTH arms straight overhead to lift the 3D Trophy high!
+              const liftSway = Math.sin(nowS * 2.6) * 0.05;
+              actor.skeleton.shoulderL.rotation.set(-2.88 + liftSway, 0, -0.14);
+              actor.skeleton.shoulderR.rotation.set(-2.88 + liftSway, 0, 0.14);
+
+              trophyHolder.visible = true;
+              trophyHolder.position.set(
+                slot.x,
+                playerY + 1.92 + Math.sin(nowS * 2.6) * 0.035,
+                slot.z + 0.06
+              );
+              trophyHolder.rotation.set(
+                0.08,
+                Math.sin(nowS * 1.4) * 0.28,
+                Math.sin(nowS * 2.2) * 0.06
+              );
+            } else {
+              // Teammates raise hands & pump fists excitedly toward camera
+              const pump = Math.sin(nowS * (celebTempo + 1.2) + i * 0.9) * 0.24;
+              const style = i % 3;
+              if (style === 0) {
+                // Both arms raised high in V-victory
+                actor.skeleton.shoulderL.rotation.set(-2.62 + pump, 0, 0.24);
+                actor.skeleton.shoulderR.rotation.set(-2.68 - pump, 0, -0.24);
+              } else if (style === 1) {
+                // Left arm raised high, right arm bent at waist cheering
+                actor.skeleton.shoulderL.rotation.set(-2.78 + pump, 0, 0.20);
+                actor.skeleton.shoulderR.rotation.set(-0.55 + pump * 0.5, 0, -0.18);
+              } else {
+                // Right arm raised high, left arm cheering
+                actor.skeleton.shoulderL.rotation.set(-0.55 - pump * 0.5, 0, 0.18);
+                actor.skeleton.shoulderR.rotation.set(-2.78 - pump, 0, -0.20);
+              }
+            }
+
+            // Gold winner medal hung over chest
+            medalActors[i].position.set(slot.x, playerY + 1.24, slot.z + 0.135);
+            medalActors[i].rotation.y = -slot.x * 0.06;
+          }
+        } else {
+          // NON-TOURNAMENT / REGULAR MATCH WIN — Natural, grounded post-match handshake / chat & calm walk-off!
+          hideTrophyCelebrationProps();
+          umpire.root.visible = false;
+
+          const turnEaseRaw = Math.max(0, Math.min(1, (t - 0.44) / 0.14));
+          const turnEase = turnEaseRaw * turnEaseRaw * (3 - 2 * turnEaseRaw);
+          const walkRaw = Math.max(0, Math.min(1, (t - 0.50) / 0.50));
+          const walkEase = walkRaw * walkRaw * (3 - 2 * walkRaw);
+          const handshakeWave = Math.sin(nowS * 5.2) * 0.08;
+
+          if (winSide === 'batting') {
+            // NORMAL BATTING WIN — Two unbeaten batters meet, shake hands warmly, then calmly walk off side-by-side toward pavilion (-Z)
+            bowler.root.visible = false;
+            wicketkeeper.root.visible = false;
+            tossCaptainHome.root.visible = false;
+            tossCaptainAway.root.visible = false;
+            for (let i = 0; i < fielderActors.length; i++) {
+              fielderActors[i].root.visible = false;
+            }
+
+            const approachEase = Math.min(1, t / 0.18);
+            const ae = approachEase * approachEase * (3 - 2 * approachEase);
+            const walkZ = THREE.MathUtils.lerp(1.05, -4.95, walkEase);
+            const stride1 = walkRaw > 0.02 ? Math.sin(walkRaw * Math.PI * 6.5) : 0;
+            const stride2 = walkRaw > 0.02 ? Math.sin(walkRaw * Math.PI * 6.5 + 0.6) : 0;
+            const isShaking = t >= 0.14 && t < 0.46;
+
+            // Striker on left (-0.46) shaking right hand with Non-Striker, then walking calmly toward -Z
+            strikerActor.root.visible = true;
+            strikerActor.root.position.set(
+              THREE.MathUtils.lerp(-0.92, -0.46, ae),
+              Math.abs(stride1) * 0.025,
+              walkZ
+            );
+            strikerActor.root.rotation.y = THREE.MathUtils.lerp(Math.PI * 0.45, Math.PI, turnEase);
+            strikerActor.skeleton.head.rotation.set(isShaking ? 0.08 : 0, isShaking ? 0.06 : -0.10 * turnEase, 0);
+            strikerActor.skeleton.spine.rotation.set(0.05, 0, 0);
+            strikerActor.skeleton.kneeL.rotation.x = 0.06 + Math.max(0, -stride1 * 0.25);
+            strikerActor.skeleton.kneeR.rotation.x = 0.06 + Math.max(0, stride1 * 0.25);
+            if (glbRest) {
+              strikerActor.skeleton.pelvis.position.y = glbRest.pelvisY;
+              strikerActor.skeleton.thighL.rotation.set(stride1 * 0.34, 0, glbRest.thighL.z);
+              strikerActor.skeleton.thighR.rotation.set(-stride1 * 0.34, 0, glbRest.thighR.z);
+              strikerActor.skeleton.upperArmL.rotation.set(-stride1 * 0.22 - 0.12, 0, glbRest.upperArmL.z);
+              strikerActor.skeleton.upperArmR.rotation.set(
+                isShaking ? -0.92 + handshakeWave : stride1 * 0.22 - 0.12,
+                0,
+                glbRest.upperArmR.z
+              );
+              strikerActor.skeleton.forearmL.rotation.set(-0.28, 0, glbRest.forearmL.z);
+              strikerActor.skeleton.forearmR.rotation.set(isShaking ? -0.42 : -0.28, 0, glbRest.forearmR.z);
+              strikerActor.batPivot.rotation.set(-0.42, 0.18, -0.12);
+              strikerActor.root.updateMatrixWorld(true);
+              strikerActor.skeleton.handL.getWorldPosition(_strikerMid);
+              strikerActor.root.worldToLocal(_strikerMid);
+              _strikerGripOff.set(0, -0.09, 0).applyEuler(strikerActor.batPivot.rotation);
+              strikerActor.batPivot.position.copy(_strikerMid).sub(_strikerGripOff);
+            } else {
+              strikerActor.skeleton.thighL.rotation.x = stride1 * 0.34;
+              strikerActor.skeleton.thighR.rotation.x = -stride1 * 0.34;
+              strikerActor.skeleton.upperArmL.rotation.set(-stride1 * 0.22 - 0.12, 0, 0.16);
+              strikerActor.skeleton.upperArmR.rotation.set(
+                isShaking ? -0.92 + handshakeWave : stride1 * 0.22 - 0.12,
+                0,
+                -0.14
+              );
+              strikerActor.batPivot.rotation.set(-0.48, 0.16, -0.14);
+              strikerActor.batPivot.position.set(-0.22, 0.96, 0.18);
+            }
+
+            // Non-Striker on right (+0.46) shaking right hand warmly, then turning smoothly (-0.45PI -> -PI) & walking off together
+            nonStriker.root.visible = true;
+            nonStriker.root.position.set(
+              THREE.MathUtils.lerp(0.92, 0.46, ae),
+              Math.abs(stride2) * 0.025,
+              walkZ + 0.06
+            );
+            nonStriker.root.rotation.y = THREE.MathUtils.lerp(-Math.PI * 0.45, -Math.PI, turnEase);
+            nonStriker.body.rotation.x = 0.04;
+            nonStriker.leftLegPivot.rotation.x = stride2 * 0.34;
+            nonStriker.rightLegPivot.rotation.x = -stride2 * 0.34;
+            nonStriker.leftArmPivot.rotation.set(-stride2 * 0.20 - 0.14, 0, 0.14);
+            nonStriker.rightArmPivot.rotation.set(
+              isShaking ? -0.92 - handshakeWave : stride2 * 0.20 - 0.14,
+              0,
+              -0.14
+            );
+          } else if (winSide === 'bowling') {
+            // NORMAL BOWLING WIN — Players gather casually in friendly groups, laugh/chat, shake hands / high-five, and walk off calmly together!
+            strikerActor.root.visible = false;
+            nonStriker.root.visible = false;
+            tossCaptainHome.root.visible = false;
+            tossCaptainAway.root.visible = false;
+
+            const gatherEase = Math.min(1, t / 0.16);
+            const ge = gatherEase * gatherEase * (3 - 2 * gatherEase);
+            const walkOffsetZ = -walkEase * 5.4;
+
+            // Bowler & Wicketkeeper chatting & shaking hands near front center, then walking calmly toward -Z
+            const bkShake = t >= 0.12 && t < 0.45;
+            const bStride = walkRaw > 0.02 ? Math.sin(walkRaw * Math.PI * 6.5) : 0;
+            const wkStride = walkRaw > 0.02 ? Math.sin(walkRaw * Math.PI * 6.5 + 0.5) : 0;
+
+            bowler.root.visible = true;
+            bowler.root.position.set(
+              THREE.MathUtils.lerp(-1.1, -0.44, ge),
+              Math.abs(bStride) * 0.024,
+              THREE.MathUtils.lerp(-0.4, 1.15, ge) + walkOffsetZ
+            );
+            bowler.root.rotation.y = THREE.MathUtils.lerp(Math.PI * 0.42, Math.PI, turnEase);
+            bowler.leftLegPivot.rotation.x = bStride * 0.34;
+            bowler.rightLegPivot.rotation.x = -bStride * 0.34;
+            bowler.leftArmPivot.rotation.set(-bStride * 0.20, 0, 0.14);
+            bowler.rightArmPivot.rotation.set(
+              bkShake ? -0.90 + handshakeWave : bStride * 0.20,
+              0,
+              -0.12
+            );
+
+            wicketkeeper.root.visible = true;
+            wicketkeeper.root.position.set(
+              THREE.MathUtils.lerp(1.1, 0.44, ge),
+              Math.abs(wkStride) * 0.024,
+              THREE.MathUtils.lerp(1.9, 1.12, ge) + walkOffsetZ
+            );
+            wicketkeeper.root.rotation.y = THREE.MathUtils.lerp(-Math.PI * 0.42, -Math.PI, turnEase);
+            wicketkeeper.skeleton.thighL.rotation.x = wkStride * 0.34;
+            wicketkeeper.skeleton.thighR.rotation.x = -wkStride * 0.34;
+            wicketkeeper.skeleton.shoulderL.rotation.set(-wkStride * 0.20, 0, 0.12);
+            wicketkeeper.skeleton.shoulderR.rotation.set(
+              bkShake ? -0.90 - handshakeWave : wkStride * 0.20,
+              0,
+              -0.12
+            );
+            wicketkeeper.skeleton.head.rotation.set(
+              bkShake ? Math.sin(nowS * 6.0) * 0.06 : 0,
+              bkShake ? Math.sin(nowS * 2.5) * 0.12 : -0.14 * turnEase,
+              0
+            );
+
+            // Fielders paired casually around the middle, chatting/laughing/shaking hands, then walking off calmly together
+            const fielderClusters: { x: number; z: number; chatYaw: number }[] = [
+              { x: -1.55, z: 0.96, chatYaw: Math.PI * 0.34 },
+              { x: -0.92, z: 0.88, chatYaw: -Math.PI * 0.34 },
+              { x: 1.02, z: 0.92, chatYaw: Math.PI * 0.36 },
+              { x: 1.66, z: 0.86, chatYaw: -Math.PI * 0.36 },
+              { x: -1.25, z: 0.22, chatYaw: Math.PI * 0.30 },
+              { x: -0.52, z: 0.18, chatYaw: -Math.PI * 0.30 },
+              { x: 0.56, z: 0.20, chatYaw: Math.PI * 0.32 },
+              { x: 1.30, z: 0.16, chatYaw: -Math.PI * 0.32 },
+              { x: 0.02, z: -0.35, chatYaw: 0.18 },
+            ];
+            for (let i = 0; i < fielderActors.length; i++) {
+              const f = fielderActors[i];
+              const slot = fielderClusters[i] ?? { x: 0, z: 0.2, chatYaw: 0 };
+              const fStride = walkRaw > 0.02 ? Math.sin(walkRaw * Math.PI * 6.5 + i * 0.55) : 0;
+              const targetYaw = slot.chatYaw >= 0 ? Math.PI : -Math.PI;
+              const fYaw = THREE.MathUtils.lerp(slot.chatYaw, targetYaw, turnEase);
+              const laughNod = !walkRaw ? Math.sin(nowS * 5.2 + i * 1.4) * 0.06 : 0;
+              const chatTurn = Math.sin(nowS * 2.2 + i * 1.1) * 0.16;
+              const isHandshaking = t >= 0.15 && t < 0.45 && i < 8;
+
+              f.root.visible = true;
+              f.root.position.set(
+                THREE.MathUtils.lerp(f.baseX * 0.25, slot.x, ge),
+                Math.abs(fStride) * 0.024,
+                THREE.MathUtils.lerp(f.baseZ * 0.25, slot.z, ge) + walkOffsetZ
+              );
+              f.root.rotation.set(0, fYaw, 0);
+              f.skeleton.thighL.rotation.x = fStride * 0.34;
+              f.skeleton.thighR.rotation.x = -fStride * 0.34;
+              f.skeleton.shoulderL.rotation.set(-fStride * 0.20, 0, 0.12);
+              f.skeleton.shoulderR.rotation.set(
+                isHandshaking
+                  ? -0.86 + Math.sin(nowS * 5.2 + i) * 0.08
+                  : fStride * 0.20,
+                0,
+                -0.12
+              );
+              f.skeleton.head.rotation.set(laughNod, chatTurn, 0);
+            }
+          } else {
+            // TIE MATCH — Respectful handshake between captains in front close-up
+            bowler.root.visible = false;
+            nonStriker.root.visible = false;
+            strikerActor.root.visible = false;
+            wicketkeeper.root.visible = false;
+            for (let i = 0; i < fielderActors.length; i++) {
+              fielderActors[i].root.visible = false;
+            }
+
+            tossCaptainHome.root.visible = true;
+            tossCaptainHome.root.position.set(-0.58, 0, 0.92);
+            tossCaptainHome.root.rotation.y = Math.PI * 0.44;
+            tossCaptainHome.skeleton.thighL.rotation.x = 0;
+            tossCaptainHome.skeleton.thighR.rotation.x = 0;
+            tossCaptainHome.skeleton.shoulderL.rotation.set(0.08, 0, 0.04);
+            tossCaptainHome.skeleton.shoulderR.rotation.set(-0.82 + Math.sin(nowS * 3.5) * 0.06, 0, -0.08);
+
+            tossCaptainAway.root.visible = true;
+            tossCaptainAway.root.position.set(0.58, 0, 0.92);
+            tossCaptainAway.root.rotation.y = -Math.PI * 0.44;
+            tossCaptainAway.skeleton.thighL.rotation.x = 0;
+            tossCaptainAway.skeleton.thighR.rotation.x = 0;
+            tossCaptainAway.skeleton.shoulderL.rotation.set(0.08, 0, -0.04);
+            tossCaptainAway.skeleton.shoulderR.rotation.set(-0.82 - Math.sin(nowS * 3.5) * 0.06, 0, 0.08);
+          }
+        }
+      } else {
+        hideTrophyCelebrationProps();
+        if (celebrateColorsActive) {
+          celebrateColorsActive = false;
+          appliedFieldingPrimary = '';
+          appliedTossHomePrimary = '';
+          appliedTossAwayPrimary = '';
+        }
+        tossCaptainHome.root.visible = false;
+        tossCaptainAway.root.visible = false;
+        tossCoinGroup.visible = false;
+        tossCoinShadow.visible = false;
+        umpire.root.visible = true;
+        umpire.root.position.set(0, 0, umpireHomeZ);
+        umpire.root.rotation.y = 0;
+        for (let i = 0; i < fielderActors.length; i++) {
+          fielderActors[i].root.visible = true;
+        }
+      }
+    } else if (cinematicStaged) {
+      cinematicStaged = false;
+      hideTrophyCelebrationProps();
+      if (celebrateColorsActive) {
+        celebrateColorsActive = false;
+        appliedFieldingPrimary = '';
+        appliedTossHomePrimary = '';
+        appliedTossAwayPrimary = '';
+      }
+      tossCaptainHome.root.visible = false;
+      tossCaptainAway.root.visible = false;
+      tossCoinGroup.visible = false;
+      tossCoinShadow.visible = false;
+      umpire.root.position.set(0, 0, umpireHomeZ);
+      umpire.root.rotation.set(0, 0, 0);
+      bowler.root.rotation.set(0, 0, 0);
+      bowler.root.scale.setScalar(1);
+      nonStriker.root.rotation.set(0, 0, 0);
+      nonStriker.root.scale.setScalar(1);
+      strikerActor.root.rotation.set(0, Math.PI, 0);
+      strikerActor.root.scale.setScalar(1);
+      strikerActor.skeleton.head.rotation.set(0, 0, 0);
+      strikerActor.skeleton.spine.rotation.set(0, 0, 0);
+      strikerActor.skeleton.kneeL.rotation.x = 0.08;
+      strikerActor.skeleton.kneeR.rotation.x = 0.08;
+      strikerActor.batPivot.quaternion.set(0, 0, 0, 1);
+      strikerActor.batPivot.rotation.set(0, 0, 0);
+      if (strikerActor.glbRestPose) {
+        strikerActor.skeleton.pelvis.position.y = strikerActor.glbRestPose.pelvisY;
+      }
+      if (!isPracticeScene) {
+        umpire.root.visible = true;
+        nonStriker.root.visible = true;
+        bowler.root.visible = true;
+        strikerActor.root.visible = state.role === 'bowling';
+        wicketkeeper.root.visible = state.role === 'bowling';
+        for (let i = 0; i < fielderActors.length; i++) {
+          const f = fielderActors[i];
+          f.root.visible = true;
+          f.root.position.set(f.baseX, 0, f.baseZ);
+          f.root.rotation.set(0, 0, 0);
+          f.root.lookAt(0, 0, CREASE_Z);
+        }
+      }
+    }
+
+    // Also keep squad/batsman walkout cleanly showing fielders & keeper when bowling
+    if (cinematicCue && !isPracticeScene && cinematicCue.id === 'batsman_walkout') {
+      wicketkeeper.root.visible = true;
+      nonStriker.root.visible = true;
+      for (let i = 0; i < fielderActors.length; i++) {
+        fielderActors[i].root.visible = true;
+      }
+    }
+
+    // Update FOV smoothly for innings role OR broadcast umpire signal cutscene OR dedicated cinematic cue
     const cutsceneActive =
+      !cinematicActive &&
       !isPracticeScene &&
       Boolean(state.umpireCutsceneActive) &&
       state.umpireSignal !== 'idle';
     // Keep the follow-through bowler out of the close-up TV umpire camera lens
-    bowler.root.visible = !cutsceneActive;
-    const desiredFov = cutsceneActive
-      ? camera.aspect < 0.8
-        ? 50
-        : 34
-      : getTargetFov(state.role, camera.aspect);
-    if (Math.abs(camera.fov - desiredFov) > 0.05) {
-      camera.fov = desiredFov;
+    bowler.root.visible = cinematicActive ? bowler.root.visible : !cutsceneActive;
+
+    const cinematicCam =
+      tossCamOverride ??
+      (cinematicCue
+        ? sampleCinematicCamera(
+            cinematicCue.id,
+            cinematicCue.progress,
+            state.role,
+            camera.aspect,
+            {
+              showTournamentTrophy: cinematicCue.showTournamentTrophy,
+              winningSide: cinematicCue.winningSide,
+            }
+          )
+        : null);
+    const roleSwitched = activeCamRole !== state.role;
+    const cutsceneSwitched =
+      lastCutsceneActive !== cutsceneActive ||
+      lastCinematicCueId !== (cinematicCue?.id ?? null) ||
+      tossCamHardSnap;
+    activeCamRole = state.role;
+    lastCutsceneActive = cutsceneActive;
+    lastCinematicCueId = cinematicCue?.id ?? null;
+
+    const desiredFov = cinematicCam
+      ? cinematicCam.fov
+      : cutsceneActive
+        ? camera.aspect < 0.8
+          ? 50
+          : 34
+        : getTargetFov(state.role, camera.aspect);
+    if (roleSwitched || cutsceneSwitched) {
+      if (Math.abs(camera.fov - desiredFov) > 0.02) {
+        camera.fov = desiredFov;
+        camera.updateProjectionMatrix();
+      }
+    } else if (Math.abs(camera.fov - desiredFov) > 0.04) {
+      camera.fov = THREE.MathUtils.damp(camera.fov, desiredFov, 8.5, dt);
       camera.updateProjectionMatrix();
     }
 
-    const roleSwitched = activeCamRole !== state.role;
-    const cutsceneSwitched = lastCutsceneActive !== cutsceneActive;
-    activeCamRole = state.role;
-    lastCutsceneActive = cutsceneActive;
-
-    if (cutsceneActive) {
+    if (cinematicCam) {
+      tmpCamTargetPos.set(cinematicCam.pos[0], cinematicCam.pos[1], cinematicCam.pos[2]);
+      tmpCamTargetLook.set(cinematicCam.lookAt[0], cinematicCam.lookAt[1], cinematicCam.lookAt[2]);
+    } else if (cutsceneActive) {
       // Crisp TV broadcast medium shot squarely in front of the Umpire performing the signal
       tmpCamTargetPos.set(0.38, 1.54, umpireHomeZ + 4.95);
       tmpCamTargetLook.set(0, 1.24, umpireHomeZ);
@@ -3304,27 +5146,17 @@ export function createCricket3DScene(
     } else {
       // Striker-eye camera choreography with realistic running-between-the-wickets POV on 1/2/3 runs
       const eyeX = state.handedness === 'RHB' ? -povConfig.eyeXOffset : povConfig.eyeXOffset;
-      const isRunningRuns =
-        state.phase === 'result' &&
-        Boolean(
-          state.outcome &&
-            state.outcome.runs >= 1 &&
-            state.outcome.runs <= 3 &&
-            state.outcome.distanceM > 2 &&
-            !state.outcome.isSix &&
-            !state.outcome.isFour &&
-            !state.outcome.isWide &&
-            state.outcome.dismissal === null
-        );
+      const ranRuns = state.phase === 'result' ? getRanBatRuns(state.outcome) : 0;
+      const isRunningRuns = ranRuns > 0;
       const camCatchPlan =
         state.phase === 'result' ? getCatchTrajectoryPlan(state.outcome, state.delivery) : null;
       const isFollow =
         state.phase === 'result' &&
         Boolean((state.outcome && state.outcome.distanceM > 8) || camCatchPlan);
 
-      if (isRunningRuns && state.outcome) {
+      if (isRunningRuns) {
         const p = Math.min(1, state.phaseProgress);
-        const laps = state.outcome.runs; // 1, 2, or 3 runs
+        const laps = ranRuns; // 1, 2, or 3 bat runs (accurately excludes NB/WD extra)
         const rawLap = p * laps;
         const lapIdx = Math.min(laps - 1, Math.floor(rawLap));
         const u = rawLap - lapIdx;
@@ -3381,19 +5213,11 @@ export function createCricket3DScene(
       camera.position.copy(tmpCamTargetPos);
       curLookAt.copy(tmpCamTargetLook);
     } else {
-      const camDamp =
-        state.role === 'batting' &&
-        state.phase === 'result' &&
-        Boolean(
-          state.outcome &&
-            state.outcome.runs >= 1 &&
-            state.outcome.runs <= 3 &&
-            state.outcome.distanceM > 2 &&
-            !state.outcome.isSix &&
-            !state.outcome.isFour &&
-            !state.outcome.isWide &&
-            state.outcome.dismissal === null
-        )
+      const camDamp = tossCamOverride
+        ? 14.0
+        : state.role === 'batting' &&
+            state.phase === 'result' &&
+            getRanBatRuns(state.outcome) > 0
           ? 11.0
           : 7.5;
       camera.position.x = THREE.MathUtils.damp(camera.position.x, tmpCamTargetPos.x, camDamp, dt);
@@ -3413,7 +5237,11 @@ export function createCricket3DScene(
     camera.lookAt(curLookAt);
     lastBallActive = ballActive;
 
-    renderer.render(scene, camera);
+    if (useBloom && composer) {
+      composer.render();
+    } else {
+      renderer.render(scene, camera);
+    }
     scheduleNext();
   };
 
@@ -3522,10 +5350,15 @@ export function createCricket3DScene(
     camera.aspect = newAspect;
     camera.fov = getTargetFov(activeCamRole, newAspect);
     camera.updateProjectionMatrix();
-    renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isMobileGpu ? 1.5 : 2)
-    );
+    const pxRatio = isSoftwareGl
+      ? 1
+      : Math.min(window.devicePixelRatio || 1, activeProfile.pixelRatioCap);
+    renderer.setPixelRatio(pxRatio);
     renderer.setSize(width, height, false);
+    if (composer) {
+      composer.setPixelRatio(pxRatio);
+      composer.setSize(width, height);
+    }
   };
 
   const dispose = () => {
@@ -3535,6 +5368,8 @@ export function createCricket3DScene(
     if (pauseTimer) clearTimeout(pauseTimer);
     renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
 
+    composer?.dispose();
+    bloomPass?.dispose();
     stadiumEnv.dispose();
     bowler.dispose();
     umpire.dispose();
@@ -3542,22 +5377,43 @@ export function createCricket3DScene(
     strikerActor.dispose();
     wicketkeeper.dispose();
     for (const f of fielderActors) f.dispose();
+    tossCaptainHome.dispose();
+    tossCaptainAway.dispose();
+    if (activeTrophyBuild) {
+      trophyHolder.remove(activeTrophyBuild.group);
+      activeTrophyBuild.dispose();
+      activeTrophyBuild = null;
+    }
+    for (const tex of Object.values(backdropTexCache)) {
+      tex?.dispose();
+    }
+    tossHeadsTex.dispose();
+    tossTailsTex.dispose();
     sharedPlayerAssets.dispose();
     softShadowTex.dispose();
     actorShadowMat.dispose();
     bowlingOverlayTex.dispose();
     stumpWoodTex.dispose();
+    stumpWoodDetail.normalMap.dispose();
+    stumpWoodDetail.roughnessMap.dispose();
     ballPbr.map.dispose();
     ballPbr.normalMap.dispose();
     ballPbr.roughnessMap.dispose();
     ballTexHalo.dispose();
+    streakTex.dispose();
+    dustTex.dispose();
     willowTex.dispose();
     envTarget?.dispose();
 
     const disposedGeos = new Set<THREE.BufferGeometry>();
     const disposedMats = new Set<THREE.Material>();
     scene.traverse((obj) => {
-      if (obj instanceof THREE.Mesh || obj instanceof THREE.Line || obj instanceof THREE.InstancedMesh) {
+      if (
+        obj instanceof THREE.Mesh ||
+        obj instanceof THREE.Line ||
+        obj instanceof THREE.InstancedMesh ||
+        obj instanceof THREE.Points
+      ) {
         if (!disposedGeos.has(obj.geometry)) {
           disposedGeos.add(obj.geometry);
           obj.geometry.dispose();

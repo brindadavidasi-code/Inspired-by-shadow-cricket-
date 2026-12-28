@@ -1,4 +1,5 @@
 import { getCachedBowlerSprites, selectBowlerFrame } from './bowlerSprites';
+import type { CinematicCueId } from './cinematics/cinematicEngine';
 import { getCatchTrajectoryPlan } from './catchTrajectory';
 import { getStadium } from './data';
 import {
@@ -11,12 +12,14 @@ import { buildSharedFieldState } from './field/fieldState';
 import type {
   DeliverySpec,
   FieldPresetId,
+  GraphicsQualityPreference,
   Handedness,
   InningsRole,
   ShotOutcome,
   ShotZone,
   StadiumId,
   TeamDef,
+  TournamentFormatId,
   UmpireSignal,
 } from './types';
 
@@ -82,6 +85,21 @@ export interface RenderState {
   hoverZ: number | null;
   showFieldDebug?: boolean;
   isPractice?: boolean;
+  graphicsQuality?: GraphicsQualityPreference;
+  cinematicCue?: {
+    id: CinematicCueId;
+    progress: number;
+    active: boolean;
+    winningSide?: 'batting' | 'bowling' | 'tie' | null;
+    tournamentFormatId?: TournamentFormatId | null;
+    showTournamentTrophy?: boolean;
+  } | null;
+  tossAnim?: {
+    phase: 'calling' | 'flipping' | 'landed';
+    progress: number;
+    flipper: 'player' | 'opponent';
+    result: 'HEADS' | 'TAILS' | null;
+  } | null;
   nowMs: number;
 }
 

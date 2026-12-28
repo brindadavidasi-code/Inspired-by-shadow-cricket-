@@ -3,6 +3,7 @@ import {
   countGroupDrawStats,
   createBoundaryPerimeter,
   createCrowdAtlasTexture,
+  createFieldDugoutsAndBroadcast,
   createFloodLedTexture,
   createFloodlightMast,
   createGlassFacadeTexture,
@@ -38,11 +39,13 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
   const tracker = createResourceTracker();
   const group = new THREE.Group();
   const haloSprites: THREE.Sprite[] = [];
+  const beamMeshes: THREE.Mesh[] = [];
   const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
 
   // Cape green & Protea gold boundary cushions
   group.add(
-    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#0F5132', '#F59E0B', 48, '#F8FAFC', true)
+    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#0F5132', '#F59E0B', 48, '#F8FAFC', true),
+    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex)
   );
 
   // Venue-specific textures
@@ -439,7 +442,9 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
         ctx.floodHaloOpacity,
         '#6E7275',
         '#2B3034',
-        1.0
+        1.0,
+        beamMeshes,
+        ctx.volumetricBeams ?? true
       )
     );
   }
@@ -464,6 +469,7 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
     crowdUniforms: [crowd.uniforms],
     floodGlowMaterials,
     haloSprites,
+    beamMeshes,
     stats: {
       meshCount: drawStats.meshCount,
       instancedMeshCount: drawStats.instancedMeshCount,

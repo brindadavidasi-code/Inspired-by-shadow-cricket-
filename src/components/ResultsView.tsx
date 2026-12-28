@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ArrowRight, ClipboardList, Home, MapPin, RotateCcw, Target, Trophy } from 'lucide-react';
+import { ArrowRight, Award, ClipboardList, Home, MapPin, RotateCcw, Target, Trophy } from 'lucide-react';
+import { computePlayerOfTheMatch, getTeamMatchRoles } from '../game/cinematics/cinematicEngine';
 import { formatOvers, getStadium, getTeam } from '../game/data';
 import type { BallRecord, Handedness, MatchResultSummary } from '../game/types';
 import { WagonWheel } from './WagonWheel';
@@ -120,6 +121,18 @@ export function ResultsView({
   const playerTeam = getTeam(result.config.playerTeamId);
   const opponentTeam = getTeam(result.config.opponentTeamId);
   const stadium = getStadium(result.config.stadiumId);
+  const playerOfMatch = useMemo(
+    () =>
+      result.config.mode !== 'nets'
+        ? computePlayerOfTheMatch(result, playerTeam, opponentTeam)
+        : null,
+    [result, playerTeam, opponentTeam]
+  );
+  const winningCaptain = useMemo(() => {
+    if (result.config.mode === 'nets' || result.didWin === null) return null;
+    const winner = result.didWin ? playerTeam : opponentTeam;
+    return { team: winner, name: getTeamMatchRoles(winner.short).captain.name };
+  }, [result.config.mode, result.didWin, playerTeam, opponentTeam]);
 
   const strikeRate =
     result.playerBalls > 0 ? ((result.playerRuns / result.playerBalls) * 100).toFixed(1) : '0.0';
@@ -375,6 +388,37 @@ export function ResultsView({
             </div>
           </div>
         </div>
+
+        {/* Dynamic Player of the Match & Winning Captain Strip */}
+        {playerOfMatch && (
+          <div className="border-t border-[#F5C542]/28 bg-[#0B1730] px-4 py-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-10 h-10 rounded-xl bg-[#F5C542]/18 border border-[#F5C542]/50 flex items-center justify-center shrink-0">
+                <Award className="w-5 h-5 text-[#F5C542]" />
+              </div>
+              <div className="min-w-0">
+                <div className="text-[9px] font-mono-num uppercase tracking-[0.18em] text-[#F5C542]">
+                  Player of the Match
+                </div>
+                <div className="text-sm sm:text-base font-extrabold text-white truncate">
+                  {playerOfMatch.name}
+                </div>
+                <div className="text-[11px] text-slate-300 truncate">
+                  {playerOfMatch.teamName} · {playerOfMatch.role}
+                  {winningCaptain ? ` · Winning Capt: ${winningCaptain.name}` : ''}
+                </div>
+              </div>
+            </div>
+            <div className="text-right shrink-0">
+              <div className="font-display text-2xl sm:text-3xl text-[#F5C542] leading-none tabular-nums">
+                {playerOfMatch.headlineStat}
+              </div>
+              <div className="text-[10px] font-mono-num text-slate-300 mt-0.5">
+                {playerOfMatch.secondaryStat}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* OVERVIEW / FULL SCORECARD TAB SWITCHER */}

@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { Award, Crown, FileText, Flame, Home, Lock, RotateCcw, Trophy } from 'lucide-react';
+import { Award, Crown, FileText, Flame, Home, Lock, RotateCcw, Sparkles } from 'lucide-react';
 import { formatOvers, getStadium, getTeam } from '../../game/data';
 import { formatScoreLine } from '../../game/tournamentEngine';
+import { TOURNAMENT_CELEBRATION_THEMES } from '../../game/tournamentTrophies';
 import type { TournamentState } from '../../game/types';
 import { fastTap } from '../../utils/touchUtils';
 import { ScorecardModal, TeamCrest } from './TournamentShared';
+import { TournamentTrophy3D } from './TournamentTrophy3D';
 
 interface TournamentChampionViewProps {
   tournament: TournamentState;
@@ -75,10 +77,15 @@ export function TournamentChampionView({
       ? ((topBowl.runsConceded / topBowl.ballsBowled) * 6).toFixed(1)
       : '0.0';
 
+  const celebrationTheme = TOURNAMENT_CELEBRATION_THEMES[tournament.formatId];
+
   return (
     <div className="space-y-3.5 pb-4">
-      {/* Floodlit Stadium Champion Hero */}
-      <section className="rounded-3xl border border-[#FFC20F]/55 bg-[#081021] overflow-hidden relative shadow-2xl">
+      {/* Floodlit Stadium Champion Hero with Tournament-Specific 3D Trophy & Celebration */}
+      <section
+        className="rounded-3xl border bg-[#081021] overflow-hidden relative shadow-2xl"
+        style={{ borderColor: celebrationTheme.primaryHex }}
+      >
         {finalStadium && (
           <img
             src={finalStadium.image}
@@ -87,25 +94,45 @@ export function TournamentChampionView({
             className="absolute inset-0 w-full h-full object-cover opacity-35"
           />
         )}
-        <div className="absolute inset-0 bg-gradient-to-b from-[#081021]/75 via-[#251B09]/70 to-[#070D19]" />
+        <div
+          className="absolute inset-0"
+          style={{
+            background: `linear-gradient(180deg, rgba(8,16,33,0.78) 0%, ${celebrationTheme.glowRgba} 46%, #070D19 100%)`,
+          }}
+        />
 
         <div className="relative z-10 px-4 pt-4 pb-5 text-center">
-          <div className="font-display text-sm tracking-[0.14em] text-[#FFC20F] uppercase">
-            {tournament.name} · FINAL RESULTS
+          <div
+            className="inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[10px] font-mono-num font-bold uppercase tracking-[0.16em]"
+            style={{
+              borderColor: celebrationTheme.primaryHex,
+              color: celebrationTheme.primaryHex,
+              backgroundColor: 'rgba(6, 14, 31, 0.72)',
+            }}
+          >
+            <Sparkles className="w-3 h-3" />
+            {celebrationTheme.ceremonyBadge}
           </div>
 
-          <div className="mt-3 flex justify-center relative">
-            <div className="relative inline-flex items-center justify-center">
-              <TeamCrest teamId={champion.id} size="xl" variant="circle" />
-              <div className="absolute inset-0 flex items-center justify-center drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]">
-                <Trophy className="w-16 h-16 text-[#FFE066] fill-[#FFC20F]/35 stroke-[1.75]" />
-              </div>
-            </div>
+          <div className="mt-2.5 flex items-center justify-center gap-3">
+            <TournamentTrophy3D
+              formatId={tournament.formatId}
+              className="w-44 h-44 sm:w-52 sm:h-52 mx-auto"
+            />
           </div>
 
-          <h2 className="font-display text-4xl sm:text-[42px] tracking-wider leading-none mt-3 uppercase">
-            <span className="text-white">{champion.name.toUpperCase()} ARE </span>
-            <span className="text-[#FFC20F]">CHAMPIONS!</span>
+          <div className="mt-1 flex items-center justify-center gap-2">
+            <TeamCrest teamId={champion.id} size="xs" />
+            <span className="text-[11px] font-mono-num uppercase tracking-[0.16em] text-slate-200">
+              {celebrationTheme.trophyTitle} · {tournament.name}
+            </span>
+          </div>
+
+          <h2 className="font-display text-4xl sm:text-[42px] tracking-wider leading-none mt-2 uppercase">
+            <span className="text-white">{champion.name.toUpperCase()} — </span>
+            <span style={{ color: celebrationTheme.primaryHex }}>
+              {celebrationTheme.championHeadline}!
+            </span>
           </h2>
         </div>
       </section>

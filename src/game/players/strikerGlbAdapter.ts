@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { SharedPlayerAssets } from './assets';
+import { enhancePlayerGlbMaterial } from '../graphicsQuality';
 import { buildCricketPlayer, deriveAccentColor } from './cricketPlayerRig';
 import { getLoadedMasterGltfSync, getOrLoadMasterGltf } from './modelPreloader';
 import { recolorBakedKitTexture } from './roleGlbAdapter';
@@ -386,9 +387,8 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
     typeof fetch === 'function';
 
   if (shouldLoadGlb) {
-    // Hide the procedural placeholder while the approved GLB loads so MatchView & HomeHero3D
-    // never flash or swap from the old model (restored only if loading fails).
-    fallbackContainer.visible = false;
+    // Keep procedural fallback visible until GLB swaps in atomically so the striker never vanishes.
+    fallbackContainer.visible = true;
 
     const url = opts.glbUrl ?? STRIKER_GLB_URL;
 
@@ -427,6 +427,7 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
             ]);
             glbScene.traverse((obj) => {
               if (obj instanceof THREE.Mesh || obj instanceof THREE.SkinnedMesh) {
+                obj.frustumCulled = false;
                 const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
                 const matName = mat?.name ?? '';
                 const isAlphaDecal =
@@ -434,19 +435,24 @@ export function createHybridStrikerRig(opts: CreateHybridStrikerOptions): Hybrid
                 obj.castShadow = !isAlphaDecal;
                 obj.receiveShadow = !isAlphaDecal;
 
-                if (mat instanceof THREE.MeshStandardMaterial && RECOLORABLE_MAT_NAMES.has(matName)) {
-                  let sharedClone = glbKitMatByName.get(matName);
-                  if (!sharedClone) {
-                    sharedClone = mat.clone();
-                    glbKitMatByName.set(matName, sharedClone);
-                    glbClonedKitMats.push(sharedClone);
-                    if (matName === 'mat_jersey' && mat.map) {
-                      glbOrigJerseyTex = mat.map;
-                    } else if (matName === 'mat_trousers' && mat.map) {
-                      glbOrigTrousersTex = mat.map;
+                if (mat instanceof THREE.MeshStandardMaterial) {
+                  if (RECOLORABLE_MAT_NAMES.has(matName)) {
+                    let sharedClone = glbKitMatByName.get(matName);
+                    if (!sharedClone) {
+                      sharedClone = mat.clone();
+                      enhancePlayerGlbMaterial(sharedClone, 4);
+                      glbKitMatByName.set(matName, sharedClone);
+                      glbClonedKitMats.push(sharedClone);
+                      if (matName === 'mat_jersey' && mat.map) {
+                        glbOrigJerseyTex = mat.map;
+                      } else if (matName === 'mat_trousers' && mat.map) {
+                        glbOrigTrousersTex = mat.map;
+                      }
                     }
+                    obj.material = sharedClone;
+                  } else {
+                    enhancePlayerGlbMaterial(mat, 4);
                   }
-                  obj.material = sharedClone;
                 }
               }
             });

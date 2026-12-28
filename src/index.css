@@ -171,6 +171,22 @@
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 
+@keyframes ngResultIn {
+  0% { opacity: 0; transform: translateY(-10px) scale(0.92); }
+  65% { opacity: 1; transform: translateY(1px) scale(1.02); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes ngResultOut {
+  0% { opacity: 1; transform: translateY(0) scale(1); }
+  100% { opacity: 0; transform: translateY(-8px) scale(0.96); }
+}
+
+@keyframes ngBoundaryShimmer {
+  0% { transform: translateX(-120%); }
+  100% { transform: translateX(220%); }
+}
+
 .ng-load-bar {
   animation: ngLoadSlide 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
@@ -181,6 +197,31 @@
 
 .ng-sheet-in {
   animation: ngSheetIn 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ng-result-in {
+  animation: ngResultIn 300ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+.ng-result-out {
+  animation: ngResultOut 260ms cubic-bezier(0.4, 0, 0.2, 1) both;
+}
+
+.ng-boundary-shimmer {
+  animation: ngBoundaryShimmer 950ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@keyframes ngCoinFlip {
+  0% { transform: rotateY(0deg) translateY(0px) scale(0.92); }
+  25% { transform: rotateY(360deg) translateY(-28px) scale(1.12); }
+  55% { transform: rotateY(900deg) translateY(-14px) scale(1.06); }
+  80% { transform: rotateY(1260deg) translateY(0px) scale(1.0); }
+  100% { transform: rotateY(1440deg) translateY(0px) scale(1.0); }
+}
+
+.ng-coin-flip {
+  animation: ngCoinFlip 1.9s cubic-bezier(0.22, 1, 0.36, 1) both;
+  transform-style: preserve-3d;
 }
 
 .pt-safe-home {

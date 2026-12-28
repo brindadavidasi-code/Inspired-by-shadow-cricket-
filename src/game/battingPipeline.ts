@@ -1,4 +1,5 @@
 import { getShotDef } from './data';
+import { DIFFICULTY_TUNING } from './difficulty';
 import type {
   DeliverySpec,
   Difficulty,
@@ -87,10 +88,10 @@ export function classifySwingTiming(
   flightDurationSec = 1.0
 ): TimingClassification {
   const absMs = Math.abs(timingOffsetMs);
-  // Balanced, responsive timing windows tuned for real mobile & camera framerates
-  const perfectWinMs = difficulty === 'club' ? 140 : difficulty === 'pro' ? 110 : 80;
-  const slightWinMs = difficulty === 'club' ? 285 : difficulty === 'pro' ? 240 : 195;
-  const moderateWinMs = difficulty === 'club' ? 480 : difficulty === 'pro' ? 410 : 345;
+  const tuning = DIFFICULTY_TUNING[difficulty];
+  const perfectWinMs = tuning.perfectWinMs;
+  const slightWinMs = tuning.slightWinMs;
+  const moderateWinMs = tuning.moderateWinMs;
 
   let severity: TimingSeverity;
   if (absMs <= perfectWinMs) severity = 'sweet';
@@ -161,14 +162,15 @@ export function evaluateBallContact(
 ): BallContactEvaluation {
   const zoneScore = computeShotZoneScore(delivery, shotZone, handedness);
   const isSpin = delivery.style === 'spin';
+  const tuning = DIFFICULTY_TUNING[difficulty];
 
-  const perfectWinMs = difficulty === 'club' ? 140 : difficulty === 'pro' ? 110 : 80;
-  const cleanEarlyMs = (difficulty === 'club' ? 310 : difficulty === 'pro' ? 260 : 210) + (isSpin ? 40 : 0);
-  const maxEarlyEdgeMs = (difficulty === 'club' ? 640 : difficulty === 'pro' ? 560 : 480) + (isSpin ? 80 : 0);
+  const perfectWinMs = tuning.perfectWinMs;
+  const cleanEarlyMs = tuning.cleanEarlyMs + (isSpin ? tuning.spinEarlyBonusMs : 0);
+  const maxEarlyEdgeMs = tuning.maxEarlyEdgeMs + (isSpin ? tuning.spinEdgeBonusMs : 0);
 
-  const cleanLateMs = (difficulty === 'club' ? 240 : difficulty === 'pro' ? 195 : 150) + (isSpin ? 35 : 0);
+  const cleanLateMs = tuning.cleanLateMs + (isSpin ? tuning.spinLateBonusMs : 0);
   // Once the ball travels well past the stumps/contact point, it has genuinely passed
-  const maxLateEdgeMs = (difficulty === 'club' ? 360 : difficulty === 'pro' ? 310 : 255) + (isSpin ? 65 : 0);
+  const maxLateEdgeMs = tuning.maxLateEdgeMs + (isSpin ? tuning.spinEdgeBonusMs : 0);
 
   if (timingOffsetMs > maxLateEdgeMs) {
     return { contactResult: 'MISS', zoneScore, reason: 'past_contact' };
@@ -178,33 +180,29 @@ export function evaluateBallContact(
     return { contactResult: 'MISS', zoneScore, reason: 'too_early' };
   }
 
-  // Only count as wrong-line miss on extreme opposite misses outside the sweet spot
-  if (zoneScore <= 0.04 && Math.abs(timingOffsetMs) > slightEdgeGuard(difficulty)) {
+  // Wrong line/length becomes a genuine beat past the bat on tougher tiers
+  if (zoneScore <= tuning.wrongLineZoneThreshold && Math.abs(timingOffsetMs) > tuning.slightEdgeGuardMs) {
     return { contactResult: 'MISS', zoneScore, reason: 'wrong_line' };
   }
 
-  // Clean sweet-spot contact
-  if (Math.abs(timingOffsetMs) <= perfectWinMs && zoneScore >= 0.16) {
+  // Clean sweet-spot contact requires both timing & appropriate shot selection
+  if (Math.abs(timingOffsetMs) <= perfectWinMs && zoneScore >= tuning.minCleanZoneScore) {
     return { contactResult: 'HIT', zoneScore, reason: 'clean' };
   }
 
   // Early contact window
   if (timingOffsetMs < 0) {
-    if (timingOffsetMs >= -cleanEarlyMs && zoneScore >= 0.20) {
+    if (timingOffsetMs >= -cleanEarlyMs && zoneScore >= tuning.minGoodZoneScore) {
       return { contactResult: 'HIT', zoneScore, reason: 'early_contact' };
     }
     return { contactResult: 'EDGE', zoneScore, reason: 'early_edge' };
   }
 
   // Late contact window
-  if (timingOffsetMs <= cleanLateMs && zoneScore >= 0.20) {
+  if (timingOffsetMs <= cleanLateMs && zoneScore >= tuning.minGoodZoneScore) {
     return { contactResult: 'HIT', zoneScore, reason: 'late_contact' };
   }
   return { contactResult: 'EDGE', zoneScore, reason: 'late_edge' };
-}
-
-function slightEdgeGuard(difficulty: Difficulty): number {
-  return difficulty === 'club' ? 260 : difficulty === 'pro' ? 210 : 165;
 }
 
 export function createEmptyShotDebugInfo(deliveryId: number): ShotExecutionDebugInfo {

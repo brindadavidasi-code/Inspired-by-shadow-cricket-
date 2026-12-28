@@ -1,6 +1,8 @@
+import { normalizeDifficulty } from './difficulty';
 import type {
   FielderPos,
   FieldPresetId,
+  GraphicsQualityPreference,
   SavedStats,
   ScenarioDef,
   SettingsState,
@@ -239,7 +241,7 @@ export const SCENARIOS: ScenarioDef[] = [
     ballsRemaining: 6,
     wicketsLeft: 3,
     bowlingFocus: 'fast',
-    difficultyLabel: 'Pro',
+    difficultyLabel: 'Medium',
   },
   {
     id: 'yorker_test',
@@ -253,7 +255,7 @@ export const SCENARIOS: ScenarioDef[] = [
     ballsRemaining: 12,
     wicketsLeft: 2,
     bowlingFocus: 'yorker',
-    difficultyLabel: 'Legend',
+    difficultyLabel: 'Expert',
   },
   {
     id: 'spin_web',
@@ -267,7 +269,7 @@ export const SCENARIOS: ScenarioDef[] = [
     ballsRemaining: 12,
     wicketsLeft: 4,
     bowlingFocus: 'spin',
-    difficultyLabel: 'Pro',
+    difficultyLabel: 'Medium',
   },
   {
     id: 'defend_10',
@@ -281,7 +283,7 @@ export const SCENARIOS: ScenarioDef[] = [
     ballsRemaining: 6,
     wicketsLeft: 4,
     bowlingFocus: 'mixed',
-    difficultyLabel: 'Pro',
+    difficultyLabel: 'Medium',
   },
   {
     id: 'powerplay_blitz',
@@ -295,7 +297,7 @@ export const SCENARIOS: ScenarioDef[] = [
     ballsRemaining: 12,
     wicketsLeft: 5,
     bowlingFocus: 'mixed',
-    difficultyLabel: 'Club',
+    difficultyLabel: 'Easy',
   },
   {
     id: 'final_wicket',
@@ -309,17 +311,26 @@ export const SCENARIOS: ScenarioDef[] = [
     ballsRemaining: 6,
     wicketsLeft: 1,
     bowlingFocus: 'mixed',
-    difficultyLabel: 'Legend',
+    difficultyLabel: 'Hard',
   },
 ];
 
 export const DEFAULT_SETTINGS: SettingsState = {
   handedness: 'RHB',
-  difficulty: 'pro',
+  difficulty: 'medium',
   showBounceRing: true,
   soundEnabled: true,
   crowdEnabled: true,
   controlMode: 'swipe',
+  cinematicsEnabled: true,
+  commentaryEnabled: true,
+  commentaryVolume: 0.9,
+  crowdVolume: 0.55,
+  paEnabled: true,
+  paVolume: 0.45,
+  musicEnabled: true,
+  musicVolume: 0.35,
+  graphicsQuality: 'auto',
 };
 
 export const DEFAULT_STATS: SavedStats = {
@@ -347,7 +358,12 @@ export function loadSettings(): SettingsState {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<SettingsState>;
       const mode = parsed.controlMode === 'camera' ? 'camera' : 'swipe';
-      return { ...DEFAULT_SETTINGS, ...parsed, controlMode: mode };
+      const difficulty = normalizeDifficulty(parsed.difficulty);
+      const validQualities: GraphicsQualityPreference[] = ['auto', 'low', 'medium', 'high', 'ultra'];
+      const graphicsQuality = validQualities.includes(parsed.graphicsQuality as GraphicsQualityPreference)
+        ? (parsed.graphicsQuality as GraphicsQualityPreference)
+        : DEFAULT_SETTINGS.graphicsQuality;
+      return { ...DEFAULT_SETTINGS, ...parsed, difficulty, controlMode: mode, graphicsQuality };
     }
     // One-time migration from v1: preserve user preferences, reset controlMode to Touch ('swipe')
     const legacyRaw = localStorage.getItem(LEGACY_SETTINGS_KEY);
@@ -356,10 +372,7 @@ export function loadSettings(): SettingsState {
       return {
         ...DEFAULT_SETTINGS,
         handedness: legacy.handedness === 'LHB' ? 'LHB' : 'RHB',
-        difficulty:
-          legacy.difficulty === 'club' || legacy.difficulty === 'pro' || legacy.difficulty === 'legend'
-            ? legacy.difficulty
-            : DEFAULT_SETTINGS.difficulty,
+        difficulty: normalizeDifficulty(legacy.difficulty),
         showBounceRing:
           typeof legacy.showBounceRing === 'boolean' ? legacy.showBounceRing : DEFAULT_SETTINGS.showBounceRing,
         soundEnabled:

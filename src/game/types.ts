@@ -4,11 +4,15 @@ export type ScreenState = 'MENU' | 'SETUP' | 'PLAYING' | 'TOURNAMENT' | 'RESULTS
 
 export type Handedness = 'RHB' | 'LHB';
 
-export type Difficulty = 'club' | 'pro' | 'legend';
+export type Difficulty = 'easy' | 'medium' | 'hard' | 'expert';
 
 export type InningsRole = 'batting' | 'bowling';
 
 export type ControlMode = 'camera' | 'swipe';
+
+export type GraphicsQualityTier = 'low' | 'medium' | 'high' | 'ultra';
+
+export type GraphicsQualityPreference = 'auto' | GraphicsQualityTier;
 
 export type ShotZone =
   | 'front_off'
@@ -78,7 +82,7 @@ export interface StadiumDef {
   swingFactor: number;
   spinFactor: number;
   outfieldSpeed: number;
-  ambientTone: 'warm' | 'day' | 'cool' | 'sunset' | 'dusk';
+  ambientTone: 'warm' | 'day' | 'cloudy' | 'cool' | 'sunset' | 'dusk';
 }
 
 export interface TeamDef {
@@ -203,6 +207,10 @@ export interface MatchConfig {
   netsFilter?: 'mixed' | 'fast' | 'spin';
   scenarioId?: string;
   fieldPreset: FieldPresetId;
+  /** When true, Quick Match resolves a fair coin toss automatically at match start instead of interactive manual toss. */
+  autoToss?: boolean;
+  tournamentFormatId?: TournamentFormatId;
+  isTournamentFinal?: boolean;
 }
 
 export interface SettingsState {
@@ -213,6 +221,15 @@ export interface SettingsState {
   crowdEnabled: boolean;
   controlMode: ControlMode;
   cameraInvertX?: boolean;
+  cinematicsEnabled?: boolean;
+  commentaryEnabled?: boolean;
+  commentaryVolume?: number;
+  crowdVolume?: number;
+  paEnabled?: boolean;
+  paVolume?: number;
+  musicEnabled?: boolean;
+  musicVolume?: number;
+  graphicsQuality?: GraphicsQualityPreference;
 }
 
 export interface SavedStats {
@@ -436,6 +453,7 @@ export interface InningsBreakSnapshot {
 export interface SavedInProgressMatch {
   version: number;
   savedAt: number;
+  matchId?: string;
   tournamentId?: string;
   fixtureId?: string;
   config: MatchConfig;

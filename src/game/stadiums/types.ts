@@ -25,6 +25,7 @@ export interface BuiltStadiumArchitecture {
   crowdUniforms: CrowdUniformHandle[];
   floodGlowMaterials: THREE.MeshBasicMaterial[];
   haloSprites: THREE.Sprite[];
+  beamMeshes?: THREE.Mesh[];
   stats: {
     meshCount: number;
     instancedMeshCount: number;
@@ -43,4 +44,7 @@ export interface StadiumBuildContext {
   isNightLike: boolean;
   floodlightColor: string;
   floodHaloOpacity: number;
+  volumetricBeams?: boolean;
+  homeTeamHex?: string;
+  awayTeamHex?: string;
 }

@@ -48,6 +48,7 @@ interface MenuViewProps {
   opponentTeamId: string;
   overs: number;
   startRole: InningsRole;
+  autoToss?: boolean;
   twoInnings: boolean;
   fieldPreset: FieldPresetId;
   onChangeStadium: (id: StadiumId) => void;
@@ -55,6 +56,7 @@ interface MenuViewProps {
   onChangeOpponentTeam: (id: string) => void;
   onChangeOvers: (ov: number) => void;
   onChangeStartRole: (role: InningsRole) => void;
+  onChangeAutoToss?: (v: boolean) => void;
   onChangeTwoInnings: (v: boolean) => void;
   onChangeFieldPreset: (fp: FieldPresetId) => void;
   savedActiveMatch: SavedInProgressMatch | null;
@@ -183,6 +185,7 @@ export function MenuView({
   opponentTeamId,
   overs,
   startRole,
+  autoToss,
   twoInnings,
   fieldPreset,
   onChangeStadium,
@@ -190,6 +193,7 @@ export function MenuView({
   onChangeOpponentTeam,
   onChangeOvers,
   onChangeStartRole,
+  onChangeAutoToss,
   onChangeTwoInnings,
   onChangeFieldPreset,
   savedActiveMatch,
@@ -361,6 +365,7 @@ export function MenuView({
       {/* LIVE 3D STADIUM & EXISTING REAL CRICKET PLAYER MODEL (UNTOUCHED) */}
       <HomeHero3D
         stadiumId={stadiumId}
+        graphicsQuality={settings.graphicsQuality}
         fallbackImage={activeStadium.image}
         onReady={handleHeroReady}
       />
@@ -382,7 +387,7 @@ export function MenuView({
       {/* FOREGROUND UI LAYER */}
       <div className="relative z-10 h-full w-full max-w-5xl mx-auto flex flex-col justify-between">
         {/* TOP BROADCAST PROFILE & CURRENCY BAR */}
-        <header className="pt-safe-home px-safe-home flex items-start justify-between gap-2 shrink-0">
+        <header className="relative z-20 pointer-events-auto pt-safe-home px-safe-home flex items-start justify-between gap-2 shrink-0">
           <button
             type="button"
             {...fastTap(() => handleNavClick('stats'))}
@@ -416,7 +421,7 @@ export function MenuView({
           </button>
 
           {/* Right cluster: Coins, Diamonds & Settings */}
-          <div className="flex flex-col items-end gap-1.5 shrink-0">
+          <div className="relative z-20 pointer-events-auto flex flex-col items-end gap-1.5 shrink-0">
             <div className="flex items-center gap-1.5">
               <div
                 title="Career Coins earned from runs, fours, sixes & wins"
@@ -445,14 +450,17 @@ export function MenuView({
 
             <button
               type="button"
-              {...fastTap(() => {
-                soundEngine.playClick();
-                onOpenSettings();
-              })}
+              {...fastTap(
+                () => {
+                  soundEngine.playClick();
+                  onOpenSettings();
+                },
+                { stopPropagation: true, preventDefault: true }
+              )}
               aria-label="Open Settings"
-              className="ng-glass w-11 h-11 rounded-xl flex items-center justify-center text-slate-100 hover:border-[#F5C542]/60 hover:text-[#F5C542] active:scale-95 transition-all cursor-pointer"
+              className="ng-glass relative z-30 pointer-events-auto touch-manipulation w-11 h-11 min-w-[44px] min-h-[44px] shrink-0 rounded-xl flex items-center justify-center text-slate-100 hover:border-[#F5C542]/60 hover:text-[#F5C542] active:brightness-125 transition-[border-color,color,filter] cursor-pointer"
             >
-              <Settings className="w-5 h-5" />
+              <Settings className="w-5 h-5 pointer-events-none" />
             </button>
           </div>
         </header>
@@ -674,6 +682,7 @@ export function MenuView({
           opponentTeamId={opponentTeamId}
           overs={overs}
           startRole={startRole}
+          autoToss={autoToss}
           twoInnings={twoInnings}
           fieldPreset={fieldPreset}
           savedMatch={hasSavedQuickMatch ? savedActiveMatch : null}
@@ -681,11 +690,13 @@ export function MenuView({
             setModal(null);
             onResumeQuickMatch();
           }}
+          onDiscardSavedMatch={onDiscardSavedQuickMatch}
           onChangeStadium={onChangeStadium}
           onChangePlayerTeam={onChangePlayerTeam}
           onChangeOpponentTeam={onChangeOpponentTeam}
           onChangeOvers={onChangeOvers}
           onChangeStartRole={onChangeStartRole}
+          onChangeAutoToss={onChangeAutoToss}
           onChangeTwoInnings={onChangeTwoInnings}
           onChangeFieldPreset={onChangeFieldPreset}
           onUpdateSettings={onUpdateSettings}

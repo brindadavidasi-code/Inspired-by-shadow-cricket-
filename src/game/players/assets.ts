@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createSoftContactShadowTexture } from '../graphicsQuality';
 
 /**
  * Shared procedural stylized PBR textures, sculpted anatomical geometries, and polished
@@ -889,13 +890,28 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
     polygonOffset: true,
     polygonOffsetFactor: -2,
   });
-  const defaultWillowMat = new THREE.MeshStandardMaterial({ color: '#E6C289', roughness: 0.36, metalness: 0.02 });
-  const defaultSkinMat = new THREE.MeshStandardMaterial({ color: SKIN_TONES[0], roughness: 0.56, metalness: 0.01 });
+  const defaultWillowMat = new THREE.MeshStandardMaterial({
+    color: '#E6C289',
+    roughness: 0.34,
+    metalness: 0.02,
+    envMapIntensity: 0.55,
+  });
+  const defaultSkinMat = new THREE.MeshStandardMaterial({
+    color: SKIN_TONES[0],
+    roughness: 0.54,
+    metalness: 0.0,
+    envMapIntensity: 0.28,
+  });
+  const softContactShadowTex = createSoftContactShadowTexture();
   const defaultShadowMat = new THREE.MeshBasicMaterial({
-    color: '#060B14',
+    color: softContactShadowTex ? '#FFFFFF' : '#060B14',
+    map: softContactShadowTex ?? undefined,
     transparent: true,
-    opacity: 0.40,
+    opacity: softContactShadowTex ? 0.56 : 0.34,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
   });
 
   const skinMatCache = new Map<string, THREE.MeshStandardMaterial>([[SKIN_TONES[0], defaultSkinMat]]);
@@ -906,7 +922,12 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
   const getSkinMaterial = (tone: string) => {
     let mat = skinMatCache.get(tone);
     if (!mat) {
-      mat = new THREE.MeshStandardMaterial({ color: tone, roughness: 0.56, metalness: 0.01 });
+      mat = new THREE.MeshStandardMaterial({
+        color: tone,
+        roughness: 0.54,
+        metalness: 0.0,
+        envMapIntensity: 0.28,
+      });
       skinMatCache.set(tone, mat);
     }
     return mat;
@@ -915,7 +936,12 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
   const getHairMaterial = (color: string) => {
     let mat = hairMatCache.get(color);
     if (!mat) {
-      mat = new THREE.MeshStandardMaterial({ color, roughness: 0.72, metalness: 0.04 });
+      mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.72,
+        metalness: 0.04,
+        envMapIntensity: 0.22,
+      });
       hairMatCache.set(color, mat);
     }
     return mat;
@@ -925,7 +951,12 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
     if (!tex) return defaultWillowMat;
     let mat = willowMatCache.get(tex.uuid);
     if (!mat) {
-      mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.36, metalness: 0.02 });
+      mat = new THREE.MeshStandardMaterial({
+        map: tex,
+        roughness: 0.34,
+        metalness: 0.02,
+        envMapIntensity: 0.55,
+      });
       willowMatCache.set(tex.uuid, mat);
     }
     return mat;
@@ -974,7 +1005,7 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
 
   const allTextures = [
     fabricNormalTex, padNormalTex, faceCleanTex, faceBeardTex,
-    jerseyFrontTex, umpireFrontTex, shoeTex, batNgTex,
+    jerseyFrontTex, umpireFrontTex, shoeTex, batNgTex, softContactShadowTex,
   ].filter((t): t is THREE.CanvasTexture => t !== null);
 
   const dispose = () => {

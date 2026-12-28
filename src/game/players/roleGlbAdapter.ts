@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader, type GLTF } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { enhancePlayerGlbMaterial } from '../graphicsQuality';
 import type { SharedPlayerAssets } from './assets';
 import { buildCricketPlayer, deriveAccentColor } from './cricketPlayerRig';
 import type { CricketSkeleton, PlayerBuildOptions, PlayerMaterials } from './types';
@@ -329,6 +330,7 @@ function getOrCreateRecoloredKitMaterial(
   if (cached) return cached.mat;
 
   const cloned = sourceMat.clone();
+  enhancePlayerGlbMaterial(cloned, 4);
   let ownedTex: THREE.Texture | null = null;
 
   if (isTexturedKit) {
@@ -566,12 +568,9 @@ export function createHybridRoleRig(
     typeof fetch === 'function';
 
   if (shouldLoadGlb) {
-    // Prevent old procedural models from flashing and popping into the new GLB
-    // during async load across all GLB-backed roles (restored only on load failure).
-    const hideFallbackWhileLoading = true;
-    if (hideFallbackWhileLoading) {
-      fallbackContainer.visible = false;
-    }
+    // Keep the procedural fallback visible until the GLB finishes loading and swaps atomically
+    // so slow networks or mobile devices never display an empty pitch with missing players.
+    const hideFallbackWhileLoading = false;
 
     acquiredCache = true;
     acquireCachedGltf(url)
@@ -581,27 +580,31 @@ export function createHybridRoleRig(
         const clonedScene = SkeletonUtils.clone(gltf.scene) as THREE.Group;
         const extractedSkeleton = extractSkeleton(clonedScene);
         if (!extractedSkeleton) {
-          if (hideFallbackWhileLoading) fallbackContainer.visible = true;
+          fallbackContainer.visible = true;
           return;
         }
 
-        // Configure shadows and record original kit materials for safe per-team recoloring
+        // Configure shadows, prevent SkinnedMesh bind-pose frustum culling pop-out,
+        // and record original kit materials for safe per-team recoloring.
         clonedScene.traverse((obj) => {
           if (obj instanceof THREE.Mesh || obj instanceof THREE.SkinnedMesh) {
+            obj.frustumCulled = false;
             const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
             const matName = mat?.name ?? '';
             const isDecal = matName === 'mat_badge_ng' || matName === 'mat_cricket_bat_decal';
             obj.castShadow = !isDecal;
             obj.receiveShadow = !isDecal;
 
-            if (
-              role !== 'umpire' &&
-              mat instanceof THREE.MeshStandardMaterial &&
-              (TEXTURED_KIT_MATS.has(matName) ||
-                PRIMARY_SOLID_MATS.has(matName) ||
-                ACCENT_SOLID_MATS.has(matName))
-            ) {
-              glbOriginalMatByMesh.set(obj, mat);
+            if (mat instanceof THREE.MeshStandardMaterial) {
+              enhancePlayerGlbMaterial(mat, 4);
+              if (
+                role !== 'umpire' &&
+                (TEXTURED_KIT_MATS.has(matName) ||
+                  PRIMARY_SOLID_MATS.has(matName) ||
+                  ACCENT_SOLID_MATS.has(matName))
+              ) {
+                glbOriginalMatByMesh.set(obj, mat);
+              }
             }
           }
         });
@@ -652,8 +655,8 @@ export function createHybridRoleRig(
         opts.onGlbLoaded?.(rig);
       })
       .catch(() => {
-        // Restore instant procedural fallback only if GLB fails to load
-        if (!disposed && hideFallbackWhileLoading) {
+        // Keep instant procedural fallback visible if GLB fails to load
+        if (!disposed) {
           fallbackContainer.visible = true;
         }
       });

@@ -1,14 +1,32 @@
 import { formatOvers, getTeam } from './data';
 import type {
   BallRecord,
+  GameMode,
   InningsRole,
   SavedInProgressMatch,
   TournamentFixture,
   TournamentState,
 } from './types';
 
+// Legacy shared key kept solely for backward-compatible migration.
 export const ACTIVE_MATCH_STORAGE_KEY = 'nextgen_cricket_active_match_v1';
+
+// Isolated per-mode storage namespaces so modes never overwrite or clear each other.
+export const QUICK_MATCH_STORAGE_KEY = 'nextgen_cricket_quick_match_v1';
+export const TOURNAMENT_MATCH_STORAGE_KEY = 'nextgen_cricket_tournament_match_v1';
+export const PRACTICE_SESSION_STORAGE_KEY = 'nextgen_cricket_practice_session_v1';
+
 export const ACTIVE_MATCH_SCHEMA_VERSION = 1;
+export const PRACTICE_SESSION_SCHEMA_VERSION = 1;
+
+export interface PracticeSessionState {
+  version: number;
+  updatedAt: number;
+  filter: 'mixed' | 'fast' | 'spin';
+  role: InningsRole;
+  ballsFaced: number;
+  sweetSpots: number;
+}
 
 export interface MatchResumeDisplay {
   teamAId: string;
@@ -56,9 +74,20 @@ function getDefaultStorage(): Storage | null {
   return null;
 }
 
+export function createMatchId(mode: GameMode): string {
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `${mode}_${Date.now()}_${rand}`;
+}
+
+export function getStorageKeyForMode(mode: GameMode): string | null {
+  if (mode === 'quick') return QUICK_MATCH_STORAGE_KEY;
+  if (mode === 'tournament') return TOURNAMENT_MATCH_STORAGE_KEY;
+  return null;
+}
+
 export function hasMatchMeaningfulProgress(snap: SavedInProgressMatch): boolean {
   if (!snap || !snap.inningsState) return false;
-  if (snap.config.mode === 'nets') return false;
+  if (snap.config.mode === 'nets' || snap.config.mode === 'scenario') return false;
   return (
     snap.inningsNum === 2 ||
     snap.inningsBreak !== null ||
@@ -76,7 +105,7 @@ export function isValidSavedInProgressMatch(raw: unknown): raw is SavedInProgres
   const s = raw as Partial<SavedInProgressMatch>;
   if (s.version !== ACTIVE_MATCH_SCHEMA_VERSION) return false;
   if (!s.config || typeof s.config !== 'object') return false;
-  if (s.config.mode === 'nets') return false;
+  if (s.config.mode === 'nets' || s.config.mode === 'scenario') return false;
   if (s.inningsNum !== 1 && s.inningsNum !== 2) return false;
   if (s.role !== 'batting' && s.role !== 'bowling') return false;
   if (!s.inningsState || typeof s.inningsState !== 'object') return false;
@@ -93,29 +122,13 @@ export function serializeInProgressMatch(snap: SavedInProgressMatch): string {
     ...snap,
     version: ACTIVE_MATCH_SCHEMA_VERSION,
     savedAt: snap.savedAt || Date.now(),
+    matchId: snap.matchId || createMatchId(snap.config.mode),
   });
 }
 
-export function saveInProgressMatch(
-  snap: SavedInProgressMatch,
-  storage: Storage | null = getDefaultStorage()
-): boolean {
-  if (!storage || !isValidSavedInProgressMatch(snap)) return false;
+function parseSavedMatch(raw: string | null): SavedInProgressMatch | null {
+  if (!raw) return null;
   try {
-    storage.setItem(ACTIVE_MATCH_STORAGE_KEY, serializeInProgressMatch(snap));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-export function loadInProgressMatch(
-  storage: Storage | null = getDefaultStorage()
-): SavedInProgressMatch | null {
-  if (!storage) return null;
-  try {
-    const raw = storage.getItem(ACTIVE_MATCH_STORAGE_KEY);
-    if (!raw) return null;
     const parsed: unknown = JSON.parse(raw);
     if (!isValidSavedInProgressMatch(parsed)) return null;
     return parsed;
@@ -124,11 +137,215 @@ export function loadInProgressMatch(
   }
 }
 
-export function clearInProgressMatch(
+function saveMatchForMode(
+  snap: SavedInProgressMatch,
+  expectedMode: 'quick' | 'tournament',
+  storage: Storage | null
+): boolean {
+  if (!storage || !isValidSavedInProgressMatch(snap)) return false;
+  if (snap.config.mode !== expectedMode) return false;
+  const key = getStorageKeyForMode(expectedMode);
+  if (!key) return false;
+  try {
+    storage.setItem(key, serializeInProgressMatch(snap));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function loadMatchForMode(
+  expectedMode: 'quick' | 'tournament',
+  storage: Storage | null
+): SavedInProgressMatch | null {
+  if (!storage) return null;
+  const key = getStorageKeyForMode(expectedMode);
+  if (!key) return null;
+  try {
+    const direct = parseSavedMatch(storage.getItem(key));
+    if (direct && direct.config.mode === expectedMode) {
+      return direct;
+    }
+    // One-time safe migration from legacy shared storage key if it holds this mode.
+    const legacy = parseSavedMatch(storage.getItem(ACTIVE_MATCH_STORAGE_KEY));
+    if (legacy && legacy.config.mode === expectedMode) {
+      try {
+        storage.setItem(key, serializeInProgressMatch(legacy));
+        storage.removeItem(ACTIVE_MATCH_STORAGE_KEY);
+      } catch {
+        // Still return migrated data in memory even if write fails.
+      }
+      return legacy;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function clearMatchForMode(
+  expectedMode: 'quick' | 'tournament',
+  storage: Storage | null
+): void {
+  if (!storage) return;
+  const key = getStorageKeyForMode(expectedMode);
+  if (!key) return;
+  try {
+    storage.removeItem(key);
+    // Only remove legacy key if it stores a match belonging to this exact mode.
+    const legacy = parseSavedMatch(storage.getItem(ACTIVE_MATCH_STORAGE_KEY));
+    if (legacy && legacy.config.mode === expectedMode) {
+      storage.removeItem(ACTIVE_MATCH_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage removal errors
+  }
+}
+
+// --- Explicit Mode-Isolated Quick Match Persistence ---
+export function saveQuickMatch(
+  snap: SavedInProgressMatch,
+  storage: Storage | null = getDefaultStorage()
+): boolean {
+  return saveMatchForMode(snap, 'quick', storage);
+}
+
+export function loadQuickMatch(
+  storage: Storage | null = getDefaultStorage()
+): SavedInProgressMatch | null {
+  return loadMatchForMode('quick', storage);
+}
+
+export function clearQuickMatch(
+  storage: Storage | null = getDefaultStorage()
+): void {
+  clearMatchForMode('quick', storage);
+}
+
+// --- Explicit Mode-Isolated Tournament Match Persistence ---
+export function saveTournamentMatch(
+  snap: SavedInProgressMatch,
+  storage: Storage | null = getDefaultStorage()
+): boolean {
+  return saveMatchForMode(snap, 'tournament', storage);
+}
+
+export function loadTournamentMatch(
+  storage: Storage | null = getDefaultStorage()
+): SavedInProgressMatch | null {
+  return loadMatchForMode('tournament', storage);
+}
+
+export function clearTournamentMatch(
+  storage: Storage | null = getDefaultStorage()
+): void {
+  clearMatchForMode('tournament', storage);
+}
+
+// --- Independent Practice Mode Session Persistence (never touches match saves) ---
+export function savePracticeSessionState(
+  state: Omit<PracticeSessionState, 'version' | 'updatedAt'> & { updatedAt?: number },
+  storage: Storage | null = getDefaultStorage()
+): boolean {
+  if (!storage) return false;
+  try {
+    const payload: PracticeSessionState = {
+      version: PRACTICE_SESSION_SCHEMA_VERSION,
+      updatedAt: state.updatedAt ?? Date.now(),
+      filter: state.filter,
+      role: state.role,
+      ballsFaced: Math.max(0, Math.floor(state.ballsFaced)),
+      sweetSpots: Math.max(0, Math.floor(state.sweetSpots)),
+    };
+    storage.setItem(PRACTICE_SESSION_STORAGE_KEY, JSON.stringify(payload));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function loadPracticeSessionState(
+  storage: Storage | null = getDefaultStorage()
+): PracticeSessionState | null {
+  if (!storage) return null;
+  try {
+    const raw = storage.getItem(PRACTICE_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<PracticeSessionState>;
+    if (parsed.version !== PRACTICE_SESSION_SCHEMA_VERSION) return null;
+    if (parsed.filter !== 'mixed' && parsed.filter !== 'fast' && parsed.filter !== 'spin') {
+      return null;
+    }
+    if (parsed.role !== 'batting' && parsed.role !== 'bowling') return null;
+    return {
+      version: PRACTICE_SESSION_SCHEMA_VERSION,
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+      filter: parsed.filter,
+      role: parsed.role,
+      ballsFaced: typeof parsed.ballsFaced === 'number' ? parsed.ballsFaced : 0,
+      sweetSpots: typeof parsed.sweetSpots === 'number' ? parsed.sweetSpots : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function clearPracticeSessionState(
   storage: Storage | null = getDefaultStorage()
 ): void {
   if (!storage) return;
   try {
+    storage.removeItem(PRACTICE_SESSION_STORAGE_KEY);
+  } catch {
+    // Ignore storage removal errors
+  }
+}
+
+// --- Mode-Routed Compatible Wrappers ---
+export function saveInProgressMatch(
+  snap: SavedInProgressMatch,
+  storage: Storage | null = getDefaultStorage()
+): boolean {
+  if (!storage || !isValidSavedInProgressMatch(snap)) return false;
+  if (snap.config.mode === 'quick') {
+    return saveQuickMatch(snap, storage);
+  }
+  if (snap.config.mode === 'tournament') {
+    return saveTournamentMatch(snap, storage);
+  }
+  return false;
+}
+
+export function loadInProgressMatch(
+  storage: Storage | null = getDefaultStorage(),
+  mode?: 'quick' | 'tournament'
+): SavedInProgressMatch | null {
+  if (!storage) return null;
+  if (mode === 'quick') return loadQuickMatch(storage);
+  if (mode === 'tournament') return loadTournamentMatch(storage);
+  return (
+    loadTournamentMatch(storage) ??
+    loadQuickMatch(storage) ??
+    parseSavedMatch(storage.getItem(ACTIVE_MATCH_STORAGE_KEY))
+  );
+}
+
+export function clearInProgressMatch(
+  storage: Storage | null = getDefaultStorage(),
+  mode?: 'quick' | 'tournament'
+): void {
+  if (!storage) return;
+  if (mode === 'quick') {
+    clearQuickMatch(storage);
+    return;
+  }
+  if (mode === 'tournament') {
+    clearTournamentMatch(storage);
+    return;
+  }
+  try {
+    storage.removeItem(QUICK_MATCH_STORAGE_KEY);
+    storage.removeItem(TOURNAMENT_MATCH_STORAGE_KEY);
     storage.removeItem(ACTIVE_MATCH_STORAGE_KEY);
   } catch {
     // Ignore storage removal errors

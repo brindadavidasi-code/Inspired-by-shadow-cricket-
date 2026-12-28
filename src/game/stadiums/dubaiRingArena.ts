@@ -3,6 +3,7 @@ import {
   countGroupDrawStats,
   createBoundaryPerimeter,
   createCrowdAtlasTexture,
+  createFieldDugoutsAndBroadcast,
   createGlassFacadeTexture,
   createHaloSpriteTexture,
   createInstancedCrowdFromBands,
@@ -32,11 +33,13 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
   const tracker = createResourceTracker();
   const group = new THREE.Group();
   const haloSprites: THREE.Sprite[] = [];
+  const beamMeshes: THREE.Mesh[] = [];
   const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
 
   // Sleek dark-navy & cyan-lime boundary cushions
   group.add(
-    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#38BDF8', '#78FF06', 56, '#E2E8F0', true)
+    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#38BDF8', '#78FF06', 56, '#E2E8F0', true),
+    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex)
   );
 
   // Venue-specific textures
@@ -342,6 +345,7 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
     crowdUniforms: [crowd.uniforms],
     floodGlowMaterials,
     haloSprites,
+    beamMeshes,
     stats: {
       meshCount: drawStats.meshCount,
       instancedMeshCount: drawStats.instancedMeshCount,

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createBrushedSteelPbrMaps, createConcretePbrMaps } from '../graphicsQuality';
 import type { CrowdUniformHandle } from './types';
 
 /**
@@ -372,12 +373,15 @@ export function createCrowdAtlasTexture(
     // Ambient occlusion shadow band behind seated/standing rows
     ctx.fillStyle = 'rgba(4,8,16,0.44)';
     ctx.fillRect(0, rowBaseY, w, rowH * 0.24);
+    const blockSeedColor = shirtPalette[Math.floor(rand() * shirtPalette.length)];
+    const rowDensity = 0.80 + rand() * 0.14;
 
     for (let x = 3; x < w; x += 6) {
       if (x % 128 < 13) continue;
-      if (rand() < 0.15) continue;
-      const sx = x + (rand() - 0.5) * 1.8;
-      const sy = rowBaseY + rowH * 0.56 + (rand() - 0.5) * 2.0;
+      const inSupporterBlock = ((x + row * 19) % 256) > 88 && ((x + row * 19) % 256) < 142;
+      if (rand() > rowDensity) continue;
+      const sx = x + (rand() - 0.5) * 2.1;
+      const sy = rowBaseY + rowH * 0.56 + (rand() - 0.5) * 2.2;
 
       // Grounded torso shadow + rounded shoulders
       ctx.fillStyle = 'rgba(4,8,16,0.36)';
@@ -385,20 +389,25 @@ export function createCrowdAtlasTexture(
       ctx.ellipse(sx, sy + 2.2, 3.0, Math.max(3.6, rowH * 0.27), 0, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = shirtPalette[Math.floor(rand() * shirtPalette.length)];
-      ctx.globalAlpha = 0.62 + rand() * 0.34;
+      // Cluster supporter colors subtly inside bays so stands feel organically populated
+      const shirtHex =
+        inSupporterBlock && rand() < 0.52
+          ? blockSeedColor
+          : shirtPalette[Math.floor(rand() * shirtPalette.length)];
+      ctx.fillStyle = shirtHex;
+      ctx.globalAlpha = 0.58 + rand() * 0.36;
       ctx.beginPath();
       ctx.ellipse(sx, sy + 1.6, 2.7, Math.max(3.2, rowH * 0.23), 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Natural head circle + occasional sunlit cap/hair
       ctx.fillStyle = skinTones[Math.floor(rand() * skinTones.length)];
-      ctx.globalAlpha = 0.8 + rand() * 0.18;
+      ctx.globalAlpha = 0.78 + rand() * 0.2;
       ctx.beginPath();
       ctx.arc(sx, sy - Math.max(2.6, rowH * 0.16), 1.45, 0, Math.PI * 2);
       ctx.fill();
 
-      if (rand() > 0.64) {
+      if (rand() > 0.62) {
         ctx.fillStyle = rand() > 0.45 ? '#1E293B' : shirtPalette[Math.floor(rand() * shirtPalette.length)];
         ctx.beginPath();
         ctx.arc(sx, sy - Math.max(3.0, rowH * 0.19), 1.35, Math.PI, 0);
@@ -1030,6 +1039,24 @@ function createMountainRockTexture(): THREE.CanvasTexture {
 
 export type MastStyle = 'monopole' | 'curved_lords' | 'lattice_classic' | 'hex_modern';
 
+function createVolumetricBeamTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 128;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createLinearGradient(0, 0, 0, 128);
+  g.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
+  g.addColorStop(0.28, 'rgba(230, 244, 255, 0.42)');
+  g.addColorStop(0.72, 'rgba(210, 234, 255, 0.12)');
+  g.addColorStop(1, 'rgba(200, 228, 255, 0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 128);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createFloodlightMast(
   x: number,
   z: number,
@@ -1043,20 +1070,52 @@ export function createFloodlightMast(
   haloOpacity: number,
   towerHex = '#64748B',
   headHex = '#1E293B',
-  headScale = 1
+  headScale = 1,
+  beamMeshesOut?: THREE.Mesh[],
+  volumetricBeams = true
 ): THREE.Group {
   const tower = new THREE.Group();
   tower.position.set(x, 0, z);
   tower.lookAt(0, 0, 0);
 
+  const mastConcretePbr = createConcretePbrMaps(2, 2, 1);
+  const mastSteelPbr = createBrushedSteelPbrMaps(2, 1, 5);
+  tracker.trackTex(mastConcretePbr.normalMap);
+  tracker.trackTex(mastConcretePbr.roughnessMap);
+  tracker.trackTex(mastSteelPbr.normalMap);
+  tracker.trackTex(mastSteelPbr.roughnessMap);
+
   const concreteMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#334155', roughness: 0.88, metalness: 0.08 })
+    new THREE.MeshStandardMaterial({
+      color: '#475569',
+      normalMap: mastConcretePbr.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: mastConcretePbr.roughnessMap,
+      roughness: 0.90,
+      metalness: 0.06,
+    })
   );
   const steelMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: towerHex, metalness: 0.72, roughness: 0.34 })
+    new THREE.MeshStandardMaterial({
+      color: towerHex,
+      normalMap: mastSteelPbr.normalMap,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughnessMap: mastSteelPbr.roughnessMap,
+      metalness: 0.72,
+      roughness: 0.42,
+      envMapIntensity: 0.85,
+    })
   );
   const darkMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: headHex, metalness: 0.62, roughness: 0.44 })
+    new THREE.MeshStandardMaterial({
+      color: headHex,
+      normalMap: mastSteelPbr.normalMap,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      roughnessMap: mastSteelPbr.roughnessMap,
+      metalness: 0.62,
+      roughness: 0.48,
+      envMapIntensity: 0.65,
+    })
   );
 
   // Concrete plinth anchored at y = 0
@@ -1181,7 +1240,186 @@ export function createFloodlightMast(
   tower.add(halo);
   haloSpritesOut.push(halo);
 
+  // Subtle volumetric light cone radiating downward toward center square on dusk/night/overcast matches
+  if (haloOpacity >= 0.20) {
+    const beamTex = tracker.trackTex(createVolumetricBeamTexture());
+    const beamAlpha = Math.min(0.055, Math.max(0.015, haloOpacity * 0.11));
+    const beamMat = tracker.trackMat(
+      new THREE.MeshBasicMaterial({
+        map: beamTex,
+        color: glowMat.color,
+        transparent: true,
+        opacity: beamAlpha,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+        fog: false,
+      })
+    );
+    const beamConeGeo = tracker.trackGeo(new THREE.CylinderGeometry(2.8 * headScale, 13.5 * headScale, 44, 14, 1, true));
+    beamConeGeo.translate(0, -22, 0);
+    const beam = new THREE.Mesh(beamConeGeo, beamMat);
+    beam.position.set(0, headY - 0.6, headZ + 1.2);
+    beam.rotation.x = 1.08;
+    beam.visible = volumetricBeams;
+    tower.add(beam);
+    if (beamMeshesOut) beamMeshesOut.push(beam);
+  }
+
   return tower;
+}
+
+/**
+ * Adds two authentic team dugout shelters on the East/West boundary flanks (r = 62.6m)
+ * plus four compact broadcast tripod TV cameras positioned safely outside the boundary rope.
+ */
+export function createFieldDugoutsAndBroadcast(
+  tracker: ResourceTracker,
+  maxAniso: number,
+  homeTeamHex = '#1D4ED8',
+  awayTeamHex = '#EAB308'
+): THREE.Group {
+  const root = new THREE.Group();
+  const concretePbr = createConcretePbrMaps(Math.min(4, maxAniso), 4, 2);
+  const steelPbr = createBrushedSteelPbrMaps(Math.min(4, maxAniso), 2, 2);
+  tracker.trackTex(concretePbr.normalMap);
+  tracker.trackTex(concretePbr.roughnessMap);
+  tracker.trackTex(steelPbr.normalMap);
+  tracker.trackTex(steelPbr.roughnessMap);
+
+  const deckMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#1E293B',
+      normalMap: concretePbr.normalMap,
+      roughnessMap: concretePbr.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.08,
+    })
+  );
+  const frameMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#475569',
+      normalMap: steelPbr.normalMap,
+      roughnessMap: steelPbr.roughnessMap,
+      roughness: 0.36,
+      metalness: 0.72,
+    })
+  );
+  const canopyMat = tracker.trackMat(
+    new THREE.MeshPhysicalMaterial({
+      color: '#93C5FD',
+      transparent: true,
+      opacity: 0.42,
+      roughness: 0.14,
+      metalness: 0.08,
+      clearcoat: 0.85,
+      side: THREE.DoubleSide,
+    })
+  );
+  const trimWhiteMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#F1F5F9', roughness: 0.42, metalness: 0.15 })
+  );
+
+  // Shared dugout geometries
+  const padGeo = tracker.trackGeo(new THREE.BoxGeometry(6.8, 0.14, 2.2));
+  const postGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 2.15, 6));
+  const roofGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.16, 1.16, 6.7, 10, 1, true, Math.PI * 0.22, Math.PI * 0.68));
+  roofGeo.rotateZ(Math.PI / 2);
+  const backPanelGeo = tracker.trackGeo(new THREE.BoxGeometry(6.5, 1.55, 0.08));
+  const seatBaseGeo = tracker.trackGeo(new THREE.BoxGeometry(0.54, 0.16, 0.50));
+  const seatBackGeo = tracker.trackGeo(new THREE.BoxGeometry(0.52, 0.68, 0.12));
+
+  const dugouts: Array<{ theta: number; hex: string }> = [
+    { theta: 1.48, hex: homeTeamHex },
+    { theta: -1.48, hex: awayTeamHex },
+  ];
+
+  for (const d of dugouts) {
+    const shelter = new THREE.Group();
+    const r = 62.65;
+    shelter.position.set(Math.sin(d.theta) * r, 0, -Math.cos(d.theta) * r);
+    shelter.lookAt(0, 0, 0);
+
+    const pad = new THREE.Mesh(padGeo, deckMat);
+    pad.position.y = 0.07;
+    shelter.add(pad);
+
+    for (const px of [-3.2, 0, 3.2]) {
+      const post = new THREE.Mesh(postGeo, frameMat);
+      post.position.set(px, 1.15, -0.78);
+      shelter.add(post);
+    }
+
+    const roof = new THREE.Mesh(roofGeo, canopyMat);
+    roof.position.set(0, 1.42, -0.18);
+    shelter.add(roof);
+
+    const backPanel = new THREE.Mesh(backPanelGeo, trimWhiteMat);
+    backPanel.position.set(0, 1.0, -0.82);
+    shelter.add(backPanel);
+
+    const seatMat = tracker.trackMat(
+      new THREE.MeshStandardMaterial({ color: d.hex, roughness: 0.48, metalness: 0.06 })
+    );
+    for (let s = 0; s < 5; s++) {
+      const sx = -2.2 + s * 1.1;
+      const base = new THREE.Mesh(seatBaseGeo, seatMat);
+      base.position.set(sx, 0.44, -0.22);
+      const back = new THREE.Mesh(seatBackGeo, seatMat);
+      back.position.set(sx, 0.78, -0.46);
+      back.rotation.x = -0.12;
+      shelter.add(base, back);
+    }
+    root.add(shelter);
+  }
+
+  // 4 Compact Broadcast Tripod TV Cameras framing square / fine-leg / long-on
+  const camBodyMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.34, metalness: 0.25 })
+  );
+  const lensGlassMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#0B1324', roughness: 0.10, metalness: 0.85 })
+  );
+  const tallyMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: '#EF4444' }));
+
+  const legGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.025, 0.02, 1.32, 5));
+  const bodyGeo = tracker.trackGeo(new THREE.BoxGeometry(0.32, 0.28, 0.56));
+  const barrelGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.11, 0.095, 0.46, 10));
+  barrelGeo.rotateX(Math.PI / 2);
+  const glassGeo = tracker.trackGeo(new THREE.CircleGeometry(0.095, 10));
+  const tallyGeo = tracker.trackGeo(new THREE.SphereGeometry(0.032, 6, 6));
+
+  const camAngles = [-2.38, -0.72, 0.72, 2.38];
+  for (const ang of camAngles) {
+    const camGroup = new THREE.Group();
+    const r = 62.4;
+    camGroup.position.set(Math.sin(ang) * r, 0, -Math.cos(ang) * r);
+    camGroup.lookAt(0, 1.0, 0);
+
+    for (const [lx, lz, rx, rz] of [
+      [-0.24, -0.18, 0.18, -0.22],
+      [0.24, -0.18, 0.18, 0.22],
+      [0, 0.28, -0.24, 0],
+    ] as Array<[number, number, number, number]>) {
+      const leg = new THREE.Mesh(legGeo, frameMat);
+      leg.position.set(lx, 0.64, lz);
+      leg.rotation.set(rx, 0, rz);
+      camGroup.add(leg);
+    }
+
+    const head = new THREE.Mesh(bodyGeo, camBodyMat);
+    head.position.set(0, 1.38, -0.05);
+    const barrel = new THREE.Mesh(barrelGeo, camBodyMat);
+    barrel.position.set(0, 1.38, 0.36);
+    const lens = new THREE.Mesh(glassGeo, lensGlassMat);
+    lens.position.set(0, 1.38, 0.595);
+    const tally = new THREE.Mesh(tallyGeo, tallyMat);
+    tally.position.set(0, 1.56, 0.14);
+    camGroup.add(head, barrel, lens, tally);
+    root.add(camGroup);
+  }
+
+  return root;
 }
 
 /**
@@ -1206,12 +1444,16 @@ export function createSkylineInstanced(
     return (seed - 1) / 2147483646;
   };
   const facadeTex = tracker.trackTex(createBuildingFacadeTexture(litColor));
+  const hazeTint = new THREE.Color(buildingColor).lerp(new THREE.Color('#7C93B2'), 0.32);
   const bMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: buildingColor,
       map: facadeTex,
-      roughness: 0.62,
-      metalness: 0.35,
+      emissive: hazeTint,
+      emissiveIntensity: 0.28,
+      roughness: 0.66,
+      metalness: 0.24,
+      envMapIntensity: 0.55,
     })
   );
   const wMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: litColor }));

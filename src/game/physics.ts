@@ -6,6 +6,7 @@ import {
   type TimingClass,
 } from './battingPipeline';
 import { FIELD_PRESETS, getShotDef, getStadium } from './data';
+import { DIFFICULTY_TUNING } from './difficulty';
 import type {
   BowlerArchetype,
   BowlingSide,
@@ -58,6 +59,7 @@ export function generateDelivery(
   allowWide = true,
   bowlerArchetype?: BowlerArchetype
 ): DeliverySpec {
+  const tuning = DIFFICULTY_TUNING[difficulty];
   const stadium = getStadium(stadiumId);
   let pool: DeliveryKind[];
   if (bowlerArchetype === 'express') {
@@ -78,36 +80,23 @@ export function generateDelivery(
     pool = ['fast', 'inswing', 'outswing', 'bouncer', 'yorker', 'full_toss', 'off_spin', 'leg_spin', 'googly'];
   }
 
-  const kind = pick(pool);
+  // Harder bowlers bowl fewer gift full tosses in open play
+  let kind = pick(pool);
+  if (kind === 'full_toss' && filter === 'mixed' && Math.random() < tuning.tightLengthBias) {
+    kind = Math.random() < 0.45 ? 'yorker' : Math.random() < 0.5 ? 'inswing' : 'outswing';
+  }
   const side: BowlingSide = Math.random() < 0.76 ? 'over' : 'around';
 
   const isSpin = kind === 'off_spin' || kind === 'leg_spin' || kind === 'googly';
   const style: BowlingStyle = isSpin ? 'spin' : 'fast';
 
   const isMedium = bowlerArchetype === 'medium';
-  let speedKph: number;
-  if (isSpin) {
-    speedKph =
-      difficulty === 'legend'
-        ? Math.round(rand(78, 94))
-        : difficulty === 'club'
-          ? Math.round(rand(64, 80))
-          : Math.round(rand(70, 88));
-  } else if (isMedium) {
-    speedKph =
-      difficulty === 'legend'
-        ? Math.round(rand(108, 122))
-        : difficulty === 'club'
-          ? Math.round(rand(84, 100))
-          : Math.round(rand(96, 114));
-  } else {
-    speedKph =
-      difficulty === 'legend'
-        ? Math.round(rand(122, 138))
-        : difficulty === 'club'
-          ? Math.round(rand(94, 112))
-          : Math.round(rand(108, 128));
-  }
+  const speedRange = isSpin
+    ? tuning.spinSpeedRange
+    : isMedium
+      ? tuning.mediumSpeedRange
+      : tuning.fastSpeedRange;
+  let speedKph = Math.round(rand(speedRange[0], speedRange[1]));
 
   let bounceX = rand(-0.36, 0.52);
   let bounceZ = rand(0.62, 0.8);
@@ -198,15 +187,22 @@ export function generateDelivery(
     color = '#38BDF8';
   }
 
-  // Realistic stray wide or overstep no-ball deliveries in matches
+  // Scale lateral swing & spin turn smoothly by difficulty
+  swingAmount *= tuning.movementMult;
+  spinTurn *= tuning.movementMult;
+
+  // Realistic stray wide or overstep no-ball deliveries scaled by bowler discipline
   let isNoBall = false;
-  if (allowWide && filter !== 'yorker' && Math.random() < 0.068) {
+  if (allowWide && filter !== 'yorker' && Math.random() < tuning.wideChance) {
     isWide = true;
     const goOff = Math.random() < 0.7;
     bounceX = goOff ? rand(0.79, 0.92) : -rand(0.74, 0.88);
     label = goOff ? 'Wide Outside Off' : 'Down Leg Wide';
     color = '#94A3B8';
-  } else if (allowWide && Math.random() < (style === 'fast' ? 0.042 : 0.018)) {
+  } else if (
+    allowWide &&
+    Math.random() < (style === 'fast' ? tuning.noBallFastChance : tuning.noBallSpinChance)
+  ) {
     isNoBall = true;
     label = `${label} (No-Ball)`;
     color = '#F43F5E';
@@ -432,6 +428,7 @@ function evaluateShotCore(
   powerScale = 1.0,
   timingOptions?: ShotEvaluationTimingOptions
 ): ShotOutcome {
+  const tuning = DIFFICULTY_TUNING[difficulty];
   const stadium = getStadium(stadiumId);
   const effectiveX = lineRelativeToHandedness(
     delivery.bounceX + delivery.swingAmount * 0.42 + delivery.spinTurn * 0.36,
@@ -465,7 +462,7 @@ function evaluateShotCore(
       };
     }
 
-    const bowledChance = difficulty === 'legend' ? 0.52 : difficulty === 'pro' ? 0.42 : 0.30;
+    const bowledChance = tuning.stumpOutLeaveChance;
     if (delivery.targetHitStumps && Math.random() < bowledChance) {
       return {
         runs: 0,
@@ -565,8 +562,8 @@ function evaluateShotCore(
       };
     }
 
-    // Missing a shot is normally a dot ball (beaten) — only get bowled/LBW when dead on stumps by fair odds
-    const stumpOutChance = difficulty === 'legend' ? 0.30 : difficulty === 'pro' ? 0.20 : 0.12;
+    // Missing a shot is normally a dot ball (beaten) — only get bowled/LBW when dead on stumps by fair difficulty odds
+    const stumpOutChance = tuning.stumpOutMissChance;
     const hitStumps = delivery.targetHitStumps && Math.random() < stumpOutChance;
     const missCommentary = hitStumps
       ? pick(WICKET_BOWLED_LINES)
@@ -622,12 +619,13 @@ function evaluateShotCore(
           ? 0.48
           : 0.30;
   const clampedPower = clamp(powerScale, 0.6, 1.15);
-  const contactPenalty = isEdge ? 0.65 : 1.0;
+  const contactPenalty = isEdge ? 0.62 : 1.0;
+  // Power shapes exit speed without inflating mistimed swings into automatic sweet-spot sixes
   const quality = clamp(
-    (timingScore * 0.78 + clamp(zoneScore, 0.35, 1) * 0.22) *
+    (timingScore * 0.72 + clamp(zoneScore, 0.25, 1) * 0.28) *
       contactPenalty *
-      Math.min(1.2, 0.58 + clampedPower * 0.62),
-    0.3,
+      clamp(0.74 + clampedPower * 0.26, 0.85, 1.05),
+    0.25,
     1.0
   );
 
@@ -690,15 +688,34 @@ function evaluateShotCore(
   }
 
   if (lofted) {
-    // Authentic T20 loft risk/reward: clean sweet-spot clears the rope, mistimes can bounce or be caught
-    const catchChance =
+    // Difficulty-scaled loft risk/reward: sixes require timing + right shot + clearing the boundary fielder
+    const isHittableBall =
+      delivery.kind === 'full_toss' ||
+      delivery.lengthBand === 'short' ||
+      !delivery.targetHitStumps;
+    const isHighThreatBall =
+      !isHittableBall &&
+      (delivery.lengthBand === 'yorker' ||
+        Math.abs(delivery.swingAmount) + Math.abs(delivery.spinTurn) >= 0.42);
+    const fielderThreatBonus = minAngularDiff < 14 ? 0.10 : minAngularDiff < 22 ? 0.04 : 0;
+
+    const baseCatchChance =
       timing === 'PERFECT'
-        ? zoneScore >= 0.55 ? 0.03 : 0.11
+        ? zoneScore >= tuning.sixMinZoneScore
+          ? tuning.catchPerfectGoodZone
+          : tuning.catchPerfectBadZone
         : timing === 'EARLY' || timing === 'LATE'
-          ? minAngularDiff < 20 ? 0.28 : 0.14
+          ? minAngularDiff < 20
+            ? tuning.catchSlightInFielder
+            : tuning.catchSlightInGap
           : isEdge
-            ? 0.38
-            : 0.45;
+            ? tuning.catchEdge
+            : tuning.catchExtreme;
+    const catchChance = clamp(
+      baseCatchChance + fielderThreatBonus + (isHighThreatBall ? 0.05 : 0),
+      0.03,
+      0.92
+    );
 
     if (Math.random() < catchChance) {
       return withContactMeta({
@@ -725,13 +742,20 @@ function evaluateShotCore(
       });
     }
 
-    const canClearRope =
+    const yorkerAllowed = delivery.lengthBand !== 'yorker' || tuning.sixAllowPerfectYorker;
+    const sixEligible =
       !isEdge &&
+      timing === 'PERFECT' &&
       clampedPower >= 0.94 &&
-      ((timing === 'PERFECT' && zoneScore >= 0.44 && quality >= 0.80) ||
-        (quality >= 0.90 && delivery.lengthBand !== 'yorker'));
+      yorkerAllowed &&
+      zoneScore >= tuning.sixMinZoneScore &&
+      quality >= tuning.sixMinQuality;
 
-    if (canClearRope) {
+    const sixGapAdj = minAngularDiff > 24 ? 0.10 : minAngularDiff < 12 ? -0.14 : 0;
+    const sixBallAdj = delivery.kind === 'full_toss' ? 0.14 : isHighThreatBall ? -0.14 : 0;
+    const sixOdds = clamp(tuning.sixClearChance + sixGapAdj + sixBallAdj, 0.12, 0.94);
+
+    if (sixEligible && Math.random() < sixOdds) {
       const dist = Math.round(72 + quality * 30 * stadium.outfieldSpeed * shot.powerMult * 0.95);
       return withContactMeta({
         runs: 6,
@@ -755,9 +779,12 @@ function evaluateShotCore(
     }
 
     if (quality >= 0.56 && !isEdge) {
-      const isFour = minAngularDiff > 16 || (quality >= 0.78 && Math.random() < 0.58);
+      const fourOdds = minAngularDiff > 22 ? 0.62 : minAngularDiff > 14 ? 0.36 : 0.18;
+      const isFour =
+        (timing === 'PERFECT' && minAngularDiff > tuning.gapBeatMinDeg) ||
+        (quality >= 0.78 && Math.random() < fourOdds);
       return withContactMeta({
-        runs: isFour ? 4 : 2,
+        runs: isFour ? 4 : minAngularDiff > 12 ? 2 : 1,
         isFour,
         isSix: false,
         isWide: false,
@@ -774,7 +801,7 @@ function evaluateShotCore(
         loftHeight: 0.62,
         commentary: isFour
           ? 'Clears the inner ring and bounces over the rope for four!'
-          : 'Lands short of the rope — they hustle back for two.',
+          : 'Just short of the rope — great recovery from the deep.',
         ballLabel: delivery.label,
       });
     }
@@ -814,10 +841,15 @@ function evaluateShotCore(
 
   if (
     !isEdge &&
-    ((timing === 'PERFECT' && zoneScore >= 0.46) ||
-      ((timing === 'EARLY' || timing === 'LATE') && quality >= 0.80 && minAngularDiff > 24))
+    ((timing === 'PERFECT' && zoneScore >= tuning.fourMinZoneScore) ||
+      (tuning.fourAllowOffTiming &&
+        (timing === 'EARLY' || timing === 'LATE') &&
+        quality >= tuning.fourOffTimingMinQuality &&
+        minAngularDiff > tuning.fourOffTimingMinGapDeg))
   ) {
-    const gapBeat = minAngularDiff > 15 || (timing === 'PERFECT' && zoneScore >= 0.72 && minAngularDiff > 11);
+    const gapBeat =
+      minAngularDiff > tuning.gapBeatMinDeg ||
+      (timing === 'PERFECT' && zoneScore >= 0.78 && minAngularDiff > tuning.gapBeatMinDeg - 4);
     if (gapBeat) {
       let fourAngle = radarAngle;
       if (minAngularDiff < 18) {
@@ -901,7 +933,7 @@ function evaluateShotCore(
         ? 128 * mirrorSign
         : clamp(radarAngle + (rawAngle >= 0 ? 34 : -34) * mirrorSign, -142, 142);
 
-  const caughtSlip = isEdge && timingClass === 'LATE' && Math.random() < 0.11;
+  const caughtSlip = isEdge && timingClass === 'LATE' && Math.random() < tuning.slipEdgeCatchChance;
   if (caughtSlip) {
     const catchAngle =
       shot.side === 'LEG'
@@ -994,11 +1026,12 @@ function selectBotShotZone(
     }))
     .sort((a, b) => b.score - a.score);
 
+  const tuning = DIFFICULTY_TUNING[difficulty];
   // Only high-movement, top-quality deliveries occasionally induce a minor secondary-shot adjustment
   const threatMisreadChance = clamp(
     (movement >= 0.42 ? 0.08 : 0.02) +
       Math.max(0, releaseQuality - 0.72) * 0.16 -
-      (difficulty === 'legend' ? 0.06 : difficulty === 'pro' ? 0.03 : 0),
+      tuning.botThreatMisreadReduction,
     0.02,
     0.16
   );
@@ -1077,11 +1110,12 @@ export function simulateBotShot(
       delivery.kind === 'googly' ||
       movement >= 0.40);
 
-  // Respectful defense/tuck on genuine stump-targeting or good-length deliveries (~16-22%)
+  const tuning = DIFFICULTY_TUNING[difficulty];
+  // Respectful defense/tuck on genuine stump-targeting or good-length deliveries
   if (
     !isLooseDelivery &&
     (delivery.kind === 'yorker' || delivery.targetHitStumps || delivery.lengthBand === 'good') &&
-    Math.random() < (difficulty === 'club' ? 0.22 : difficulty === 'pro' ? 0.18 : 0.14)
+    Math.random() < tuning.botDefenseChance
   ) {
     const defOffsetMs = bellNoise3() * 170;
     return evaluateShot(
@@ -1099,8 +1133,7 @@ export function simulateBotShot(
   }
 
   // Natural centered timing error scaled to difficulty contact windows & delivery threat
-  const baseTimingScaleMs =
-    difficulty === 'legend' ? 345 : difficulty === 'pro' ? 455 : 540;
+  const baseTimingScaleMs = tuning.botBaseTimingScaleMs;
   const ballDifficultyMult = isFullToss
     ? 0.56
     : isLooseDelivery
@@ -1109,17 +1142,17 @@ export function simulateBotShot(
         ? 1.15 + Math.max(0, q - 0.78) * 0.30 + (delivery.speedKph >= 142 ? 0.05 : 0)
         : 0.94 + q * 0.12;
 
-  const maxSwingWindowMs = difficulty === 'legend' ? 275 : difficulty === 'pro' ? 330 : 385;
+  const maxSwingWindowMs = tuning.botMaxSwingWindowMs;
   let timingOffsetMs = clamp(
     bellNoise3() * baseTimingScaleMs * ballDifficultyMult,
     -maxSwingWindowMs,
     maxSwingWindowMs
   );
 
-  // Realistic strike-rotation placement (~22% on non-loose balls): play with soft hands for 1-2 instead of forcing every ball for 4
-  const perfectWin = difficulty === 'legend' ? 80 : difficulty === 'pro' ? 110 : 140;
+  // Realistic strike-rotation placement: play with soft hands for 1-2 instead of forcing every ball for 4
+  const perfectWin = tuning.perfectWinMs;
   const isStrikeRotation =
-    !isLooseDelivery && Math.abs(timingOffsetMs) <= perfectWin && Math.random() < (difficulty === 'legend' ? 0.20 : difficulty === 'pro' ? 0.26 : 0.32);
+    !isLooseDelivery && Math.abs(timingOffsetMs) <= perfectWin && Math.random() < tuning.botStrikeRotationChance;
   if (isStrikeRotation) {
     const sign = Math.random() < 0.5 ? -1 : 1;
     timingOffsetMs = sign * (perfectWin + 22 + Math.random() * 48);
@@ -1129,20 +1162,16 @@ export function simulateBotShot(
 
   // Realistic cricket shot intent: punish full tosses & loose balls cleanly, play smart ground shots to good balls
   const loftProb = isFullToss
-    ? 0.24
+    ? Math.max(0.24, tuning.botLooseLoftProb)
     : isLooseDelivery
-      ? difficulty === 'legend'
-        ? 0.22
-        : difficulty === 'pro'
-          ? 0.18
-          : 0.14
+      ? tuning.botLooseLoftProb
       : isStrikeRotation
         ? 0
         : delivery.lengthBand === 'yorker'
           ? 0.03
           : isPinpointThreat
             ? 0.05
-            : 0.09;
+            : tuning.botGoodLoftProb;
   const lofted = Math.random() < loftProb;
 
   const powerScale = isLooseDelivery

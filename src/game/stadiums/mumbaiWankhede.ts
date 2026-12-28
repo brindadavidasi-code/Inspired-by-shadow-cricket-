@@ -3,6 +3,7 @@ import {
   countGroupDrawStats,
   createBoundaryPerimeter,
   createCrowdAtlasTexture,
+  createFieldDugoutsAndBroadcast,
   createFloodLedTexture,
   createFloodlightMast,
   createGlassFacadeTexture,
@@ -36,11 +37,13 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   const tracker = createResourceTracker();
   const group = new THREE.Group();
   const haloSprites: THREE.Sprite[] = [];
+  const beamMeshes: THREE.Mesh[] = [];
   const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
 
   // Boundary rope + electric-blue/gold padded triangular cushions
   group.add(
-    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#0EA5E9', '#FFC20F', 52, '#F1F5F9', true)
+    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#0EA5E9', '#FFC20F', 52, '#F1F5F9', true),
+    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex)
   );
 
   // Venue-specific textures
@@ -405,7 +408,9 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
         ctx.floodHaloOpacity,
         '#94A3B8',
         '#1E293B',
-        1.08
+        1.08,
+        beamMeshes,
+        ctx.volumetricBeams ?? true
       )
     );
   }
@@ -414,8 +419,8 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   group.add(
     createSkylineInstanced(
       tracker,
-      '#15233D',
-      '#FFD28F',
+      ctx.isNightLike ? '#243652' : '#586E8C',
+      ctx.isNightLike ? '#FFD28F' : '#E2ECF7',
       34,
       116,
       24,
@@ -446,6 +451,7 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
     crowdUniforms: [crowd.uniforms],
     floodGlowMaterials,
     haloSprites,
+    beamMeshes,
     stats: {
       meshCount: drawStats.meshCount,
       instancedMeshCount: drawStats.instancedMeshCount,

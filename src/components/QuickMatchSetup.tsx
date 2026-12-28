@@ -11,11 +11,11 @@ import {
 } from 'lucide-react';
 import { TeamCrest, TeamJersey } from './tournament/TournamentShared';
 import { FIELD_PRESETS, STADIUMS, TEAMS, getStadium, getTeam } from '../game/data';
+import { DIFFICULTY_LABELS, DIFFICULTY_ORDER } from '../game/difficulty';
 import { soundEngine } from '../game/audio';
 import { fastTap } from '../utils/touchUtils';
 import type {
   ControlMode,
-  Difficulty,
   FieldPresetId,
   InningsRole,
   SavedInProgressMatch,
@@ -33,18 +33,21 @@ interface QuickMatchSetupProps {
   playerTeamId: string;
   opponentTeamId: string;
   overs: number;
-  startRole: InningsRole;
+  startRole?: InningsRole;
+  autoToss?: boolean;
   twoInnings: boolean;
   fieldPreset: FieldPresetId;
   onChangeStadium: (id: StadiumId) => void;
   onChangePlayerTeam: (id: string) => void;
   onChangeOpponentTeam: (id: string) => void;
   onChangeOvers: (ov: number) => void;
-  onChangeStartRole: (role: InningsRole) => void;
+  onChangeStartRole?: (role: InningsRole) => void;
+  onChangeAutoToss?: (v: boolean) => void;
   onChangeTwoInnings: (v: boolean) => void;
   onChangeFieldPreset: (fp: FieldPresetId) => void;
   savedMatch?: SavedInProgressMatch | null;
   onResumeSavedMatch?: () => void;
+  onDiscardSavedMatch?: () => void;
   onUpdateSettings: (patch: Partial<SettingsState>) => void;
   onSwapTeams: () => void;
   onStartMatch: () => void;
@@ -57,18 +60,19 @@ export function QuickMatchSetup({
   playerTeamId,
   opponentTeamId,
   overs,
-  startRole,
+  autoToss = false,
   twoInnings,
   fieldPreset,
   onChangeStadium,
   onChangePlayerTeam,
   onChangeOpponentTeam,
   onChangeOvers,
-  onChangeStartRole,
+  onChangeAutoToss,
   onChangeTwoInnings,
   onChangeFieldPreset,
   savedMatch,
   onResumeSavedMatch,
+  onDiscardSavedMatch,
   onUpdateSettings,
   onSwapTeams,
   onStartMatch,
@@ -181,26 +185,39 @@ export function QuickMatchSetup({
           <div className="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1">
             {/* IN-PROGRESS MATCH RESUME BANNER */}
             {savedDisplay && onResumeSavedMatch && (
-              <div className="rounded-2xl border border-[#F5C542] bg-gradient-to-r from-[#2F2107]/95 via-[#181D33]/95 to-[#0A1428]/95 p-3 shadow-[0_8px_24px_rgba(245,197,66,0.25)] flex items-center justify-between gap-3">
+              <div className="rounded-2xl border border-[#F5C542]/70 bg-gradient-to-r from-[#241B08]/95 via-[#121D35]/95 to-[#091428]/95 p-3 shadow-[0_8px_22px_rgba(0,0,0,0.45)] flex items-center justify-between gap-2.5">
                 <div className="min-w-0">
-                  <div className="flex items-center gap-1.5 text-[9.5px] font-mono-num font-bold uppercase tracking-wider text-[#F5C542]">
-                    <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                    In-Progress Quick Match
+                  <div className="text-[9.5px] font-mono-num font-bold uppercase tracking-[0.14em] text-[#F5C542]">
+                    Saved Quick Match · Inn {savedDisplay.inningsNum}
                   </div>
-                  <div className="text-xs font-extrabold text-white truncate mt-0.5">
+                  <div className="text-xs font-extrabold text-white truncate mt-0.5 tabular-nums">
                     {savedDisplay.teamAShort} vs {savedDisplay.teamBShort} · {savedDisplay.summaryLine}
                   </div>
                   <div className="text-[10px] text-slate-300 font-mono-num truncate mt-0.5">
-                    {savedDisplay.strikerName} {savedDisplay.strikerScore}
+                    {savedDisplay.targetRuns !== null && savedDisplay.runsNeeded !== null
+                      ? `Need ${savedDisplay.runsNeeded} off ${savedDisplay.ballsRemaining}b`
+                      : `${savedDisplay.strikerName} ${savedDisplay.strikerScore}`}
                   </div>
                 </div>
-                <button
-                  type="button"
-                  {...fastTap(onResumeSavedMatch)}
-                  className="ng-gold-cta px-3.5 py-2 rounded-xl font-extrabold text-xs uppercase cursor-pointer active:scale-95 transition-transform shrink-0"
-                >
-                  Resume
-                </button>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {onDiscardSavedMatch && (
+                    <button
+                      type="button"
+                      {...fastTap(onDiscardSavedMatch, { stopPropagation: true })}
+                      aria-label="Discard saved Quick Match"
+                      className="px-2.5 py-2 min-h-[38px] rounded-xl bg-white/6 border border-white/14 text-[10.5px] font-semibold text-slate-300 hover:text-red-300 hover:border-red-400/40 cursor-pointer"
+                    >
+                      Clear
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    {...fastTap(onResumeSavedMatch, { stopPropagation: true })}
+                    className="ng-gold-cta px-3.5 py-2 min-h-[38px] rounded-xl font-extrabold text-xs uppercase cursor-pointer"
+                  >
+                    Resume
+                  </button>
+                </div>
               </div>
             )}
 
@@ -520,46 +537,54 @@ export function QuickMatchSetup({
                   </div>
                 </div>
 
-                {/* Start Role */}
+                {/* Toss Mode (replaces manual Batting / Bowling selection) */}
                 <div>
                   <span className="text-[10.5px] text-slate-300 font-semibold block mb-1.5">
-                    Start Role
+                    Toss Mode
                   </span>
                   <div className="grid grid-cols-2 gap-1.5">
-                    {(['batting', 'bowling'] as const).map((r) => (
+                    {([
+                      { id: false, label: 'Live Toss' },
+                      { id: true, label: 'Auto Toss' },
+                    ]).map((opt) => (
                       <button
-                        key={r}
+                        key={String(opt.id)}
                         type="button"
                         {...fastTap(() => {
                           soundEngine.playClick();
-                          onChangeStartRole(r);
+                          onChangeAutoToss?.(opt.id);
                         })}
-                        className={`min-h-[40px] rounded-xl font-bold capitalize border cursor-pointer transition-colors ${
-                          startRole === r
+                        className={`min-h-[40px] rounded-xl font-bold border cursor-pointer transition-colors ${
+                          autoToss === opt.id
                             ? 'bg-white border-white text-[#060E1F]'
                             : 'bg-[#071226] border-white/14 text-slate-200 hover:border-white/30'
                         }`}
                       >
-                        {r}
+                        {opt.label}
                       </button>
                     ))}
+                  </div>
+                  <div className="text-[10px] text-slate-400 mt-1">
+                    {autoToss
+                      ? 'Fair coin toss & winner decision run at match start.'
+                      : 'Call Heads or Tails on pitch — winner picks Bat or Bowl.'}
                   </div>
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Swipeable Difficulty Selection (Club, Pro, Legend) */}
+                {/* Difficulty Selection (Easy, Medium, Hard, Expert) */}
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="text-[10.5px] text-slate-300 font-semibold">
                       Difficulty Level
                     </span>
                     <span className="text-[10px] font-mono-num font-bold uppercase text-[#F5C542]">
-                      {settings.difficulty}
+                      {DIFFICULTY_LABELS[settings.difficulty]}
                     </span>
                   </div>
-                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1.5 -mx-1 px-1">
-                    {(['club', 'pro', 'legend'] as Difficulty[]).map((d) => (
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {DIFFICULTY_ORDER.map((d) => (
                       <button
                         key={d}
                         type="button"
@@ -567,13 +592,13 @@ export function QuickMatchSetup({
                           soundEngine.playClick();
                           onUpdateSettings({ difficulty: d });
                         })}
-                        className={`flex-1 min-w-[90px] min-h-[40px] px-3 rounded-xl font-bold capitalize border cursor-pointer transition-colors flex items-center justify-center ${
+                        className={`min-h-[40px] px-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-colors flex items-center justify-center ${
                           settings.difficulty === d
                             ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
                             : 'bg-[#071226] border-white/14 text-slate-200 hover:border-white/30'
                         }`}
                       >
-                        {d}
+                        {DIFFICULTY_LABELS[d]}
                       </button>
                     ))}
                   </div>

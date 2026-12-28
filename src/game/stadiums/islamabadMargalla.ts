@@ -3,6 +3,7 @@ import {
   countGroupDrawStats,
   createBoundaryPerimeter,
   createCrowdAtlasTexture,
+  createFieldDugoutsAndBroadcast,
   createFloodLedTexture,
   createFloodlightMast,
   createGlassFacadeTexture,
@@ -39,11 +40,13 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   const tracker = createResourceTracker();
   const group = new THREE.Group();
   const haloSprites: THREE.Sprite[] = [];
+  const beamMeshes: THREE.Mesh[] = [];
   const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
 
   // Emerald green & electric lime boundary cushions
   group.add(
-    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#10B981', '#78FF06', 50, '#F1F5F9', true)
+    createBoundaryPerimeter(tracker, ctx.ropeRadius, '#10B981', '#78FF06', 50, '#F1F5F9', true),
+    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex)
   );
 
   // Venue-specific textures
@@ -416,7 +419,9 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
         ctx.floodHaloOpacity,
         '#94A3B8',
         '#0A241E',
-        0.96
+        0.96,
+        beamMeshes,
+        ctx.volumetricBeams ?? true
       )
     );
   }
@@ -441,6 +446,7 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
     crowdUniforms: [crowd.uniforms],
     floodGlowMaterials,
     haloSprites,
+    beamMeshes,
     stats: {
       meshCount: drawStats.meshCount,
       instancedMeshCount: drawStats.instancedMeshCount,
