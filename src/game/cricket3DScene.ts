@@ -4,9 +4,14 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import {
+  applyBallMagnusRotation,
+  sampleMagnusBallWorldPos,
+} from './ballPhysics/magnusEffect';
 import type { RenderState } from './canvasRenderer';
 import { getCatchTrajectoryPlan, sampleCatchFlightPosition } from './catchTrajectory';
 import { sampleCinematicCamera, type CinematicCueId } from './cinematics/cinematicEngine';
+import { BroadcastDofPass } from './postprocessing/broadcastDofPass';
 import {
   buildSharedFieldState,
   FIELD_DIMENSIONS,
@@ -24,6 +29,11 @@ import {
   type StrikerGlbMetrics,
   type StrikerRestPose,
 } from './players';
+import {
+  solveArmIK,
+  solveGroundedFeetIK,
+  solveTwoHandBatGripIK,
+} from './players/inverseKinematics';
 import {
   createAdaptiveFpsMonitor,
   createAshWoodDetailMaps,
@@ -435,19 +445,24 @@ function createStumpsRig(
   stumpShadow.position.y = 0.016;
   group.add(stumpShadow);
 
-  const woodMat = new THREE.MeshStandardMaterial({
+  const woodMat = new THREE.MeshPhysicalMaterial({
     map: woodTex,
     normalMap: woodDetail?.normalMap,
-    normalScale: new THREE.Vector2(0.32, 0.32),
+    normalScale: new THREE.Vector2(0.34, 0.34),
     roughnessMap: woodDetail?.roughnessMap,
-    roughness: 0.38,
+    roughness: 1.0,
     metalness: 0.04,
-    envMapIntensity: 0.48,
+    clearcoat: 0.36,
+    clearcoatRoughness: 0.28,
+    envMapIntensity: 0.62,
   });
-  const bandMat = new THREE.MeshStandardMaterial({
+  const bandMat = new THREE.MeshPhysicalMaterial({
     color: '#DC2626',
-    roughness: 0.32,
-    metalness: 0.14,
+    roughness: 0.28,
+    metalness: 0.12,
+    clearcoat: 0.55,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 0.68,
   });
 
   const baseX = [-0.114, 0, 0.114];
@@ -981,37 +996,28 @@ function drawBowlingOverlayTexture(
 
 
 
+const _magnusAnchors = {
+  releaseX: 0,
+  releaseY: 2.16,
+  releaseZ: -9.45,
+  bounceX: 0,
+  bounceZ: 0,
+  targetZ: PITCH_HALF_LEN - 0.15,
+};
+
 function sampleBallWorldPos(
   d: DeliverySpec,
   rawT: number,
   out: THREE.Vector3
 ): THREE.Vector3 {
-  const releaseX = d.side === 'over' ? 0.56 : -0.56;
-  const releaseZ = -9.45;
-  const releaseY = 2.16;
-  const targetZ = PITCH_HALF_LEN - 0.15;
   const bounceWorld = pitchNormToWorld(d.bounceX, d.bounceZ);
-  const bounceZ = bounceWorld.z;
-  const bounceX = bounceWorld.x;
-  const bounceFrac = Math.max(0.24, Math.min(0.93, (bounceZ - releaseZ) / (targetZ - releaseZ)));
-
-  const z = releaseZ + rawT * (targetZ - releaseZ);
-  let x = releaseX;
-  let y = releaseY;
-
-  if (rawT <= bounceFrac) {
-    const u = rawT / bounceFrac;
-    x = releaseX * (1 - u) + bounceX * u + d.swingAmount * Math.sin(u * Math.PI * 0.5) * 0.52;
-    // Spin deliveries loop noticeably higher out of the hand compared to flat fast darts
-    const spinFlightLift = d.style === 'spin' ? Math.sin(u * Math.PI) * 0.62 : 0;
-    y = Math.max(0.04, releaseY * (1 - u * u) + spinFlightLift);
-  } else {
-    const u = Math.min(1.15, (rawT - bounceFrac) / Math.max(0.08, 1 - bounceFrac));
-    x = bounceX + d.swingAmount * 0.52 + d.spinTurn * u * 0.65;
-    const peak = Math.max(0.55, Math.min(1.55, 0.96 * d.bounceMult));
-    y = Math.max(0.04, peak * Math.sin(Math.min(1, u * 0.92) * Math.PI * 0.86));
-  }
-  return out.set(x, y, z);
+  _magnusAnchors.releaseX = d.side === 'over' ? 0.56 : -0.56;
+  _magnusAnchors.releaseY = 2.16;
+  _magnusAnchors.releaseZ = -9.45;
+  _magnusAnchors.bounceX = bounceWorld.x;
+  _magnusAnchors.bounceZ = bounceWorld.z;
+  _magnusAnchors.targetZ = PITCH_HALF_LEN - 0.15;
+  return sampleMagnusBallWorldPos(d, rawT, _magnusAnchors, out);
 }
 
 function isFieldedReturnBall(o: ShotOutcome): boolean {
@@ -1426,24 +1432,39 @@ export function createCricket3DScene(
   bounceFillLight.position.set(24, 18, 26);
   scene.add(bounceFillLight);
 
-  // Subtle floodlight bloom + ACES OutputPass (hardware GPUs on High/Ultra tiers)
+  // TV-broadcast Depth of Field Bokeh + subtle floodlight bloom + ACES OutputPass (High/Ultra hardware GPUs)
   let composer: EffectComposer | null = null;
+  let dofPass: BroadcastDofPass | null = null;
   let bloomPass: UnrealBloomPass | null = null;
   let useBloom = !isSoftwareGl && activeProfile.postProcessBloom && !isPracticeScene;
+  let useDof = !isSoftwareGl && activeProfile.postProcessDof && !isPracticeScene;
+  let curDofFocus = 8.5;
+  const tmpDofFocusTarget = new THREE.Vector3(0, 1.05, CREASE_Z - 0.5);
   if (!isSoftwareGl) {
     try {
       composer = new EffectComposer(renderer);
       composer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeProfile.pixelRatioCap));
       composer.setSize(initW, initH);
       composer.addPass(new RenderPass(scene, camera));
+      dofPass = new BroadcastDofPass(scene, camera, {
+        focus: curDofFocus,
+        aperture: activeProfile.tier === 'ultra' ? 0.00028 : 0.00021,
+        maxblur: activeProfile.tier === 'ultra' ? 0.0086 : 0.0064,
+      });
+      dofPass.enabled = useDof;
+      composer.addPass(dofPass);
       bloomPass = new UnrealBloomPass(new THREE.Vector2(initW, initH), 0.24, 0.38, 0.92);
+      bloomPass.enabled = useBloom;
       composer.addPass(bloomPass);
       composer.addPass(new OutputPass());
     } catch {
       composer?.dispose();
+      dofPass?.dispose();
       composer = null;
+      dofPass = null;
       bloomPass = null;
       useBloom = false;
+      useDof = false;
     }
   }
 
@@ -1501,7 +1522,14 @@ export function createCricket3DScene(
       sunLight.shadow.needsUpdate = true;
     }
 
-    useBloom = !isSoftwareGl && Boolean(composer) && activeProfile.postProcessBloom;
+    useBloom = !isSoftwareGl && Boolean(composer) && activeProfile.postProcessBloom && !isPracticeScene;
+    useDof = !isSoftwareGl && Boolean(composer) && activeProfile.postProcessDof && !isPracticeScene;
+    if (bloomPass) bloomPass.enabled = useBloom;
+    if (dofPass) {
+      dofPass.enabled = useDof;
+      dofPass.setAperture(activeProfile.tier === 'ultra' ? 0.00028 : 0.00021);
+      dofPass.setMaxBlur(activeProfile.tier === 'ultra' ? 0.0086 : 0.0064);
+    }
     if (composer) {
       const w = Math.max(1, mountEl.clientWidth || window.innerWidth);
       const h = Math.max(1, mountEl.clientHeight || window.innerHeight);
@@ -1666,10 +1694,11 @@ export function createCricket3DScene(
     new THREE.CylinderGeometry(tossCoinRadius, tossCoinRadius, tossCoinThick, 32, 1, true),
     new THREE.MeshStandardMaterial({
       color: '#D4A017',
-      metalness: 0.85,
-      roughness: 0.24,
+      metalness: 0.90,
+      roughness: 0.20,
+      envMapIntensity: 1.05,
       emissive: '#92400E',
-      emissiveIntensity: 0.18,
+      emissiveIntensity: 0.14,
     })
   );
   tossCoinRim.castShadow = true;
@@ -1729,10 +1758,13 @@ export function createCricket3DScene(
   trophyStageGroup.visible = false;
   scene.add(trophyStageGroup);
 
-  const trophyPedestalMat = new THREE.MeshStandardMaterial({
+  const trophyPedestalMat = new THREE.MeshPhysicalMaterial({
     color: '#0F172A',
-    metalness: 0.35,
-    roughness: 0.38,
+    metalness: 0.36,
+    roughness: 0.32,
+    clearcoat: 0.62,
+    clearcoatRoughness: 0.22,
+    envMapIntensity: 0.78,
   });
   const stageFrontDeck = new THREE.Mesh(
     new THREE.BoxGeometry(6.2, 0.30, 1.65),
@@ -1744,7 +1776,14 @@ export function createCricket3DScene(
 
   const stageBackRiser = new THREE.Mesh(
     new THREE.BoxGeometry(5.8, 0.22, 0.92),
-    new THREE.MeshStandardMaterial({ color: '#111827', metalness: 0.38, roughness: 0.35 })
+    new THREE.MeshPhysicalMaterial({
+      color: '#111827',
+      metalness: 0.40,
+      roughness: 0.30,
+      clearcoat: 0.60,
+      clearcoatRoughness: 0.22,
+      envMapIntensity: 0.78,
+    })
   );
   stageBackRiser.position.set(0, 0.41, -0.40);
   stageBackRiser.receiveShadow = true;
@@ -1753,9 +1792,10 @@ export function createCricket3DScene(
   const trophyRingMat = new THREE.MeshStandardMaterial({
     color: '#F5C542',
     emissive: '#F5C542',
-    emissiveIntensity: 0.95,
-    metalness: 0.65,
-    roughness: 0.22,
+    emissiveIntensity: 0.75,
+    metalness: 0.86,
+    roughness: 0.18,
+    envMapIntensity: 1.05,
   });
   const stageFrontStrip = new THREE.Mesh(
     new THREE.BoxGeometry(6.24, 0.055, 0.06),
@@ -1876,15 +1916,19 @@ export function createCricket3DScene(
   const medalDiscGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.014, 16);
   const medalDiscMat = new THREE.MeshStandardMaterial({
     color: '#F5C542',
-    metalness: 0.9,
-    roughness: 0.18,
+    metalness: 0.94,
+    roughness: 0.16,
+    envMapIntensity: 1.1,
     emissive: '#B45309',
-    emissiveIntensity: 0.25,
+    emissiveIntensity: 0.18,
   });
   const medalStrapGeo = new THREE.BoxGeometry(0.018, 0.13, 0.012);
-  const medalStrapMat = new THREE.MeshStandardMaterial({
+  const medalStrapMat = new THREE.MeshPhysicalMaterial({
     color: '#DC2626',
-    roughness: 0.45,
+    roughness: 0.62,
+    sheen: 0.35,
+    sheenRoughness: 0.68,
+    envMapIntensity: 0.36,
   });
   const medalActors: THREE.Group[] = [];
   for (let i = 0; i < 11; i++) {
@@ -1984,8 +2028,9 @@ export function createCricket3DScene(
       emissiveIntensity: 0.28,
       roughness: 1.0,
       metalness: 0.04,
-      clearcoat: 0.82,
-      clearcoatRoughness: 0.18,
+      clearcoat: 0.84,
+      clearcoatRoughness: 0.16,
+      envMapIntensity: 0.95,
     })
   );
   ballMesh.castShadow = !isSoftwareGl;
@@ -2193,18 +2238,97 @@ export function createCricket3DScene(
   bounceRingCore.visible = false;
   scene.add(bounceRingCore);
 
-  // Hawkeye flight trail (pre-allocated Float32Array)
+  // Hawkeye flight trail + luminous camera-aligned Magnus curve ribbon (pre-allocated Float32Arrays)
   const trailPositions = new Float32Array(TRAIL_MAX_POINTS * 3);
   const trailGeo = new THREE.BufferGeometry();
   trailGeo.setAttribute('position', new THREE.BufferAttribute(trailPositions, 3));
   trailGeo.setDrawRange(0, 0);
   const trailMat = new THREE.LineBasicMaterial({
-    color: '#38BDF8',
+    color: '#D7FE18',
     transparent: true,
-    opacity: 0.92,
+    opacity: 0.96,
+    depthWrite: false,
   });
   const trailLine = new THREE.Line(trailGeo, trailMat);
+  trailLine.renderOrder = 3;
   scene.add(trailLine);
+
+  const ribbonPositions = new Float32Array(TRAIL_MAX_POINTS * 2 * 3);
+  const ribbonIndices = new Uint16Array((TRAIL_MAX_POINTS - 1) * 6);
+  for (let i = 0; i < TRAIL_MAX_POINTS - 1; i++) {
+    const v = i * 2;
+    const o = i * 6;
+    ribbonIndices[o] = v;
+    ribbonIndices[o + 1] = v + 1;
+    ribbonIndices[o + 2] = v + 2;
+    ribbonIndices[o + 3] = v + 1;
+    ribbonIndices[o + 4] = v + 3;
+    ribbonIndices[o + 5] = v + 2;
+  }
+  const trailRibbonGeo = new THREE.BufferGeometry();
+  trailRibbonGeo.setAttribute('position', new THREE.BufferAttribute(ribbonPositions, 3));
+  trailRibbonGeo.setIndex(new THREE.BufferAttribute(ribbonIndices, 1));
+  trailRibbonGeo.setDrawRange(0, 0);
+  const trailRibbonMat = new THREE.MeshBasicMaterial({
+    color: '#D7FE18',
+    transparent: true,
+    opacity: 0.56,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const trailRibbonMesh = new THREE.Mesh(trailRibbonGeo, trailRibbonMat);
+  trailRibbonMesh.frustumCulled = false;
+  trailRibbonMesh.visible = false;
+  trailRibbonMesh.renderOrder = 3;
+  scene.add(trailRibbonMesh);
+  const tmpRibbonDir = new THREE.Vector3();
+  const tmpRibbonCam = new THREE.Vector3();
+  const tmpRibbonSide = new THREE.Vector3();
+
+  const updateTrailRibbonFromLine = (pointCount: number, maxHalfWidth: number, colorHex: string) => {
+    if (pointCount < 2) {
+      trailRibbonMesh.visible = false;
+      return;
+    }
+    for (let i = 0; i < pointCount; i++) {
+      const i3 = i * 3;
+      const px = trailPositions[i3];
+      const py = trailPositions[i3 + 1];
+      const pz = trailPositions[i3 + 2];
+      if (i < pointCount - 1) {
+        tmpRibbonDir.set(
+          trailPositions[i3 + 3] - px,
+          trailPositions[i3 + 4] - py,
+          trailPositions[i3 + 5] - pz
+        );
+      } else {
+        tmpRibbonDir.set(
+          px - trailPositions[i3 - 3],
+          py - trailPositions[i3 - 2],
+          pz - trailPositions[i3 - 1]
+        );
+      }
+      if (tmpRibbonDir.lengthSq() < 1e-6) tmpRibbonDir.set(0, 0, 1);
+      tmpRibbonCam.set(camera.position.x - px, camera.position.y - py, camera.position.z - pz);
+      tmpRibbonSide.crossVectors(tmpRibbonDir, tmpRibbonCam);
+      if (tmpRibbonSide.lengthSq() < 1e-6) tmpRibbonSide.set(1, 0, 0);
+      tmpRibbonSide.normalize();
+      const frac = i / Math.max(1, pointCount - 1);
+      const halfW = maxHalfWidth * (0.22 + 0.78 * frac);
+      const v6 = i * 6;
+      ribbonPositions[v6] = px + tmpRibbonSide.x * halfW;
+      ribbonPositions[v6 + 1] = py + tmpRibbonSide.y * halfW;
+      ribbonPositions[v6 + 2] = pz + tmpRibbonSide.z * halfW;
+      ribbonPositions[v6 + 3] = px - tmpRibbonSide.x * halfW;
+      ribbonPositions[v6 + 4] = py - tmpRibbonSide.y * halfW;
+      ribbonPositions[v6 + 5] = pz - tmpRibbonSide.z * halfW;
+    }
+    trailRibbonGeo.attributes.position.needsUpdate = true;
+    trailRibbonGeo.setDrawRange(0, (pointCount - 1) * 6);
+    trailRibbonMat.color.set(colorHex);
+    trailRibbonMesh.visible = true;
+  };
 
   // First-person 3D bat intentionally omitted in Batting POV for clean sightline & APK performance.
   // Invisible batting physics & collision remain handled independently of rendering.
@@ -2751,6 +2875,74 @@ export function createCricket3DScene(
   const _batBasisMat = new THREE.Matrix4();
   const _batRecoilQuat = new THREE.Quaternion();
   const _batLocalX = new THREE.Vector3(1, 0, 0);
+  const _ikTargetL = new THREE.Vector3();
+  const _ikTargetR = new THREE.Vector3();
+  const _ikPoleL = new THREE.Vector3();
+  const _ikPoleR = new THREE.Vector3();
+  const _ikShoulderPos = new THREE.Vector3();
+  const _ikRefQuat = new THREE.Quaternion();
+  const _ikLatOffset = new THREE.Vector3();
+
+  interface LegPoseSnapshot {
+    thighLQ: THREE.Quaternion;
+    thighRQ: THREE.Quaternion;
+    kneeLQ: THREE.Quaternion;
+    kneeRQ: THREE.Quaternion;
+    footLQ: THREE.Quaternion;
+    footRQ: THREE.Quaternion;
+  }
+  const ikLegRestMap = new WeakMap<CricketSkeleton, LegPoseSnapshot>();
+  const ikLegDirtySet = new WeakSet<CricketSkeleton>();
+
+  const captureIkLegRestOnce = (sk: CricketSkeleton) => {
+    if (!ikLegRestMap.has(sk)) {
+      ikLegRestMap.set(sk, {
+        thighLQ: sk.thighL.quaternion.clone(),
+        thighRQ: sk.thighR.quaternion.clone(),
+        kneeLQ: sk.kneeL.quaternion.clone(),
+        kneeRQ: sk.kneeR.quaternion.clone(),
+        footLQ: sk.footL.quaternion.clone(),
+        footRQ: sk.footR.quaternion.clone(),
+      });
+    }
+  };
+
+  const restoreIkLegsIfDirty = (sk: CricketSkeleton) => {
+    if (!ikLegDirtySet.has(sk)) return;
+    const snap = ikLegRestMap.get(sk);
+    if (!snap) return;
+    sk.thighL.quaternion.copy(snap.thighLQ);
+    sk.thighR.quaternion.copy(snap.thighRQ);
+    sk.kneeL.quaternion.copy(snap.kneeLQ);
+    sk.kneeR.quaternion.copy(snap.kneeRQ);
+    sk.footL.quaternion.copy(snap.footLQ);
+    sk.footR.quaternion.copy(snap.footRQ);
+    ikLegDirtySet.delete(sk);
+  };
+
+  const applyCuppedCatchArmIK = (
+    sk: CricketSkeleton,
+    root: THREE.Object3D,
+    ballTarget: THREE.Vector3,
+    weight: number,
+    spread = 0.055
+  ) => {
+    if (weight <= 0.001) return;
+    root.updateMatrixWorld(true);
+    root.getWorldQuaternion(_ikRefQuat);
+    _ikLatOffset.set(spread, 0, 0).applyQuaternion(_ikRefQuat);
+    _ikTargetL.copy(ballTarget).sub(_ikLatOffset);
+    _ikTargetR.copy(ballTarget).add(_ikLatOffset);
+
+    sk.chest.getWorldQuaternion(_ikRefQuat);
+    sk.upperArmL.getWorldPosition(_ikShoulderPos);
+    _ikPoleL.set(-0.48, -0.34, -0.10).applyQuaternion(_ikRefQuat).add(_ikShoulderPos);
+    solveArmIK(sk, 'L', _ikTargetL, _ikPoleL, weight, { minBendRad: 0.16, maxReachRatio: 0.99 });
+
+    sk.upperArmR.getWorldPosition(_ikShoulderPos);
+    _ikPoleR.set(0.48, -0.34, -0.10).applyQuaternion(_ikRefQuat).add(_ikShoulderPos);
+    solveArmIK(sk, 'R', _ikTargetR, _ikPoleR, weight, { minBendRad: 0.16, maxReachRatio: 0.99 });
+  };
 
   const updateStrikerBatter = (state: RenderState, nowS: number) => {
     if (state.role !== 'bowling') {
@@ -2827,11 +3019,13 @@ export function createCricket3DScene(
       strikerActor.skeleton.footL.rotation.set(0, 0, glbRest.footL.z);
       strikerActor.skeleton.footR.rotation.set(0, 0, glbRest.footR.z);
     } else {
-      strikerActor.skeleton.thighL.rotation.x = 0;
-      strikerActor.skeleton.thighR.rotation.x = 0;
+      strikerActor.skeleton.thighL.rotation.set(0, 0, 0);
+      strikerActor.skeleton.thighR.rotation.set(0, 0, 0);
+      strikerActor.skeleton.footL.rotation.set(0, 0, 0);
+      strikerActor.skeleton.footR.rotation.set(0, 0, 0);
     }
-    strikerActor.skeleton.kneeL.rotation.x = 0.08;
-    strikerActor.skeleton.kneeR.rotation.x = 0.08;
+    strikerActor.skeleton.kneeL.rotation.set(0.08, 0, 0);
+    strikerActor.skeleton.kneeR.rotation.set(0.08, 0, 0);
 
     const alignGlbHandsOnBat = () => {
       strikerActor.root.updateMatrixWorld(true);
@@ -3083,8 +3277,8 @@ export function createCricket3DScene(
       if (glbRest) {
         strikerActor.skeleton.thighL.rotation.set(mirror === 1 ? thighLX : thighRX, 0, glbRest.thighL.z);
         strikerActor.skeleton.thighR.rotation.set(mirror === 1 ? thighRX : thighLX, 0, glbRest.thighR.z);
-        strikerActor.skeleton.kneeL.rotation.x = mirror === 1 ? kneeLX : kneeRX;
-        strikerActor.skeleton.kneeR.rotation.x = mirror === 1 ? kneeRX : kneeLX;
+        strikerActor.skeleton.kneeL.rotation.set(mirror === 1 ? kneeLX : kneeRX, 0, 0);
+        strikerActor.skeleton.kneeR.rotation.set(mirror === 1 ? kneeRX : kneeLX, 0, 0);
         strikerActor.skeleton.upperArmL.rotation.set(armLX, 0, armLZ + mirror * 0.08);
         strikerActor.skeleton.upperArmR.rotation.set(armRX, 0, armRZ + mirror * 0.08);
         strikerActor.skeleton.forearmL.rotation.set(foreLX, 0, glbRest.forearmL.z + 0.08);
@@ -3092,15 +3286,25 @@ export function createCricket3DScene(
         strikerActor.batPivot.rotation.set(batX, batY, batZ);
         alignGlbHandsOnBat();
       } else {
-        strikerActor.skeleton.thighL.rotation.x = mirror === 1 ? thighLX : thighRX;
-        strikerActor.skeleton.thighR.rotation.x = mirror === 1 ? thighRX : thighLX;
-        strikerActor.skeleton.kneeL.rotation.x = mirror === 1 ? kneeLX : kneeRX;
-        strikerActor.skeleton.kneeR.rotation.x = mirror === 1 ? kneeRX : kneeLX;
+        strikerActor.skeleton.thighL.rotation.set(mirror === 1 ? thighLX : thighRX, 0, 0);
+        strikerActor.skeleton.thighR.rotation.set(mirror === 1 ? thighRX : thighLX, 0, 0);
+        strikerActor.skeleton.kneeL.rotation.set(mirror === 1 ? kneeLX : kneeRX, 0, 0);
+        strikerActor.skeleton.kneeR.rotation.set(mirror === 1 ? kneeRX : kneeLX, 0, 0);
         strikerActor.skeleton.upperArmL.rotation.set(armLX, 0, armLZ * 0.65);
         strikerActor.skeleton.upperArmR.rotation.set(armRX, 0, armRZ * 0.65);
+        strikerActor.skeleton.forearmL.rotation.set(foreLX, 0, -0.18);
+        strikerActor.skeleton.forearmR.rotation.set(foreRX, 0, 0.16);
         strikerActor.batPivot.rotation.set(batX, batY, batZ);
         strikerActor.batPivot.position.set(batPosX, batPosY, batPosZ);
       }
+      // Lock both gloved hands onto the bat handle via two-bone arm IK & prevent foot sinking
+      solveTwoHandBatGripIK(
+        strikerActor.skeleton,
+        strikerActor.batPivot,
+        mirror,
+        isLeave ? 0.55 : 0.96
+      );
+      solveGroundedFeetIK(strikerActor.skeleton, strikerActor.root, 0, 0.9, { clampOnly: true });
     } else if (isFlight) {
       // Realistic anticipation during ball flight: crouch -> bat pickup/high backlift -> footwork step!
       const coil = THREE.MathUtils.smoothstep(flightP, 0.22, 0.92);
@@ -3117,8 +3321,8 @@ export function createCricket3DScene(
       strikerActor.root.rotation.y = Math.PI;
       strikerActor.skeleton.spine.rotation.x = 0.15 + coil * 0.08;
       strikerActor.skeleton.spine.rotation.y = mirror * (-coil * 0.28 - trackSide * 0.14 * step);
-      strikerActor.skeleton.kneeL.rotation.x = 0.10 + coil * 0.14 + (isShort ? 0 : 0.08 * step);
-      strikerActor.skeleton.kneeR.rotation.x = 0.10 + coil * 0.14 + (isShort ? 0.10 * step : 0);
+      strikerActor.skeleton.kneeL.rotation.set(0.10 + coil * 0.14 + (isShort ? 0 : 0.08 * step), 0, 0);
+      strikerActor.skeleton.kneeR.rotation.set(0.10 + coil * 0.14 + (isShort ? 0.10 * step : 0), 0, 0);
 
       if (glbRest) {
         strikerActor.skeleton.thighL.rotation.set(mirror === 1 ? strideL : strideR, 0, glbRest.thighL.z);
@@ -3130,13 +3334,17 @@ export function createCricket3DScene(
         strikerActor.batPivot.rotation.set(0.24 + coil * 0.56 - step * 0.22, mirror * (0.20 + coil * 0.24), mirror * (-0.06 - coil * 0.12));
         alignGlbHandsOnBat();
       } else {
-        strikerActor.skeleton.thighL.rotation.x = mirror === 1 ? strideL : strideR;
-        strikerActor.skeleton.thighR.rotation.x = mirror === 1 ? strideR : strideL;
+        strikerActor.skeleton.thighL.rotation.set(mirror === 1 ? strideL : strideR, 0, 0);
+        strikerActor.skeleton.thighR.rotation.set(mirror === 1 ? strideR : strideL, 0, 0);
         strikerActor.skeleton.upperArmL.rotation.set(-0.56 + coil * 0.34, 0, 0.24);
         strikerActor.skeleton.upperArmR.rotation.set(-0.52 + coil * 0.36, 0, -0.24);
+        strikerActor.skeleton.forearmL.rotation.set(-0.58 - coil * 0.18, 0, -0.18);
+        strikerActor.skeleton.forearmR.rotation.set(-0.62 - coil * 0.18, 0, 0.16);
         strikerActor.batPivot.rotation.set(0.18 + coil * 0.62 - step * 0.20, mirror * (0.22 + coil * 0.26), mirror * -0.18);
         strikerActor.batPivot.position.set(0.18 * mirror, 0.94 + coil * 0.16, 0.24 - coil * 0.12);
       }
+      solveTwoHandBatGripIK(strikerActor.skeleton, strikerActor.batPivot, mirror, 0.96);
+      solveGroundedFeetIK(strikerActor.skeleton, strikerActor.root, 0, 0.9, { clampOnly: true });
     } else {
       const tap = Math.sin(nowS * 3.1) * 0.025;
       strikerActor.skeleton.spine.rotation.x = 0.14;
@@ -3152,9 +3360,13 @@ export function createCricket3DScene(
       } else {
         strikerActor.skeleton.upperArmL.rotation.set(-0.56, 0, 0.24);
         strikerActor.skeleton.upperArmR.rotation.set(-0.52 + tap * 0.8, 0, -0.24);
+        strikerActor.skeleton.forearmL.rotation.set(-0.58, 0, -0.18);
+        strikerActor.skeleton.forearmR.rotation.set(-0.62, 0, 0.16);
         strikerActor.batPivot.rotation.set(0.18 + tap, mirror * 0.22, mirror * -0.15);
         strikerActor.batPivot.position.set(0.18 * mirror, 0.94, 0.24);
       }
+      solveTwoHandBatGripIK(strikerActor.skeleton, strikerActor.batPivot, mirror, 0.96);
+      solveGroundedFeetIK(strikerActor.skeleton, strikerActor.root, 0, 0.9, { clampOnly: true });
     }
   };
 
@@ -3172,6 +3384,8 @@ export function createCricket3DScene(
       return;
     }
     wicketkeeper.root.visible = true;
+    restoreIkLegsIfDirty(wicketkeeper.skeleton);
+    captureIkLegRestOnce(wicketkeeper.skeleton);
     const isSpin = state.delivery?.style === 'spin';
     const activeHand = state.role === 'batting' ? state.handedness : state.opponentHandedness;
     const mirror = activeHand === 'RHB' ? 1 : -1;
@@ -3208,6 +3422,11 @@ export function createCricket3DScene(
         wicketkeeper.skeleton.forearmR.rotation.set(reachForeX, 0, 0);
         wicketkeeper.skeleton.kneeL.rotation.x = 0.22 + diveMag * 0.18 * reachT;
         wicketkeeper.skeleton.kneeR.rotation.x = 0.22 + diveMag * 0.18 * reachT;
+        if (ballActive) {
+          applyCuppedCatchArmIK(wicketkeeper.skeleton, wicketkeeper.root, ballPos, reachT * 0.90);
+        }
+        solveGroundedFeetIK(wicketkeeper.skeleton, wicketkeeper.root, 0, 0.9, { clampOnly: true });
+        ikLegDirtySet.add(wicketkeeper.skeleton);
       } else if (p < cm + 0.14) {
         // Soft-hands catch cushion: snap gloves shut and pull safely into chest
         const absorb = Math.sin(cushion * Math.PI);
@@ -3229,6 +3448,8 @@ export function createCricket3DScene(
         wicketkeeper.skeleton.forearmR.rotation.set(THREE.MathUtils.lerp(-0.58, -1.38, cushion), 0, 0);
         wicketkeeper.skeleton.kneeL.rotation.x = 0.24 + absorb * 0.24;
         wicketkeeper.skeleton.kneeR.rotation.x = 0.24 + absorb * 0.24;
+        solveGroundedFeetIK(wicketkeeper.skeleton, wicketkeeper.root, 0, 0.9, { clampOnly: true });
+        ikLegDirtySet.add(wicketkeeper.skeleton);
       } else {
         // Rise & hold ball aloft in celebration
         const pump = Math.sin(nowS * 6.0);
@@ -3282,6 +3503,15 @@ export function createCricket3DScene(
       wicketkeeper.skeleton.upperArmR.rotation.set(armX, 0, THREE.MathUtils.lerp(-0.16, -0.06, catchT));
       wicketkeeper.skeleton.forearmL.rotation.set(foreX, 0, 0);
       wicketkeeper.skeleton.forearmR.rotation.set(foreX, 0, 0);
+      if (ballActive && p > 0.56 && p < 0.90) {
+        const dist = ballPos.distanceTo(wicketkeeper.root.position);
+        if (dist < 4.5) {
+          const trackW = readyT * (1 - THREE.MathUtils.smoothstep(dist, 1.2, 4.5)) * 0.65;
+          applyCuppedCatchArmIK(wicketkeeper.skeleton, wicketkeeper.root, ballPos, trackW);
+        }
+      }
+      solveGroundedFeetIK(wicketkeeper.skeleton, wicketkeeper.root, 0, 0.9, { clampOnly: true });
+      ikLegDirtySet.add(wicketkeeper.skeleton);
       return;
     }
     wicketkeeper.root.rotation.set(0, Math.PI, 0);
@@ -3301,6 +3531,15 @@ export function createCricket3DScene(
     wicketkeeper.skeleton.upperArmR.rotation.set(-0.34 - gather * 0.42 - Math.abs(readyBob) * 1.4, 0, -0.14 + gather * 0.06);
     wicketkeeper.skeleton.forearmL.rotation.set(-0.42 - gather * 0.25 + readySway, 0, 0);
     wicketkeeper.skeleton.forearmR.rotation.set(-0.42 - gather * 0.25 - readySway, 0, 0);
+    if (ballActive && gather > 0.05) {
+      const dist = ballPos.distanceTo(wicketkeeper.root.position);
+      if (dist < 2.5) {
+        const gatherW = gather * (1 - THREE.MathUtils.smoothstep(dist, 0.8, 2.5)) * 0.55;
+        applyCuppedCatchArmIK(wicketkeeper.skeleton, wicketkeeper.root, ballPos, gatherW);
+      }
+    }
+    solveGroundedFeetIK(wicketkeeper.skeleton, wicketkeeper.root, 0, 0.9, { clampOnly: true });
+    ikLegDirtySet.add(wicketkeeper.skeleton);
   };
 
   const updateUmpire = (signal: UmpireSignal, anim: number, nowS: number) => {
@@ -3414,6 +3653,8 @@ export function createCricket3DScene(
     for (let i = 0; i < fielderActors.length; i++) {
       const f = fielderActors[i];
       if (!f.root.visible) continue;
+      restoreIkLegsIfDirty(f.skeleton);
+      captureIkLegRestOnce(f.skeleton);
       f.debugSprite.visible = showDebugLabels;
       const phase = i * 1.37;
       f.skeleton.pelvis.position.y = f.basePelvisY;
@@ -3479,6 +3720,9 @@ export function createCricket3DScene(
             f.skeleton.upperArmR.rotation.set(reachArmX, 0, -0.12);
             f.skeleton.forearmL.rotation.set(reachForeX, 0, 0);
             f.skeleton.forearmR.rotation.set(reachForeX, 0, 0);
+            applyCuppedCatchArmIK(f.skeleton, f.root, ballPos, setT * 0.92);
+            solveGroundedFeetIK(f.skeleton, f.root, 0, 0.9, { clampOnly: true });
+            ikLegDirtySet.add(f.skeleton);
           } else if (p < cm + 0.14) {
             // Stage 3: Soft-hands catch impact cushion — knees flex & both hands cradle ball into chest
             const c = THREE.MathUtils.smoothstep(p, cm, cm + 0.14);
@@ -3504,6 +3748,8 @@ export function createCricket3DScene(
             );
             f.skeleton.forearmL.rotation.set(THREE.MathUtils.lerp(reachForeX, -1.42, c), 0, 0);
             f.skeleton.forearmR.rotation.set(THREE.MathUtils.lerp(reachForeX, -1.42, c), 0, 0);
+            solveGroundedFeetIK(f.skeleton, f.root, 0, 0.9, { clampOnly: true });
+            ikLegDirtySet.add(f.skeleton);
           } else {
             // Stage 4: Stand tall & raise right arm holding the match ball aloft in celebration
             const celT = THREE.MathUtils.smoothstep(p, cm + 0.14, cm + 0.26);
@@ -3560,6 +3806,19 @@ export function createCricket3DScene(
             f.skeleton.forearmL.rotation.set(-0.52, 0, 0);
             f.skeleton.forearmR.rotation.set(-0.18, 0, 0);
             f.skeleton.head.rotation.y = 0;
+            if (crouch > 0.05) {
+              _ikTargetR.set(ballPos.x, Math.max(0.08, ballPos.y), ballPos.z);
+              f.root.updateMatrixWorld(true);
+              f.skeleton.chest.getWorldQuaternion(_ikRefQuat);
+              f.skeleton.upperArmR.getWorldPosition(_ikShoulderPos);
+              _ikPoleR.set(0.45, 0.10, -0.25).applyQuaternion(_ikRefQuat).add(_ikShoulderPos);
+              solveArmIK(f.skeleton, 'R', _ikTargetR, _ikPoleR, crouch * 0.88, {
+                minBendRad: 0.12,
+                maxReachRatio: 0.99,
+              });
+            }
+            solveGroundedFeetIK(f.skeleton, f.root, 0, 0.9, { clampOnly: true });
+            ikLegDirtySet.add(f.skeleton);
           } else if (p <= 0.58) {
             // Cock throwing arm back & aim toward bowler/keeper
             const w = (p - 0.52) / 0.06;
@@ -3821,8 +4080,7 @@ export function createCricket3DScene(
       ballMesh.visible = true;
       ballMesh.position.copy(tmpBallPos);
       ballMesh.scale.setScalar(visScale);
-      ballMesh.rotation.x += dt * 38;
-      ballMesh.rotation.z += dt * (state.delivery.spinTurn * 18);
+      applyBallMagnusRotation(ballMesh, state.delivery, dt);
 
       ballHalo.visible = true;
       ballHalo.position.copy(tmpBallPos);
@@ -3837,7 +4095,7 @@ export function createCricket3DScene(
         0.52 - tmpBallPos.y * 0.14
       );
 
-      // Hawkeye flight ribbon
+      // Luminous Magnus curved trajectory ribbon + crisp core line
       const count = Math.max(2, Math.floor(state.phaseProgress * TRAIL_MAX_POINTS));
       for (let i = 0; i < count; i++) {
         const tt = (i / Math.max(1, count - 1)) * state.phaseProgress;
@@ -3846,10 +4104,12 @@ export function createCricket3DScene(
         trailPositions[i * 3 + 1] = trailTmp.y;
         trailPositions[i * 3 + 2] = trailTmp.z;
       }
+      const deliveryAccent = state.delivery.color || '#D7FE18';
       trailGeo.attributes.position.needsUpdate = true;
       trailGeo.setDrawRange(0, count);
-      trailMat.color.set(state.delivery.color || '#38BDF8');
+      trailMat.color.set(deliveryAccent);
       trailLine.visible = true;
+      updateTrailRibbonFromLine(count, 0.048, deliveryAccent);
     } else if (state.phase === 'result' && state.outcome) {
       ballActive = true;
       if (!isPracticeScene && isFieldedReturnBall(state.outcome)) {
@@ -3924,29 +4184,36 @@ export function createCricket3DScene(
         }
         trailGeo.attributes.position.needsUpdate = true;
         trailGeo.setDrawRange(0, clampedCount);
-        trailMat.color.set(
-          isReturning
-            ? '#FFFFFF'
-            : activeCatchPlan
-              ? '#EF4444'
-              : state.outcome.isSix
-                ? '#FFC20F'
-                : state.outcome.isFour
-                  ? '#78FF06'
-                  : '#38BDF8'
-        );
-        trailLine.visible =
+        const trailHex = isReturning
+          ? '#FFFFFF'
+          : activeCatchPlan
+            ? '#EF4444'
+            : state.outcome.isSix
+              ? '#FFC20F'
+              : state.outcome.isFour
+                ? '#78FF06'
+                : '#38BDF8';
+        trailMat.color.set(trailHex);
+        const showTrail =
           activeCatchPlan !== null
             ? state.phaseProgress < activeCatchPlan.catchMomentFrac
             : activeThrowTarget === null || state.phaseProgress < 0.48 || state.phaseProgress >= 0.58;
+        trailLine.visible = showTrail;
+        if (showTrail) {
+          updateTrailRibbonFromLine(clampedCount, state.outcome.isSix ? 0.085 : 0.052, trailHex);
+        } else {
+          trailRibbonMesh.visible = false;
+        }
       } else {
         trailLine.visible = false;
+        trailRibbonMesh.visible = false;
       }
     } else {
       ballMesh.visible = false;
       ballHalo.visible = false;
       ballShadow.visible = false;
       trailLine.visible = false;
+      trailRibbonMesh.visible = false;
     }
 
     // Track bounce/impact dust puffs & fast-ball velocity streak (zero GC)
@@ -5326,7 +5593,27 @@ export function createCricket3DScene(
     camera.lookAt(curLookAt);
     lastBallActive = ballActive;
 
-    if (useBloom && composer) {
+    // Update TV-broadcast Depth of Field focus distance smoothly to the active hero subject
+    if (useDof && dofPass) {
+      if (state.role === 'batting') {
+        if (state.phase === 'result' && state.outcome && (state.outcome.isSix || state.outcome.isFour) && ballActive) {
+          tmpDofFocusTarget.set(
+            tmpBallPos.x * 0.25,
+            1.2,
+            THREE.MathUtils.clamp(tmpBallPos.z, -16, CREASE_Z + 1.2)
+          );
+        } else {
+          tmpDofFocusTarget.set(0, 1.05, CREASE_Z - 0.5);
+        }
+      } else {
+        tmpDofFocusTarget.set(0, 0.95, state.phase === 'flight' && ballActive ? tmpBallPos.z : 1.5);
+      }
+      const desiredFocus = camera.position.distanceTo(tmpDofFocusTarget);
+      curDofFocus = THREE.MathUtils.damp(curDofFocus, desiredFocus, 6.5, dt);
+      dofPass.setFocus(curDofFocus);
+    }
+
+    if ((useBloom || useDof) && composer) {
       composer.render();
     } else {
       renderer.render(scene, camera);
@@ -5448,6 +5735,9 @@ export function createCricket3DScene(
       composer.setPixelRatio(pxRatio);
       composer.setSize(width, height);
     }
+    if (dofPass) {
+      (dofPass.uniforms as Record<string, THREE.IUniform>).aspect.value = newAspect;
+    }
   };
 
   const dispose = () => {
@@ -5458,7 +5748,10 @@ export function createCricket3DScene(
     renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
 
     composer?.dispose();
+    dofPass?.dispose();
     bloomPass?.dispose();
+    trailRibbonGeo.dispose();
+    trailRibbonMat.dispose();
     stadiumEnv.dispose();
     bowler.dispose();
     umpire.dispose();

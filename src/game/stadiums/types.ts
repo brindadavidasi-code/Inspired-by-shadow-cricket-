@@ -31,6 +31,10 @@ export interface BuiltStadiumArchitecture {
     instancedMeshCount: number;
     crowdCount: number;
     textureCount: number;
+    instanceCount?: number;
+    materialCount?: number;
+    vertexCount?: number;
+    estimatedInstanceMemBytes?: number;
   };
   dispose: () => void;
 }

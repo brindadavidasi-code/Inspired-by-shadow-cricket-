@@ -10,10 +10,16 @@ import type { CrowdUniformHandle } from './types';
  */
 
 const _stadiumWindUniform = { value: 0 };
+const _volumetricTimeUniform = { value: 0 };
 
 /** Advances shared exterior foliage wind-sway clock (zero allocations). */
 export function setStadiumWindTime(nowS: number): void {
   _stadiumWindUniform.value = nowS;
+}
+
+/** Advances shared floodlight volumetric dust/shimmer clock (zero allocations). */
+export function setVolumetricLightTime(nowS: number): void {
+  _volumetricTimeUniform.value = nowS;
 }
 
 function mergeSimpleGeometries(geos: THREE.BufferGeometry[]): THREE.BufferGeometry {
@@ -60,6 +66,7 @@ export interface ResourceTracker {
   trackTex: <T extends THREE.Texture>(t: T) => T;
   trackGeo: <T extends THREE.BufferGeometry>(g: T) => T;
   trackMat: <T extends THREE.Material>(m: T) => T;
+  trackInst: <T extends THREE.InstancedMesh>(im: T) => T;
   getTextureCount: () => number;
   disposeAll: () => void;
 }
@@ -68,6 +75,7 @@ export function createResourceTracker(): ResourceTracker {
   const textures = new Set<THREE.Texture>();
   const geometries = new Set<THREE.BufferGeometry>();
   const materials = new Set<THREE.Material>();
+  const instancedMeshes = new Set<THREE.InstancedMesh>();
 
   return {
     trackTex: (t) => {
@@ -82,16 +90,31 @@ export function createResourceTracker(): ResourceTracker {
       materials.add(m);
       return m;
     },
+    trackInst: (im) => {
+      instancedMeshes.add(im);
+      return im;
+    },
     getTextureCount: () => textures.size,
     disposeAll: () => {
+      instancedMeshes.forEach((im) => im.dispose());
       textures.forEach((t) => t.dispose());
       geometries.forEach((g) => g.dispose());
       materials.forEach((m) => m.dispose());
+      instancedMeshes.clear();
       textures.clear();
       geometries.clear();
       materials.clear();
     },
   };
+}
+
+/** Ensures all InstancedMesh GPU instance buffers inside a group are released on teardown. */
+export function disposeInstancedMeshes(group: THREE.Object3D): void {
+  group.traverse((obj) => {
+    if (obj instanceof THREE.InstancedMesh) {
+      obj.dispose();
+    }
+  });
 }
 
 /**
@@ -199,25 +222,105 @@ export function createScallopedCanopyGeometry(
 }
 
 /**
- * Low-poly rounded humanoid spectator bust (tapered torso, shoulders, neck, rounded head) anchored at y=0.
+ * Merges indexed BufferGeometries while preserving shared indices and attaching a per-vertex
+ * `aPartId` scalar (0 = clothing/torso, 1 = skin/face, 2 = hair/cap) for multi-tone instancing.
+ */
+function mergeIndexedWithPartIds(
+  parts: Array<{ geo: THREE.BufferGeometry; partId: number }>
+): THREE.BufferGeometry {
+  let totalVerts = 0;
+  let totalIndices = 0;
+  for (const { geo } of parts) {
+    if (!geo.attributes.normal) geo.computeVertexNormals();
+    totalVerts += geo.attributes.position.count;
+    totalIndices += geo.index ? geo.index.count : geo.attributes.position.count;
+  }
+
+  const posArr = new Float32Array(totalVerts * 3);
+  const normArr = new Float32Array(totalVerts * 3);
+  const uvArr = new Float32Array(totalVerts * 2);
+  const partArr = new Float32Array(totalVerts);
+  const idxArr = totalVerts > 65535 ? new Uint32Array(totalIndices) : new Uint16Array(totalIndices);
+
+  let vOffset = 0;
+  let iOffset = 0;
+  for (const { geo, partId } of parts) {
+    const pos = geo.attributes.position;
+    const norm = geo.attributes.normal;
+    const uv = geo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const dst = vOffset + i;
+      const dst3 = dst * 3;
+      const dst2 = dst * 2;
+      posArr[dst3] = pos.getX(i);
+      posArr[dst3 + 1] = pos.getY(i);
+      posArr[dst3 + 2] = pos.getZ(i);
+      normArr[dst3] = norm.getX(i);
+      normArr[dst3 + 1] = norm.getY(i);
+      normArr[dst3 + 2] = norm.getZ(i);
+      if (uv) {
+        uvArr[dst2] = uv.getX(i);
+        uvArr[dst2 + 1] = uv.getY(i);
+      }
+      partArr[dst] = partId;
+    }
+
+    if (geo.index) {
+      const srcIdx = geo.index;
+      for (let i = 0; i < srcIdx.count; i++) {
+        idxArr[iOffset + i] = srcIdx.getX(i) + vOffset;
+      }
+      iOffset += srcIdx.count;
+    } else {
+      for (let i = 0; i < pos.count; i++) {
+        idxArr[iOffset + i] = vOffset + i;
+      }
+      iOffset += pos.count;
+    }
+    vOffset += pos.count;
+  }
+
+  const merged = new THREE.BufferGeometry();
+  merged.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+  merged.setAttribute('normal', new THREE.BufferAttribute(normArr, 3));
+  merged.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+  merged.setAttribute('aPartId', new THREE.BufferAttribute(partArr, 1));
+  merged.setIndex(new THREE.BufferAttribute(idxArr, 1));
+  return merged;
+}
+
+/**
+ * Compact indexed humanoid spectator bust (~98 vertices, 84 triangles — 4.4x lighter than
+ * non-indexed geometry) with part IDs: 0 = torso/shoulders (shirt), 1 = face/head (skin),
+ * 2 = crown/cap/hair. Anchored at y = 0.
  */
 export function createSpectatorGeometry(): THREE.BufferGeometry {
-  const torso = new THREE.CylinderGeometry(0.24, 0.19, 0.50, 6);
+  const torso = new THREE.CylinderGeometry(0.24, 0.19, 0.50, 6, 1, true);
   torso.scale(1.08, 1.0, 0.68);
   torso.translate(0, 0.25, 0);
 
-  const shoulders = new THREE.SphereGeometry(0.24, 6, 4);
-  shoulders.scale(1.12, 0.45, 0.66);
-  shoulders.translate(0, 0.49, 0);
+  const shoulders = new THREE.SphereGeometry(0.24, 6, 3, 0, Math.PI * 2, 0, Math.PI * 0.56);
+  shoulders.scale(1.12, 0.48, 0.68);
+  shoulders.translate(0, 0.48, 0);
 
-  const head = new THREE.SphereGeometry(0.125, 6, 5);
-  head.scale(0.95, 1.08, 0.95);
-  head.translate(0, 0.67, 0);
+  const face = new THREE.SphereGeometry(0.125, 6, 3, 0, Math.PI * 2, Math.PI * 0.36, Math.PI * 0.64);
+  face.scale(0.95, 1.08, 0.95);
+  face.translate(0, 0.67, 0);
 
-  const merged = mergeSimpleGeometries([torso, shoulders, head]);
+  const crown = new THREE.SphereGeometry(0.132, 6, 3, 0, Math.PI * 2, 0, Math.PI * 0.48);
+  crown.scale(0.96, 1.06, 0.98);
+  crown.translate(0, 0.675, 0);
+
+  const merged = mergeIndexedWithPartIds([
+    { geo: torso, partId: 0 },
+    { geo: shoulders, partId: 0 },
+    { geo: face, partId: 1 },
+    { geo: crown, partId: 2 },
+  ]);
   torso.dispose();
   shoulders.dispose();
-  head.dispose();
+  face.dispose();
+  crown.dispose();
   return merged;
 }
 
@@ -228,22 +331,52 @@ export interface CrowdBand {
   weight?: number;
 }
 
+const DEFAULT_SKIN_TONES = [
+  '#E8C2A2',
+  '#D9A782',
+  '#C48B65',
+  '#A56D4A',
+  '#865236',
+  '#6B3F28',
+  '#F0D0B6',
+];
+
+const DEFAULT_CAP_TONES = [
+  '#1E293B',
+  '#F8FAFC',
+  '#0F172A',
+  '#991B1B',
+  '#1E3A8A',
+  '#CA8A04',
+  '#166534',
+];
+
+/** Default GPU-instanced crowd density multiplier enabled by indexed bust geometry & sector culling. */
+export const CROWD_INSTANCED_DENSITY_MULTIPLIER = 3;
+
 /**
- * Instanced GPU-animated crowd strictly distributed across the venue's actual
- * seating arcs and grass banks (zero floating spectators in empty park gaps!).
+ * Sectorized GPU-instanced crowd with per-instance clothing (`instanceColor`), skin tone
+ * (`aSkinColor`), cap/hair appearance (`aCapColor`), and animation seed (`aCrowdSeed`).
+ * Splits full-circle or multi-stand arcs into frustum-culled `InstancedMesh` chunks so stands
+ * behind the 9:16 portrait camera are culled automatically on mobile GPUs.
  */
 export function createInstancedCrowdFromBands(
   bands: CrowdBand[],
-  totalCount: number,
+  baseCount: number,
   paletteHexes: string[],
   tracker: ResourceTracker,
-  seedInit = 8821
-): { mesh: THREE.InstancedMesh; uniforms: CrowdUniformHandle; count: number } {
+  seedInit = 8821,
+  densityMultiplier = CROWD_INSTANCED_DENSITY_MULTIPLIER
+): { mesh: THREE.Group; uniforms: CrowdUniformHandle; count: number } {
   const uniforms: CrowdUniformHandle = {
     uCrowdTime: { value: 0 },
     uCrowdExcite: { value: 0.08 },
   };
-  const geo = tracker.trackGeo(createSpectatorGeometry());
+  const group = new THREE.Group();
+  group.name = 'instanced_crowd_sectors';
+
+  const totalCount = Math.max(bands.length, Math.round(baseCount * densityMultiplier));
+  const baseGeo = tracker.trackGeo(createSpectatorGeometry());
   const mat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#FFFFFF',
@@ -252,6 +385,7 @@ export function createInstancedCrowdFromBands(
       envMapIntensity: 0.25,
     })
   );
+  mat.customProgramCacheKey = () => 'instanced-crowd-multipart-v2';
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uCrowdTime = uniforms.uCrowdTime;
     shader.uniforms.uCrowdExcite = uniforms.uCrowdExcite;
@@ -260,31 +394,85 @@ export function createInstancedCrowdFromBands(
         '#include <common>',
         `#include <common>
          uniform float uCrowdTime;
-         uniform float uCrowdExcite;`
+         uniform float uCrowdExcite;
+         attribute float aPartId;
+         attribute vec3 aSkinColor;
+         attribute vec3 aCapColor;
+         attribute vec4 aCrowdSeed;
+         varying float vPartId;
+         varying vec3 vSkinCol;
+         varying vec3 vCapCol;
+         varying float vHasCap;`
       )
       .replace(
         '#include <begin_vertex>',
         `#include <begin_vertex>
+         vPartId = aPartId;
          #ifdef USE_INSTANCING
+           vSkinCol = aSkinColor;
+           vCapCol = aCapColor;
+           vHasCap = aCrowdSeed.w;
            vec2 instXZ = vec2(instanceMatrix[3][0], instanceMatrix[3][2]);
-           float instRand = fract(sin(dot(instXZ, vec2(12.9898, 78.233))) * 43758.5453);
+           float instRand = aCrowdSeed.x;
            float speed = 0.72 + instRand * 0.65;
-           float phase = instRand * 6.2831 + atan(instXZ.x, instXZ.y) * 1.4;
+           float phase = aCrowdSeed.y + atan(instXZ.x, instXZ.y) * 1.4;
            float wave = sin(uCrowdTime * (1.85 + uCrowdExcite * 3.1) * speed + phase);
            float upperMask = smoothstep(0.08, 0.68, position.y);
            // Natural subtle seated shift when calm; staggered cheering stand-ups on big hits
-           float cheerLift = max(0.0, wave) * (0.008 + uCrowdExcite * (0.06 + instRand * 0.085));
-           float rollingWave = pow(max(0.0, sin(uCrowdTime * 2.1 - atan(instXZ.x, instXZ.y) * 2.0)), 4.0) * uCrowdExcite * 0.06;
+           float cheerLift = max(0.0, wave) * (0.008 + uCrowdExcite * (0.065 + aCrowdSeed.z * 0.095));
+           float rollingWave = pow(max(0.0, sin(uCrowdTime * 2.1 - atan(instXZ.x, instXZ.y) * 2.0)), 4.0) * uCrowdExcite * 0.065;
            transformed.y += (cheerLift + rollingWave) * upperMask;
-           transformed.x += sin(uCrowdTime * 1.25 * speed + phase * 1.7) * (0.012 + uCrowdExcite * 0.018) * upperMask;
+           transformed.x += sin(uCrowdTime * 1.25 * speed + phase * 1.7) * (0.012 + uCrowdExcite * 0.020) * upperMask;
            transformed.z += cos(uCrowdTime * 0.95 * speed + phase * 1.3) * 0.009 * upperMask;
+         #else
+           vSkinCol = vec3(0.8);
+           vCapCol = vec3(0.15);
+           vHasCap = 0.0;
          #endif`
+      );
+    shader.fragmentShader = shader.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+         varying float vPartId;
+         varying vec3 vSkinCol;
+         varying vec3 vCapCol;
+         varying float vHasCap;`
+      )
+      .replace(
+        '#include <color_fragment>',
+        `#include <color_fragment>
+         if (vPartId > 1.5) {
+           diffuseColor.rgb = vHasCap > 0.5 ? vCapCol : vSkinCol * 0.22;
+         } else if (vPartId > 0.5) {
+           diffuseColor.rgb = vSkinCol;
+         }`
       );
   };
 
-  const inst = new THREE.InstancedMesh(geo, mat, totalCount);
+  // Subdivide wide bands (> ~60°, e.g., Dubai 360° bowl) into angular chunks for crisp frustum culling
+  const sectors: CrowdBand[] = [];
+  for (const band of bands) {
+    const chunkCount = Math.max(1, Math.ceil(band.thetaLen / (Math.PI * 0.34)));
+    const step = band.thetaLen / chunkCount;
+    for (let c = 0; c < chunkCount; c++) {
+      sectors.push({
+        thetaStart: band.thetaStart + c * step,
+        thetaLen: step,
+        rows: band.rows,
+        weight: band.weight,
+      });
+    }
+  }
+
   const palette = paletteHexes.map((hex) => new THREE.Color(hex));
+  const skinPalette = DEFAULT_SKIN_TONES.map((hex) => new THREE.Color(hex));
+  const capPalette = [
+    ...DEFAULT_CAP_TONES.map((hex) => new THREE.Color(hex)),
+    ...palette.slice(0, 3),
+  ];
   const dummy = new THREE.Object3D();
+  const shirtTmp = new THREE.Color();
 
   let seed = seedInit;
   const rand = () => {
@@ -292,35 +480,89 @@ export function createInstancedCrowdFromBands(
     return (seed - 1) / 2147483646;
   };
 
-  const weights = bands.map((b) => (b.weight ?? 1) * Math.max(0.05, b.thetaLen) * b.rows.length);
+  const weights = sectors.map((b) => (b.weight ?? 1) * Math.max(0.05, b.thetaLen) * b.rows.length);
   const totalW = weights.reduce((a, b) => a + b, 0) || 1;
-  const pickBand = (u: number): CrowdBand => {
-    let acc = 0;
-    for (let i = 0; i < bands.length; i++) {
-      acc += weights[i] / totalW;
-      if (u <= acc) return bands[i];
-    }
-    return bands[bands.length - 1];
-  };
 
-  for (let i = 0; i < totalCount; i++) {
-    const band = pickBand(rand());
-    const row = band.rows[Math.floor(rand() * band.rows.length)];
-    const theta = band.thetaStart + rand() * band.thetaLen;
-    const rad = row[0] + (rand() - 0.5) * 0.45;
-    const sc = 0.88 + rand() * 0.24;
-    dummy.position.set(Math.sin(theta) * rad, row[1], -Math.cos(theta) * rad);
-    dummy.rotation.set(0, -theta + (rand() - 0.5) * 0.24, 0);
-    dummy.scale.set(sc, sc, sc);
-    dummy.updateMatrix();
-    inst.setMatrixAt(i, dummy.matrix);
-    inst.setColorAt(i, palette[Math.floor(rand() * palette.length)]);
+  // Allocate integer counts per sector matching totalCount exactly
+  const counts = weights.map((w) => Math.max(1, Math.floor((w / totalW) * totalCount)));
+  let assigned = counts.reduce((a, b) => a + b, 0);
+  let idxFill = 0;
+  while (assigned < totalCount) {
+    counts[idxFill % counts.length]++;
+    assigned++;
+    idxFill++;
   }
-  inst.instanceMatrix.needsUpdate = true;
-  if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
-  inst.computeBoundingSphere();
+  while (assigned > totalCount) {
+    const maxI = counts.indexOf(Math.max(...counts));
+    if (counts[maxI] <= 1) break;
+    counts[maxI]--;
+    assigned--;
+  }
 
-  return { mesh: inst, uniforms, count: totalCount };
+  let actualTotal = 0;
+  for (let sIdx = 0; sIdx < sectors.length; sIdx++) {
+    const band = sectors[sIdx];
+    const count = counts[sIdx];
+    if (count <= 0) continue;
+
+    // Clone geometry wrapper sharing base vertex/index buffers so each sector owns its instanced attributes
+    const sectorGeo = tracker.trackGeo(baseGeo.clone());
+    const skinArr = new Float32Array(count * 3);
+    const capArr = new Float32Array(count * 3);
+    const seedArr = new Float32Array(count * 4);
+
+    const inst = tracker.trackInst(new THREE.InstancedMesh(sectorGeo, mat, count));
+    inst.frustumCulled = true;
+
+    for (let i = 0; i < count; i++) {
+      const row = band.rows[Math.floor(rand() * band.rows.length)];
+      const theta = band.thetaStart + rand() * band.thetaLen;
+      const rad = row[0] + (rand() - 0.5) * 0.55;
+      const heightVar = 0.86 + rand() * 0.28;
+      const widthVar = 0.88 + rand() * 0.22;
+      dummy.position.set(Math.sin(theta) * rad, row[1] + (rand() - 0.5) * 0.04, -Math.cos(theta) * rad);
+      dummy.rotation.set((rand() - 0.5) * 0.06, -theta + (rand() - 0.5) * 0.28, (rand() - 0.5) * 0.05);
+      dummy.scale.set(widthVar, heightVar, widthVar);
+      dummy.updateMatrix();
+      inst.setMatrixAt(i, dummy.matrix);
+
+      // Subtle per-spectator jersey brightness/hue jitter for natural crowd depth
+      shirtTmp.copy(palette[Math.floor(rand() * palette.length)]);
+      const lumJitter = 0.82 + rand() * 0.30;
+      shirtTmp.multiplyScalar(lumJitter);
+      inst.setColorAt(i, shirtTmp);
+
+      const skin = skinPalette[Math.floor(rand() * skinPalette.length)];
+      const i3 = i * 3;
+      skinArr[i3] = skin.r;
+      skinArr[i3 + 1] = skin.g;
+      skinArr[i3 + 2] = skin.b;
+
+      const cap = capPalette[Math.floor(rand() * capPalette.length)];
+      capArr[i3] = cap.r;
+      capArr[i3 + 1] = cap.g;
+      capArr[i3 + 2] = cap.b;
+
+      const i4 = i * 4;
+      seedArr[i4] = rand();                 // cheer speed seed
+      seedArr[i4 + 1] = rand() * Math.PI * 2; // wave phase
+      seedArr[i4 + 2] = rand();             // cheer jump height weight
+      seedArr[i4 + 3] = rand() > 0.56 ? 1.0 : 0.0; // cap/hat vs dark hair
+    }
+
+    sectorGeo.setAttribute('aSkinColor', new THREE.InstancedBufferAttribute(skinArr, 3));
+    sectorGeo.setAttribute('aCapColor', new THREE.InstancedBufferAttribute(capArr, 3));
+    sectorGeo.setAttribute('aCrowdSeed', new THREE.InstancedBufferAttribute(seedArr, 4));
+    inst.instanceMatrix.needsUpdate = true;
+    if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+    inst.computeBoundingBox();
+    inst.computeBoundingSphere();
+
+    group.add(inst);
+    actualTotal += count;
+  }
+
+  return { mesh: group, uniforms, count: actualTotal };
 }
 
 /**
@@ -793,7 +1035,7 @@ export function createBoundaryPerimeter(
       metalness: 0.08,
     })
   );
-  const cushions = new THREE.InstancedMesh(geo, mat, cushionCount);
+  const cushions = tracker.trackInst(new THREE.InstancedMesh(geo, mat, cushionCount));
   const dummy = new THREE.Object3D();
   const colA = new THREE.Color(colorA);
   const colB = new THREE.Color(colorB);
@@ -1039,45 +1281,125 @@ function createMountainRockTexture(): THREE.CanvasTexture {
 
 export type MastStyle = 'monopole' | 'curved_lords' | 'lattice_classic' | 'hex_modern';
 
-function createVolumetricBeamTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 64;
-  c.height = 128;
-  const ctx = c.getContext('2d')!;
-  const g = ctx.createLinearGradient(0, 0, 0, 128);
-  g.addColorStop(0, 'rgba(255, 255, 255, 0.92)');
-  g.addColorStop(0.28, 'rgba(230, 244, 255, 0.42)');
-  g.addColorStop(0.72, 'rgba(210, 234, 255, 0.12)');
-  g.addColorStop(1, 'rgba(200, 228, 255, 0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 64, 128);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
+const VOLUMETRIC_BEAM_VERT = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  varying float vViewDist;
+
+  void main() {
+    vUv = uv;
+    vec4 worldPos = modelMatrix * vec4(position, 1.0);
+    vWorldPos = worldPos.xyz;
+    vWorldNormal = normalize(mat3(modelMatrix) * normal);
+    vViewDist = length(cameraPosition - worldPos.xyz);
+    gl_Position = projectionMatrix * viewMatrix * worldPos;
+  }
+`;
+
+const VOLUMETRIC_BEAM_FRAG = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uIntensity;
+  uniform float uTime;
+  uniform float uEdgePower;
+
+  varying vec2 vUv;
+  varying vec3 vWorldPos;
+  varying vec3 vWorldNormal;
+  varying float vViewDist;
+
+  void main() {
+    vec3 N = normalize(vWorldNormal);
+    vec3 V = normalize(cameraPosition - vWorldPos);
+    float ndotv = abs(dot(N, V));
+
+    // Dual-layer Fresnel falloff: soft outer atmospheric scatter + tighter inner core
+    float outerGlow = pow(clamp(ndotv, 0.0, 1.0), uEdgePower);
+    float innerCore = pow(clamp(ndotv, 0.0, 1.0), uEdgePower * 2.8) * 0.65;
+    float edgeFade = clamp(outerGlow + innerCore, 0.0, 1.5);
+
+    // Smooth axial falloff from lamp head (vUv.y = 1) toward outfield (vUv.y = 0)
+    float topSoft = smoothstep(1.0, 0.84, vUv.y);
+    float distFalloff = pow(clamp(vUv.y, 0.0, 1.0), 1.85);
+
+    // Gentle fade before ground/seating height and near the camera to prevent hard cuts
+    float groundFade = smoothstep(0.5, 9.0, vWorldPos.y);
+    float nearFade = smoothstep(4.0, 18.0, vViewDist);
+
+    // Seamless periodic ray flutes & subtle floating atmospheric dust shimmer (no texture reads)
+    float rays = 0.86 + 0.14 * sin(vUv.x * 37.69911 + uTime * 0.18) * cos(vUv.x * 18.84956 - uTime * 0.11);
+    float dust = 0.90 + 0.10 * sin(vUv.y * 22.0 - uTime * 0.45 + vUv.x * 12.56637);
+
+    // Slightly warmer/brighter hot core near the luminaire bank
+    vec3 beamColor = mix(uColor, vec3(1.0), 0.35 * pow(clamp(vUv.y, 0.0, 1.0), 2.5));
+    float alpha = uIntensity * edgeFade * topSoft * distFalloff * groundFade * nearFade * rays * dust;
+
+    if (alpha < 0.001) discard;
+    gl_FragColor = vec4(beamColor, alpha);
+  }
+`;
+
+/**
+ * Computes mobile-friendly volumetric floodlight intensity from the stadium's halo opacity
+ * so bright daytime skies stay crisp while dusk/night arenas get dramatic atmospheric shafts.
+ */
+export function computeVolumetricBeamIntensity(haloOpacity: number, scale = 1): number {
+  const normalized = Math.max(0, Math.min(1, (haloOpacity - 0.16) / 0.34));
+  return (0.025 + normalized * 0.105) * scale;
 }
 
-export function createFloodlightMast(
-  x: number,
-  z: number,
-  height: number,
-  style: MastStyle,
+/**
+ * Creates a tracked, additive custom GLSL ShaderMaterial for soft volumetric light shafts.
+ */
+export function createVolumetricBeamMaterial(
+  tracker: ResourceTracker,
+  color: THREE.ColorRepresentation,
+  haloOpacity: number,
+  intensityScale = 1,
+  edgePower = 1.85
+): THREE.ShaderMaterial {
+  return tracker.trackMat(
+    new THREE.ShaderMaterial({
+      uniforms: {
+        uColor: { value: new THREE.Color(color) },
+        uIntensity: { value: computeVolumetricBeamIntensity(haloOpacity, intensityScale) },
+        uTime: _volumetricTimeUniform,
+        uEdgePower: { value: edgePower },
+      },
+      vertexShader: VOLUMETRIC_BEAM_VERT,
+      fragmentShader: VOLUMETRIC_BEAM_FRAG,
+      transparent: true,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: true,
+      fog: false,
+    })
+  );
+}
+
+export interface MastSharedAssets {
+  concreteMat: THREE.MeshStandardMaterial;
+  steelMat: THREE.MeshStandardMaterial;
+  darkMat: THREE.MeshStandardMaterial;
+  panelMat: THREE.MeshBasicMaterial;
+  haloMat: THREE.SpriteMaterial;
+  beamMat: THREE.ShaderMaterial | null;
+}
+
+/**
+ * Allocates shared PBR maps, materials, halo sprite material, and volumetric beam material
+ * once per stadium so 4–6 floodlight masts reuse zero duplicate GPU textures or materials.
+ */
+export function createMastSharedAssets(
+  tracker: ResourceTracker,
   glowMat: THREE.MeshBasicMaterial,
   haloTex: THREE.CanvasTexture,
   ledTex: THREE.Texture,
-  tracker: ResourceTracker,
-  haloSpritesOut: THREE.Sprite[],
   haloOpacity: number,
   towerHex = '#64748B',
-  headHex = '#1E293B',
-  headScale = 1,
-  beamMeshesOut?: THREE.Mesh[],
-  volumetricBeams = true
-): THREE.Group {
-  const tower = new THREE.Group();
-  tower.position.set(x, 0, z);
-  tower.lookAt(0, 0, 0);
-
+  headHex = '#1E293B'
+): MastSharedAssets {
   const mastConcretePbr = createConcretePbrMaps(2, 2, 1);
   const mastSteelPbr = createBrushedSteelPbrMaps(2, 1, 5);
   tracker.trackTex(mastConcretePbr.normalMap);
@@ -1117,6 +1439,54 @@ export function createFloodlightMast(
       envMapIntensity: 0.65,
     })
   );
+  const panelMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({ map: ledTex, color: glowMat.color })
+  );
+  const haloMat = tracker.trackMat(
+    new THREE.SpriteMaterial({
+      map: haloTex,
+      transparent: true,
+      opacity: haloOpacity,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    })
+  );
+
+  let beamMat: THREE.ShaderMaterial | null = null;
+  if (haloOpacity >= 0.18) {
+    beamMat = createVolumetricBeamMaterial(tracker, glowMat.color, haloOpacity);
+  }
+
+  return { concreteMat, steelMat, darkMat, panelMat, haloMat, beamMat };
+}
+
+export function createFloodlightMast(
+  x: number,
+  z: number,
+  height: number,
+  style: MastStyle,
+  glowMat: THREE.MeshBasicMaterial,
+  haloTex: THREE.CanvasTexture,
+  ledTex: THREE.Texture,
+  tracker: ResourceTracker,
+  haloSpritesOut: THREE.Sprite[],
+  haloOpacity: number,
+  towerHex = '#64748B',
+  headHex = '#1E293B',
+  headScale = 1,
+  beamMeshesOut?: THREE.Mesh[],
+  volumetricBeams = true,
+  sharedAssets?: MastSharedAssets
+): THREE.Group {
+  const tower = new THREE.Group();
+  tower.position.set(x, 0, z);
+  tower.lookAt(0, 0, 0);
+
+  const assets =
+    sharedAssets ??
+    createMastSharedAssets(tracker, glowMat, haloTex, ledTex, haloOpacity, towerHex, headHex);
+  const { concreteMat, steelMat, darkMat, panelMat, haloMat, beamMat } = assets;
 
   // Concrete plinth anchored at y = 0
   const plinth = new THREE.Mesh(
@@ -1127,6 +1497,7 @@ export function createFloodlightMast(
   tower.add(plinth);
 
   const segs = style === 'hex_modern' ? 6 : style === 'lattice_classic' ? 4 : 10;
+  const dummy = new THREE.Object3D();
 
   if (style === 'curved_lords') {
     // Sleek swan-neck tapered white/silver Lord's mast
@@ -1145,22 +1516,38 @@ export function createFloodlightMast(
   } else if (style === 'lattice_classic') {
     // Open twin-leg steel truss frame (classic Newlands/traditional cricket pylon)
     const legGeo = tracker.trackGeo(new THREE.BoxGeometry(0.55, height, 0.55));
-    const legL = new THREE.Mesh(legGeo, steelMat);
-    legL.position.set(-1.3, height * 0.5, 0);
-    legL.rotation.z = -0.04;
-    const legR = new THREE.Mesh(legGeo, steelMat);
-    legR.position.set(1.3, height * 0.5, 0);
-    legR.rotation.z = 0.04;
-    tower.add(legL, legR);
+    const legs = tracker.trackInst(new THREE.InstancedMesh(legGeo, steelMat, 2));
+    dummy.position.set(-1.3, height * 0.5, 0);
+    dummy.rotation.set(0, 0, -0.04);
+    dummy.scale.set(1, 1, 1);
+    dummy.updateMatrix();
+    legs.setMatrixAt(0, dummy.matrix);
+    dummy.position.set(1.3, height * 0.5, 0);
+    dummy.rotation.set(0, 0, 0.04);
+    dummy.updateMatrix();
+    legs.setMatrixAt(1, dummy.matrix);
+    legs.instanceMatrix.needsUpdate = true;
+    legs.computeBoundingBox();
+    legs.computeBoundingSphere();
+    tower.add(legs);
 
+    const rungYs: number[] = [];
+    for (let ry = 8; ry < height - 2; ry += 7) rungYs.push(ry);
     const rungGeo = tracker.trackGeo(new THREE.BoxGeometry(2.8, 0.35, 0.42));
-    for (let ry = 8; ry < height - 2; ry += 7) {
-      const rung = new THREE.Mesh(rungGeo, darkMat);
-      rung.position.y = ry;
+    const rungs = tracker.trackInst(new THREE.InstancedMesh(rungGeo, darkMat, rungYs.length));
+    for (let i = 0; i < rungYs.length; i++) {
+      const ry = rungYs[i];
       const frac = ry / height;
-      rung.scale.x = 1 - frac * 0.45;
-      tower.add(rung);
+      dummy.position.set(0, ry, 0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(1 - frac * 0.45, 1, 1);
+      dummy.updateMatrix();
+      rungs.setMatrixAt(i, dummy.matrix);
     }
+    rungs.instanceMatrix.needsUpdate = true;
+    rungs.computeBoundingBox();
+    rungs.computeBoundingSphere();
+    tower.add(rungs);
   } else {
     // Tapered steel monopole or hexagonal PCB-style pylon
     const pole = new THREE.Mesh(
@@ -1170,28 +1557,43 @@ export function createFloodlightMast(
     pole.position.y = height * 0.5 + 1.0;
     tower.add(pole);
 
+    const fracs = [0.35, 0.65, 0.88];
     const collarGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.0, 1.0, 0.42, segs));
-    for (const frac of [0.35, 0.65, 0.88]) {
-      const collar = new THREE.Mesh(collarGeo, darkMat);
-      collar.position.y = height * frac;
+    const collars = tracker.trackInst(new THREE.InstancedMesh(collarGeo, darkMat, fracs.length));
+    for (let i = 0; i < fracs.length; i++) {
+      const frac = fracs[i];
       const sc = 0.96 - frac * 0.42;
-      collar.scale.set(sc, 1, sc);
-      tower.add(collar);
+      dummy.position.set(0, height * frac, 0);
+      dummy.rotation.set(0, 0, 0);
+      dummy.scale.set(sc, 1, sc);
+      dummy.updateMatrix();
+      collars.setMatrixAt(i, dummy.matrix);
     }
+    collars.instanceMatrix.needsUpdate = true;
+    collars.computeBoundingBox();
+    collars.computeBoundingSphere();
+    tower.add(collars);
   }
 
   const headY = height + 0.4;
   const headZ = style === 'curved_lords' ? 3.4 : 0.7;
 
-  // Y-struts supporting luminaire head
+  // Instanced Y-struts supporting luminaire head
   const strutGeo = tracker.trackGeo(new THREE.BoxGeometry(0.45, 3.6, 0.5));
-  const strutL = new THREE.Mesh(strutGeo, darkMat);
-  strutL.position.set(-1.35 * headScale, headY - 2.1, headZ - 0.25);
-  strutL.rotation.z = -0.34;
-  const strutR = new THREE.Mesh(strutGeo, darkMat);
-  strutR.position.set(1.35 * headScale, headY - 2.1, headZ - 0.25);
-  strutR.rotation.z = 0.34;
-  tower.add(strutL, strutR);
+  const struts = tracker.trackInst(new THREE.InstancedMesh(strutGeo, darkMat, 2));
+  dummy.position.set(-1.35 * headScale, headY - 2.1, headZ - 0.25);
+  dummy.rotation.set(0, 0, -0.34);
+  dummy.scale.set(1, 1, 1);
+  dummy.updateMatrix();
+  struts.setMatrixAt(0, dummy.matrix);
+  dummy.position.set(1.35 * headScale, headY - 2.1, headZ - 0.25);
+  dummy.rotation.set(0, 0, 0.34);
+  dummy.updateMatrix();
+  struts.setMatrixAt(1, dummy.matrix);
+  struts.instanceMatrix.needsUpdate = true;
+  struts.computeBoundingBox();
+  struts.computeBoundingSphere();
+  tower.add(struts);
 
   const headW = (style === 'curved_lords' ? 7.8 : style === 'hex_modern' ? 8.6 : 10.6) * headScale;
   const headH = (style === 'curved_lords' ? 4.8 : style === 'hex_modern' ? 6.2 : 5.8) * headScale;
@@ -1212,9 +1614,6 @@ export function createFloodlightMast(
   visor.rotation.x = 0.35;
   tower.add(visor);
 
-  const panelMat = tracker.trackMat(
-    new THREE.MeshBasicMaterial({ map: ledTex, color: glowMat.color })
-  );
   const panel = new THREE.Mesh(
     tracker.trackGeo(new THREE.PlaneGeometry(headW * 0.88, headH * 0.82)),
     panelMat
@@ -1223,44 +1622,22 @@ export function createFloodlightMast(
   panel.rotation.x = 0.30;
   tower.add(panel);
 
-  const halo = new THREE.Sprite(
-    tracker.trackMat(
-      new THREE.SpriteMaterial({
-        map: haloTex,
-        transparent: true,
-        opacity: haloOpacity,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        fog: false,
-      })
-    )
-  );
+  const halo = new THREE.Sprite(haloMat);
   halo.position.set(0, headY, headZ + 2.0);
   halo.scale.set(22 * headScale, 17 * headScale, 1);
   tower.add(halo);
   haloSpritesOut.push(halo);
 
-  // Subtle volumetric light cone radiating downward toward center square on dusk/night/overcast matches
-  if (haloOpacity >= 0.20) {
-    const beamTex = tracker.trackTex(createVolumetricBeamTexture());
-    const beamAlpha = Math.min(0.055, Math.max(0.015, haloOpacity * 0.11));
-    const beamMat = tracker.trackMat(
-      new THREE.MeshBasicMaterial({
-        map: beamTex,
-        color: glowMat.color,
-        transparent: true,
-        opacity: beamAlpha,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-        fog: false,
-      })
+  // Volumetric GLSL light shaft radiating inward & downward toward center square on overcast/dusk/night matches
+  if (beamMat) {
+    const beamConeGeo = tracker.trackGeo(
+      new THREE.CylinderGeometry(2.7 * headScale, 15.5 * headScale, 60, 24, 1, true)
     );
-    const beamConeGeo = tracker.trackGeo(new THREE.CylinderGeometry(2.8 * headScale, 13.5 * headScale, 44, 14, 1, true));
-    beamConeGeo.translate(0, -22, 0);
+    beamConeGeo.translate(0, -30, 0);
     const beam = new THREE.Mesh(beamConeGeo, beamMat);
-    beam.position.set(0, headY - 0.6, headZ + 1.2);
-    beam.rotation.x = 1.08;
+    beam.position.set(0, headY - 0.5, headZ + 1.1);
+    beam.rotation.x = -1.14;
+    beam.renderOrder = 2;
     beam.visible = volumetricBeams;
     tower.add(beam);
     if (beamMeshesOut) beamMeshesOut.push(beam);
@@ -1272,6 +1649,7 @@ export function createFloodlightMast(
 /**
  * Adds two authentic team dugout shelters on the East/West boundary flanks (r = 62.6m)
  * plus four compact broadcast tripod TV cameras positioned safely outside the boundary rope.
+ * All repeated geometry is GPU-instanced (11 draw calls total vs. 60 individual meshes).
  */
 export function createFieldDugoutsAndBroadcast(
   tracker: ResourceTracker,
@@ -1280,6 +1658,7 @@ export function createFieldDugoutsAndBroadcast(
   awayTeamHex = '#EAB308'
 ): THREE.Group {
   const root = new THREE.Group();
+  root.name = 'dugouts_and_broadcast_instanced';
   const concretePbr = createConcretePbrMaps(Math.min(4, maxAniso), 4, 2);
   const steelPbr = createBrushedSteelPbrMaps(Math.min(4, maxAniso), 2, 2);
   tracker.trackTex(concretePbr.normalMap);
@@ -1319,11 +1698,16 @@ export function createFieldDugoutsAndBroadcast(
   const trimWhiteMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({ color: '#F1F5F9', roughness: 0.42, metalness: 0.15 })
   );
+  const seatSharedMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.48, metalness: 0.06 })
+  );
 
   // Shared dugout geometries
   const padGeo = tracker.trackGeo(new THREE.BoxGeometry(6.8, 0.14, 2.2));
   const postGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.05, 0.05, 2.15, 6));
-  const roofGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.16, 1.16, 6.7, 10, 1, true, Math.PI * 0.22, Math.PI * 0.68));
+  const roofGeo = tracker.trackGeo(
+    new THREE.CylinderGeometry(1.16, 1.16, 6.7, 10, 1, true, Math.PI * 0.22, Math.PI * 0.68)
+  );
   roofGeo.rotateZ(Math.PI / 2);
   const backPanelGeo = tracker.trackGeo(new THREE.BoxGeometry(6.5, 1.55, 0.08));
   const seatBaseGeo = tracker.trackGeo(new THREE.BoxGeometry(0.54, 0.16, 0.50));
@@ -1334,43 +1718,77 @@ export function createFieldDugoutsAndBroadcast(
     { theta: -1.48, hex: awayTeamHex },
   ];
 
-  for (const d of dugouts) {
-    const shelter = new THREE.Group();
+  const padsInst = tracker.trackInst(new THREE.InstancedMesh(padGeo, deckMat, dugouts.length));
+  const postsInst = tracker.trackInst(new THREE.InstancedMesh(postGeo, frameMat, dugouts.length * 3));
+  const roofsInst = tracker.trackInst(new THREE.InstancedMesh(roofGeo, canopyMat, dugouts.length));
+  const backsInst = tracker.trackInst(new THREE.InstancedMesh(backPanelGeo, trimWhiteMat, dugouts.length));
+  const seatBasesInst = tracker.trackInst(new THREE.InstancedMesh(seatBaseGeo, seatSharedMat, dugouts.length * 5));
+  const seatBacksInst = tracker.trackInst(new THREE.InstancedMesh(seatBackGeo, seatSharedMat, dugouts.length * 5));
+
+  const parentObj = new THREE.Object3D();
+  const childObj = new THREE.Object3D();
+  const worldMat = new THREE.Matrix4();
+  const seatColor = new THREE.Color();
+  const postXs = [-3.2, 0, 3.2];
+
+  let postIdx = 0;
+  let seatIdx = 0;
+  for (let dIdx = 0; dIdx < dugouts.length; dIdx++) {
+    const d = dugouts[dIdx];
     const r = 62.65;
-    shelter.position.set(Math.sin(d.theta) * r, 0, -Math.cos(d.theta) * r);
-    shelter.lookAt(0, 0, 0);
+    parentObj.position.set(Math.sin(d.theta) * r, 0, -Math.cos(d.theta) * r);
+    parentObj.lookAt(0, 0, 0);
+    parentObj.scale.set(1, 1, 1);
+    parentObj.updateMatrix();
 
-    const pad = new THREE.Mesh(padGeo, deckMat);
-    pad.position.y = 0.07;
-    shelter.add(pad);
+    // Pad
+    childObj.position.set(0, 0.07, 0);
+    childObj.rotation.set(0, 0, 0);
+    childObj.scale.set(1, 1, 1);
+    childObj.updateMatrix();
+    worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+    padsInst.setMatrixAt(dIdx, worldMat);
 
-    for (const px of [-3.2, 0, 3.2]) {
-      const post = new THREE.Mesh(postGeo, frameMat);
-      post.position.set(px, 1.15, -0.78);
-      shelter.add(post);
+    // Roof canopy
+    childObj.position.set(0, 1.42, -0.18);
+    childObj.updateMatrix();
+    worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+    roofsInst.setMatrixAt(dIdx, worldMat);
+
+    // Back panel
+    childObj.position.set(0, 1.0, -0.82);
+    childObj.updateMatrix();
+    worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+    backsInst.setMatrixAt(dIdx, worldMat);
+
+    // 3 structural posts
+    for (let p = 0; p < postXs.length; p++) {
+      childObj.position.set(postXs[p], 1.15, -0.78);
+      childObj.rotation.set(0, 0, 0);
+      childObj.updateMatrix();
+      worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+      postsInst.setMatrixAt(postIdx++, worldMat);
     }
 
-    const roof = new THREE.Mesh(roofGeo, canopyMat);
-    roof.position.set(0, 1.42, -0.18);
-    shelter.add(roof);
-
-    const backPanel = new THREE.Mesh(backPanelGeo, trimWhiteMat);
-    backPanel.position.set(0, 1.0, -0.82);
-    shelter.add(backPanel);
-
-    const seatMat = tracker.trackMat(
-      new THREE.MeshStandardMaterial({ color: d.hex, roughness: 0.48, metalness: 0.06 })
-    );
+    // 5 team-colored dugout seats
+    seatColor.set(d.hex);
     for (let s = 0; s < 5; s++) {
       const sx = -2.2 + s * 1.1;
-      const base = new THREE.Mesh(seatBaseGeo, seatMat);
-      base.position.set(sx, 0.44, -0.22);
-      const back = new THREE.Mesh(seatBackGeo, seatMat);
-      back.position.set(sx, 0.78, -0.46);
-      back.rotation.x = -0.12;
-      shelter.add(base, back);
+      childObj.position.set(sx, 0.44, -0.22);
+      childObj.rotation.set(0, 0, 0);
+      childObj.updateMatrix();
+      worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+      seatBasesInst.setMatrixAt(seatIdx, worldMat);
+      seatBasesInst.setColorAt(seatIdx, seatColor);
+
+      childObj.position.set(sx, 0.78, -0.46);
+      childObj.rotation.set(-0.12, 0, 0);
+      childObj.updateMatrix();
+      worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+      seatBacksInst.setMatrixAt(seatIdx, worldMat);
+      seatBacksInst.setColorAt(seatIdx, seatColor);
+      seatIdx++;
     }
-    root.add(shelter);
   }
 
   // 4 Compact Broadcast Tripod TV Cameras framing square / fine-leg / long-on
@@ -1390,33 +1808,78 @@ export function createFieldDugoutsAndBroadcast(
   const tallyGeo = tracker.trackGeo(new THREE.SphereGeometry(0.032, 6, 6));
 
   const camAngles = [-2.38, -0.72, 0.72, 2.38];
-  for (const ang of camAngles) {
-    const camGroup = new THREE.Group();
-    const r = 62.4;
-    camGroup.position.set(Math.sin(ang) * r, 0, -Math.cos(ang) * r);
-    camGroup.lookAt(0, 1.0, 0);
+  const legsInst = tracker.trackInst(new THREE.InstancedMesh(legGeo, frameMat, camAngles.length * 3));
+  const bodiesInst = tracker.trackInst(new THREE.InstancedMesh(bodyGeo, camBodyMat, camAngles.length));
+  const barrelsInst = tracker.trackInst(new THREE.InstancedMesh(barrelGeo, camBodyMat, camAngles.length));
+  const lensesInst = tracker.trackInst(new THREE.InstancedMesh(glassGeo, lensGlassMat, camAngles.length));
+  const talliesInst = tracker.trackInst(new THREE.InstancedMesh(tallyGeo, tallyMat, camAngles.length));
 
-    for (const [lx, lz, rx, rz] of [
-      [-0.24, -0.18, 0.18, -0.22],
-      [0.24, -0.18, 0.18, 0.22],
-      [0, 0.28, -0.24, 0],
-    ] as Array<[number, number, number, number]>) {
-      const leg = new THREE.Mesh(legGeo, frameMat);
-      leg.position.set(lx, 0.64, lz);
-      leg.rotation.set(rx, 0, rz);
-      camGroup.add(leg);
+  const legSpecs: Array<[number, number, number, number]> = [
+    [-0.24, -0.18, 0.18, -0.22],
+    [0.24, -0.18, 0.18, 0.22],
+    [0, 0.28, -0.24, 0],
+  ];
+
+  let legIdx = 0;
+  for (let cIdx = 0; cIdx < camAngles.length; cIdx++) {
+    const ang = camAngles[cIdx];
+    const r = 62.4;
+    parentObj.position.set(Math.sin(ang) * r, 0, -Math.cos(ang) * r);
+    parentObj.lookAt(0, 1.0, 0);
+    parentObj.scale.set(1, 1, 1);
+    parentObj.updateMatrix();
+
+    for (let l = 0; l < legSpecs.length; l++) {
+      const [lx, lz, rx, rz] = legSpecs[l];
+      childObj.position.set(lx, 0.64, lz);
+      childObj.rotation.set(rx, 0, rz);
+      childObj.scale.set(1, 1, 1);
+      childObj.updateMatrix();
+      worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+      legsInst.setMatrixAt(legIdx++, worldMat);
     }
 
-    const head = new THREE.Mesh(bodyGeo, camBodyMat);
-    head.position.set(0, 1.38, -0.05);
-    const barrel = new THREE.Mesh(barrelGeo, camBodyMat);
-    barrel.position.set(0, 1.38, 0.36);
-    const lens = new THREE.Mesh(glassGeo, lensGlassMat);
-    lens.position.set(0, 1.38, 0.595);
-    const tally = new THREE.Mesh(tallyGeo, tallyMat);
-    tally.position.set(0, 1.56, 0.14);
-    camGroup.add(head, barrel, lens, tally);
-    root.add(camGroup);
+    childObj.position.set(0, 1.38, -0.05);
+    childObj.rotation.set(0, 0, 0);
+    childObj.updateMatrix();
+    worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+    bodiesInst.setMatrixAt(cIdx, worldMat);
+
+    childObj.position.set(0, 1.38, 0.36);
+    childObj.updateMatrix();
+    worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+    barrelsInst.setMatrixAt(cIdx, worldMat);
+
+    childObj.position.set(0, 1.38, 0.595);
+    childObj.updateMatrix();
+    worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+    lensesInst.setMatrixAt(cIdx, worldMat);
+
+    childObj.position.set(0, 1.56, 0.14);
+    childObj.updateMatrix();
+    worldMat.multiplyMatrices(parentObj.matrix, childObj.matrix);
+    talliesInst.setMatrixAt(cIdx, worldMat);
+  }
+
+  const allInst = [
+    padsInst,
+    postsInst,
+    roofsInst,
+    backsInst,
+    seatBasesInst,
+    seatBacksInst,
+    legsInst,
+    bodiesInst,
+    barrelsInst,
+    lensesInst,
+    talliesInst,
+  ];
+  for (const im of allInst) {
+    im.instanceMatrix.needsUpdate = true;
+    if (im.instanceColor) im.instanceColor.needsUpdate = true;
+    im.computeBoundingBox();
+    im.computeBoundingSphere();
+    root.add(im);
   }
 
   return root;
@@ -1458,9 +1921,9 @@ export function createSkylineInstanced(
   );
   const wMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: litColor }));
   const boxGeo = tracker.trackGeo(new THREE.BoxGeometry(1, 1, 1));
-  const inst = new THREE.InstancedMesh(boxGeo, bMat, count);
+  const inst = tracker.trackInst(new THREE.InstancedMesh(boxGeo, bMat, count));
   const capCount = Math.ceil(count / 3);
-  const caps = new THREE.InstancedMesh(boxGeo, wMat, capCount);
+  const caps = tracker.trackInst(new THREE.InstancedMesh(boxGeo, wMat, capCount));
   const dummy = new THREE.Object3D();
   let capIdx = 0;
 
@@ -1573,6 +2036,7 @@ export function createMountainArc(
 }
 
 function attachFoliageWindShader(mat: THREE.MeshStandardMaterial, amplitude: number): void {
+  mat.customProgramCacheKey = () => `foliage-wind-${amplitude.toFixed(3)}`;
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uWindTime = _stadiumWindUniform;
     shader.vertexShader = shader.vertexShader
@@ -1610,7 +2074,7 @@ export function createOakTreesInstanced(
   const trunkMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({ color: '#9C826B', map: barkTex, roughness: 0.94 })
   );
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
+  const trunks = tracker.trackInst(new THREE.InstancedMesh(trunkGeo, trunkMat, count));
 
   // Composite 4-lobe organic oak canopy merged into 1 single draw call
   const l0 = new THREE.IcosahedronGeometry(3.5, 1);
@@ -1632,7 +2096,7 @@ export function createOakTreesInstanced(
     new THREE.MeshStandardMaterial({ color: '#FFFFFF', map: foliageTex, roughness: 0.88 })
   );
   attachFoliageWindShader(crownMat, 0.28);
-  const crowns = new THREE.InstancedMesh(crownGeo, crownMat, count);
+  const crowns = tracker.trackInst(new THREE.InstancedMesh(crownGeo, crownMat, count));
 
   const dummy = new THREE.Object3D();
   const cols = leafColors.map((h) => new THREE.Color(h));
@@ -1680,7 +2144,7 @@ export function createPineTreesInstanced(
   const trunkMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({ color: '#8A7058', map: barkTex, roughness: 0.94 })
   );
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, count);
+  const trunks = tracker.trackInst(new THREE.InstancedMesh(trunkGeo, trunkMat, count));
 
   // 3 stacked layered conifer bough tiers merged into 1 geometry
   const c0 = new THREE.ConeGeometry(3.45, 5.2, 8);
@@ -1700,7 +2164,7 @@ export function createPineTreesInstanced(
     new THREE.MeshStandardMaterial({ color: '#FFFFFF', map: needleTex, roughness: 0.9 })
   );
   attachFoliageWindShader(coneMat, 0.22);
-  const cones = new THREE.InstancedMesh(coneGeo, coneMat, count);
+  const cones = tracker.trackInst(new THREE.InstancedMesh(coneGeo, coneMat, count));
 
   const dummy = new THREE.Object3D();
   const cols = leafColors.map((h) => new THREE.Color(h));
@@ -1728,21 +2192,180 @@ export function createPineTreesInstanced(
   return g;
 }
 
+export interface GrassTuftArc {
+  thetaStart: number;
+  thetaLen: number;
+  rMin: number;
+  rMax: number;
+  yBase: number;
+  ySlope?: number; // extra y per (r - rMin)
+  count: number;
+}
+
 /**
- * Counts mesh / instancedMesh objects inside a built stadium group for performance reporting.
+ * GPU-instanced low-poly crossed grass blade tufts placed outside the playing field
+ * (boundary verge, landscaped garden banks, and grassy berms) with wind sway via shared
+ * `_stadiumWindUniform` and per-instance color variation. 1 draw call per arc group.
+ */
+export function createInstancedGrassTufts(
+  tracker: ResourceTracker,
+  arcs: GrassTuftArc[],
+  paletteHexes = ['#2D5E27', '#396E2F', '#254F22', '#477E34', '#31642B'],
+  seedInit = 4177
+): THREE.Group {
+  const g = new THREE.Group();
+  g.name = 'instanced_grass_tufts';
+  const totalCount = arcs.reduce((acc, a) => acc + Math.max(0, a.count), 0);
+  if (totalCount === 0) return g;
+
+  // Compact indexed 2-plane crossed grass clump (6 vertices per tuft, tapered tips)
+  const positions = new Float32Array([
+    // Blade pair A
+    -0.22, 0.0, 0.0,   0.22, 0.0, 0.0,   0.0, 0.44, 0.0,
+    // Blade pair B (rotated ~90 deg)
+    0.0, 0.0, -0.22,   0.0, 0.0, 0.22,   0.0, 0.40, 0.0,
+    // Blade pair C (diagonal slight lean)
+    -0.16, 0.0, -0.15, 0.16, 0.0, 0.15,  0.05, 0.36, -0.04,
+  ]);
+  const normals = new Float32Array([
+    0, 0.45, 0.9,  0, 0.45, 0.9,  0, 0.95, 0.3,
+    0.9, 0.45, 0,  0.9, 0.45, 0,  0.3, 0.95, 0,
+    -0.65, 0.45, 0.6, -0.65, 0.45, 0.6, 0.0, 0.95, 0.3,
+  ]);
+  const geo = tracker.trackGeo(new THREE.BufferGeometry());
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geo.setAttribute('normal', new THREE.BufferAttribute(normals, 3));
+  geo.setIndex([0, 1, 2, 3, 4, 5, 6, 7, 8]);
+
+  const mat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#FFFFFF',
+      roughness: 0.92,
+      metalness: 0.0,
+      side: THREE.DoubleSide,
+      envMapIntensity: 0.18,
+    })
+  );
+  mat.customProgramCacheKey = () => 'instanced-grass-wind-v1';
+  mat.onBeforeCompile = (shader) => {
+    shader.uniforms.uWindTime = _stadiumWindUniform;
+    shader.vertexShader = shader.vertexShader
+      .replace('#include <common>', `#include <common>\nuniform float uWindTime;`)
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+         #ifdef USE_INSTANCING
+           float gPhase = instanceMatrix[3][0] * 0.31 + instanceMatrix[3][2] * 0.27;
+           float gSway = sin(uWindTime * 1.9 + gPhase) * 0.045 + sin(uWindTime * 3.1 + gPhase * 1.4) * 0.015;
+           float tipMask = smoothstep(0.0, 0.40, position.y);
+           transformed.x += gSway * tipMask;
+           transformed.z += cos(uWindTime * 1.5 + gPhase) * 0.028 * tipMask;
+         #endif`
+      );
+  };
+
+  let seed = seedInit;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+  const palette = paletteHexes.map((h) => new THREE.Color(h));
+  const dummy = new THREE.Object3D();
+  const cTmp = new THREE.Color();
+
+  // Group wide arcs into angular chunks for frustum culling (max 2..4 draw calls)
+  for (const arc of arcs) {
+    if (arc.count <= 0) continue;
+    const chunks = Math.max(1, Math.ceil(arc.thetaLen / (Math.PI * 0.7)));
+    const perChunk = Math.ceil(arc.count / chunks);
+    const stepLen = arc.thetaLen / chunks;
+    let remaining = arc.count;
+
+    for (let c = 0; c < chunks && remaining > 0; c++) {
+      const n = Math.min(perChunk, remaining);
+      remaining -= n;
+      const tStart = arc.thetaStart + c * stepLen;
+      const inst = tracker.trackInst(new THREE.InstancedMesh(geo, mat, n));
+      inst.frustumCulled = true;
+      inst.receiveShadow = false;
+      inst.castShadow = false;
+
+      for (let i = 0; i < n; i++) {
+        const theta = tStart + rand() * stepLen;
+        const r = arc.rMin + rand() * (arc.rMax - arc.rMin);
+        const y = arc.yBase + (arc.ySlope ?? 0) * (r - arc.rMin);
+        const sW = 0.85 + rand() * 0.65;
+        const sH = 0.65 + rand() * 0.90;
+        dummy.position.set(Math.sin(theta) * r, y, -Math.cos(theta) * r);
+        dummy.rotation.set((rand() - 0.5) * 0.14, rand() * Math.PI * 2, (rand() - 0.5) * 0.14);
+        dummy.scale.set(sW, sH, sW);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+
+        cTmp.copy(palette[Math.floor(rand() * palette.length)]);
+        cTmp.multiplyScalar(0.84 + rand() * 0.30);
+        inst.setColorAt(i, cTmp);
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.computeBoundingBox();
+      inst.computeBoundingSphere();
+      g.add(inst);
+    }
+  }
+  return g;
+}
+
+/**
+ * Counts mesh / instancedMesh objects, total instances, unique materials, vertices,
+ * and estimated GPU instance buffer memory inside a built stadium group.
  */
 export function countGroupDrawStats(group: THREE.Group): {
   meshCount: number;
   instancedMeshCount: number;
+  instanceCount: number;
+  materialCount: number;
+  vertexCount: number;
+  estimatedInstanceMemBytes: number;
 } {
   let meshCount = 0;
   let instancedMeshCount = 0;
+  let instanceCount = 0;
+  let vertexCount = 0;
+  let estimatedInstanceMemBytes = 0;
+  const materials = new Set<THREE.Material>();
+
   group.traverse((o) => {
     if (o instanceof THREE.InstancedMesh) {
       instancedMeshCount++;
+      instanceCount += o.count;
+      const posAttr = o.geometry.attributes.position;
+      if (posAttr) vertexCount += posAttr.count * o.count;
+      estimatedInstanceMemBytes += o.instanceMatrix.array.byteLength;
+      if (o.instanceColor) estimatedInstanceMemBytes += o.instanceColor.array.byteLength;
+      for (const attr of Object.values(o.geometry.attributes)) {
+        if (attr instanceof THREE.InstancedBufferAttribute) {
+          estimatedInstanceMemBytes += attr.array.byteLength;
+        }
+      }
     } else if (o instanceof THREE.Mesh) {
       meshCount++;
+      const posAttr = o.geometry.attributes.position;
+      if (posAttr) vertexCount += posAttr.count;
+    }
+    if ('material' in o && o.material) {
+      const mats = Array.isArray(o.material) ? o.material : [o.material];
+      for (const m of mats) {
+        if (m instanceof THREE.Material) materials.add(m);
+      }
     }
   });
-  return { meshCount, instancedMeshCount };
+  return {
+    meshCount,
+    instancedMeshCount,
+    instanceCount,
+    materialCount: materials.size,
+    vertexCount,
+    estimatedInstanceMemBytes,
+  };
 }

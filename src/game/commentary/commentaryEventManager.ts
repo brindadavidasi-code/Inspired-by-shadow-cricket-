@@ -149,6 +149,8 @@ export class CommentaryEventManager {
   private preemptedIds = new Set<string>();
   private spokenPreMatchCues = new Set<string>();
   private manifestLoadPromise: Promise<boolean>;
+  private manifestLoadInFlight = false;
+  private lastManifestFailMs = 0;
   private blockedOpeningPayload: DispatchPayload | null = null;
   private destroyed = false;
 
@@ -210,15 +212,7 @@ export class CommentaryEventManager {
     this.audio.configure(initLang !== 'off', initialConfig.volume);
     this.connectivity.subscribeMode(() => this.emitUi());
 
-    this.manifestLoadPromise = this.clipSelector.loadFromUrl().then((ok) => {
-      if (ok && !this.destroyed) {
-        const activeLang = this.languageManager.getActiveSpeechLanguage();
-        if (activeLang) {
-          this.audio.preloadFiles(this.clipSelector.getAvailableFiles(activeLang));
-        }
-      }
-      return ok;
-    });
+    this.manifestLoadPromise = this.ensureManifestLoad();
 
     if (!this.offlineOnly && initLang !== 'off') {
       void this.connectivity.probeHealth(true);
@@ -396,6 +390,40 @@ export class CommentaryEventManager {
 
   public clearAudioErrorLog(): void {
     this.audio.clearErrorLog();
+  }
+
+  private ensureManifestLoad(): Promise<boolean> {
+    if (this.clipSelector.isLoaded()) {
+      return Promise.resolve(true);
+    }
+    if (this.manifestLoadInFlight) {
+      return this.manifestLoadPromise;
+    }
+    if (this.lastManifestFailMs > 0 && Date.now() - this.lastManifestFailMs < 1_500) {
+      return Promise.resolve(false);
+    }
+    this.manifestLoadInFlight = true;
+    this.manifestLoadPromise = this.clipSelector
+      .loadFromUrl()
+      .then((ok) => {
+        if (ok && !this.destroyed) {
+          this.lastManifestFailMs = 0;
+          const activeLang = this.languageManager.getActiveSpeechLanguage();
+          if (activeLang) {
+            this.audio.preloadFiles(this.clipSelector.getAvailableFiles(activeLang));
+          }
+          if (this.blockedOpeningPayload && !this.paused && !this.dispatchInFlight) {
+            queueMicrotask(() => this.replayBlockedOpening());
+          }
+        } else if (!ok) {
+          this.lastManifestFailMs = Date.now();
+        }
+        return ok;
+      })
+      .finally(() => {
+        this.manifestLoadInFlight = false;
+      });
+    return this.manifestLoadPromise;
   }
 
   private replayBlockedOpening(): void {
@@ -633,11 +661,11 @@ export class CommentaryEventManager {
     const mode = this.getMode();
     if (mode === 'off') return;
 
-    // Ensure bundled studio manifest is ready before early pre-match / opening-ball clip selection
+    // Ensure bundled studio manifest is ready (and retry if a prior load failed transiently)
     if (!this.clipSelector.isLoaded()) {
       await Promise.race([
-        this.manifestLoadPromise,
-        new Promise<void>((resolve) => setTimeout(resolve, 2_500)),
+        this.ensureManifestLoad(),
+        new Promise<void>((resolve) => setTimeout(resolve, 5_000)),
       ]);
       if (this.destroyed || this.paused || this.preemptedIds.has(payload.id)) return;
       if (this.languageManager.getActiveSpeechLanguage() !== lang) return;
@@ -817,17 +845,34 @@ export class CommentaryEventManager {
     }
 
     if (!request && resolvedTurns.length > 0) {
-      if (this.offlineOnly || mode === 'offline') {
-        console.error('[Commentary] No bundled MP3 clip resolved for event', {
+      resolvedSource = 'deterministic_script_only';
+      const isOpeningEvent =
+        payload.eventType === 'pre_match' ||
+        payload.eventType === 'innings_start' ||
+        payload.eventType === 'toss' ||
+        payload.eventType === 'innings_break';
+
+      if (!this.clipSelector.isLoaded()) {
+        if (isOpeningEvent) {
+          this.blockedOpeningPayload = { ...payload, createdAtMs: Date.now() };
+        }
+        console.warn('[Commentary] Studio manifest not ready yet; deferring clip playback', {
           eventKey: `${lang}:${payload.eventKey}`,
           eventType: payload.eventType,
           clipEvent,
           subType: payload.subType,
           lang,
-          manifestLoaded: this.clipSelector.isLoaded(),
+        });
+      } else if (this.offlineOnly || mode === 'offline') {
+        console.warn('[Commentary] No bundled MP3 clip resolved for event', {
+          eventKey: `${lang}:${payload.eventKey}`,
+          eventType: payload.eventType,
+          clipEvent,
+          subType: payload.subType,
+          lang,
+          manifestLoaded: true,
         });
       }
-      resolvedSource = 'deterministic_script_only';
       request = {
         eventKey: `${lang}:${payload.eventKey}`,
         eventType: payload.eventType,
@@ -928,6 +973,7 @@ export class CommentaryEventManager {
     } else if (
       !played &&
       !wasCancelled &&
+      resolvedSource !== 'deterministic_script_only' &&
       !this.preemptedIds.has(payload.id) &&
       !this.paused &&
       !this.destroyed &&

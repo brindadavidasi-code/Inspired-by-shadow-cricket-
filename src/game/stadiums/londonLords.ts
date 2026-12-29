@@ -9,6 +9,8 @@ import {
   createFloodlightMast,
   createHaloSpriteTexture,
   createInstancedCrowdFromBands,
+  createInstancedGrassTufts,
+  createMastSharedAssets,
   createMembraneTexture,
   createOakTreesInstanced,
   createResourceTracker,
@@ -290,18 +292,29 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   const cornice = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(32.0, 1.1, 11.2)), creamMat);
   cornice.position.y = 15.2;
 
-  // Arched Victorian window recesses across both gallery floors
+  // Instanced arched Victorian window recesses across both gallery floors (14 → 1 draw call)
   const winMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.2, metalness: 0.6 })
   );
   const winGeo = tracker.trackGeo(new THREE.BoxGeometry(2.0, 3.0, 0.35));
-  for (let wx = -12; wx <= 12; wx += 4) {
-    const w1 = new THREE.Mesh(winGeo, winMat);
-    w1.position.set(wx, 8.3, 4.95);
-    const w2 = new THREE.Mesh(winGeo, winMat);
-    w2.position.set(wx, 12.8, 4.95);
-    pavGroup.add(w1, w2);
+  const winXs = [-12, -8, -4, 0, 4, 8, 12];
+  const winInst = tracker.trackInst(new THREE.InstancedMesh(winGeo, winMat, winXs.length * 2));
+  const pavDummy = new THREE.Object3D();
+  let winIdx = 0;
+  for (const wx of winXs) {
+    pavDummy.position.set(wx, 8.3, 4.95);
+    pavDummy.rotation.set(0, 0, 0);
+    pavDummy.scale.set(1, 1, 1);
+    pavDummy.updateMatrix();
+    winInst.setMatrixAt(winIdx++, pavDummy.matrix);
+    pavDummy.position.set(wx, 12.8, 4.95);
+    pavDummy.updateMatrix();
+    winInst.setMatrixAt(winIdx++, pavDummy.matrix);
   }
+  winInst.instanceMatrix.needsUpdate = true;
+  winInst.computeBoundingBox();
+  winInst.computeBoundingSphere();
+  pavGroup.add(winInst);
 
   // Steep pitched slate roof + central heritage gable
   const roofMesh = new THREE.Mesh(
@@ -311,25 +324,52 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   roofMesh.scale.set(1.16, 1, 0.42);
   roofMesh.position.y = 18.0;
 
-  // Twin corner domed clock turrets & slender spires
+  // Instanced twin corner domed clock turrets & slender spires
   const turretGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.35, 1.65, 8.2, 10));
+  const trimGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.65, 1.65, 0.55, 10));
   const domeGeo = tracker.trackGeo(new THREE.SphereGeometry(1.5, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55));
   const spireGeo = tracker.trackGeo(new THREE.ConeGeometry(0.26, 3.2, 6));
-  const clockFaceMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: '#FEF3C7' }));
+  const clockFaceMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#FEF3C7',
+      emissive: '#FDE68A',
+      emissiveIntensity: 0.48,
+      roughness: 0.28,
+      metalness: 0.05,
+      envMapIntensity: 0.55,
+    })
+  );
   const clockGeo = tracker.trackGeo(new THREE.CircleGeometry(0.65, 12));
 
-  for (const sx of [-13.4, 13.4]) {
-    const turret = new THREE.Mesh(turretGeo, brickMat);
-    turret.position.set(sx, 18.4, 2.2);
-    const trim = new THREE.Mesh(tracker.trackGeo(new THREE.CylinderGeometry(1.65, 1.65, 0.55, 10)), creamMat);
-    trim.position.set(sx, 21.8, 2.2);
-    const dome = new THREE.Mesh(domeGeo, slateMat);
-    dome.position.set(sx, 22.0, 2.2);
-    const spire = new THREE.Mesh(spireGeo, creamMat);
-    spire.position.set(sx, 24.4, 2.2);
-    const clock = new THREE.Mesh(clockGeo, clockFaceMat);
-    clock.position.set(sx, 19.4, 3.72);
-    pavGroup.add(turret, trim, dome, spire, clock);
+  const turretSides = [-13.4, 13.4];
+  const turretsInst = tracker.trackInst(new THREE.InstancedMesh(turretGeo, brickMat, 2));
+  const trimsInst = tracker.trackInst(new THREE.InstancedMesh(trimGeo, creamMat, 2));
+  const domesInst = tracker.trackInst(new THREE.InstancedMesh(domeGeo, slateMat, 2));
+  const spiresInst = tracker.trackInst(new THREE.InstancedMesh(spireGeo, creamMat, 2));
+  const clocksInst = tracker.trackInst(new THREE.InstancedMesh(clockGeo, clockFaceMat, 2));
+  for (let i = 0; i < turretSides.length; i++) {
+    const sx = turretSides[i];
+    pavDummy.position.set(sx, 18.4, 2.2);
+    pavDummy.updateMatrix();
+    turretsInst.setMatrixAt(i, pavDummy.matrix);
+    pavDummy.position.set(sx, 21.8, 2.2);
+    pavDummy.updateMatrix();
+    trimsInst.setMatrixAt(i, pavDummy.matrix);
+    pavDummy.position.set(sx, 22.0, 2.2);
+    pavDummy.updateMatrix();
+    domesInst.setMatrixAt(i, pavDummy.matrix);
+    pavDummy.position.set(sx, 24.4, 2.2);
+    pavDummy.updateMatrix();
+    spiresInst.setMatrixAt(i, pavDummy.matrix);
+    pavDummy.position.set(sx, 19.4, 3.72);
+    pavDummy.updateMatrix();
+    clocksInst.setMatrixAt(i, pavDummy.matrix);
+  }
+  for (const im of [turretsInst, trimsInst, domesInst, spiresInst, clocksInst]) {
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingBox();
+    im.computeBoundingSphere();
+    pavGroup.add(im);
   }
 
   // Central cream cupola crest (subtle nod to Lord's iconic roof crest)
@@ -423,6 +463,21 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   );
   group.add(createOakTreesInstanced(tracker, oakPlacements));
 
+  // Instanced lush grass tufts on the heritage Nursery garden banks & outer apron verge
+  group.add(
+    createInstancedGrassTufts(
+      tracker,
+      [
+        { thetaStart: -0.62, thetaLen: 0.22, rMin: 65.0, rMax: 73.2, yBase: 0.25, ySlope: 0.16, count: 160 },
+        { thetaStart: -0.10, thetaLen: 0.22, rMin: 65.0, rMax: 73.2, yBase: 0.25, ySlope: 0.16, count: 160 },
+        { thetaStart: 0.34, thetaLen: 0.22, rMin: 65.0, rMax: 73.2, yBase: 0.25, ySlope: 0.16, count: 160 },
+        { thetaStart: 0, thetaLen: Math.PI * 2, rMin: 61.2, rMax: 63.3, yBase: 0, count: 400 },
+      ],
+      ['#2D5E26', '#3A7030', '#244D20', '#4A7F36'],
+      3399
+    )
+  );
+
   // Traditional painted white timber sightscreen
   if (ctx.includeSightscreen) {
     group.add(createSightscreenAssembly(tracker, ctx.maxAniso, '#143A24', '#F8FAFC', true));
@@ -433,6 +488,15 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   floodGlowMaterials.push(floodGlowMat);
   const floodLedTex = tracker.trackTex(createFloodLedTexture(5, 3));
   const haloTex = tracker.trackTex(createHaloSpriteTexture('#FFFFFF'));
+  const sharedMastAssets = createMastSharedAssets(
+    tracker,
+    floodGlowMat,
+    haloTex,
+    floodLedTex,
+    ctx.floodHaloOpacity,
+    '#E2E8F0',
+    '#334155'
+  );
   const towerPositions: Array<[number, number]> = [
     [-54, -76],
     [54, -76],
@@ -456,7 +520,8 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
         '#334155',
         0.95,
         beamMeshes,
-        ctx.volumetricBeams ?? true
+        ctx.volumetricBeams ?? true,
+        sharedMastAssets
       )
     );
   }
@@ -487,6 +552,10 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
       instancedMeshCount: drawStats.instancedMeshCount,
       crowdCount: crowd.count,
       textureCount: tracker.getTextureCount(),
+      instanceCount: drawStats.instanceCount,
+      materialCount: drawStats.materialCount,
+      vertexCount: drawStats.vertexCount,
+      estimatedInstanceMemBytes: drawStats.estimatedInstanceMemBytes,
     },
     dispose: () => tracker.disposeAll(),
   };

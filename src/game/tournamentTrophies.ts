@@ -90,28 +90,33 @@ export function createTournamentTrophyModel(formatId: TournamentFormatId): Tourn
   if (formatId === 'odi_wc') {
     // 1. ODI WORLD CUP: Stepped ebony/obsidian pedestal + 3 sweeping platinum columns + crowning 24k Gold Globe
     const baseMat = trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: '#181412',
         metalness: 0.35,
-        roughness: 0.28,
+        roughness: 0.26,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.18,
+        envMapIntensity: 0.85,
       })
     );
     const goldMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: '#F5C542',
-        metalness: 0.92,
-        roughness: 0.18,
+        metalness: 0.94,
+        roughness: 0.16,
+        envMapIntensity: 1.15,
         emissive: '#92400E',
-        emissiveIntensity: 0.16,
+        emissiveIntensity: 0.12,
       })
     );
     const silverMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: '#E5E7EB',
-        metalness: 0.9,
-        roughness: 0.16,
+        metalness: 0.94,
+        roughness: 0.14,
+        envMapIntensity: 1.15,
         emissive: '#64748B',
-        emissiveIntensity: 0.12,
+        emissiveIntensity: 0.08,
       })
     );
 
@@ -174,28 +179,35 @@ export function createTournamentTrophyModel(formatId: TournamentFormatId): Tourn
   } else if (formatId === 't20_wc') {
     // 2. T20 WORLD CUP: Hexagonal titanium base + neon cyan ring + 3 twisted silver blades cradling a glowing T20 sphere
     const slateMat = trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: '#0F172A',
         metalness: 0.65,
-        roughness: 0.26,
+        roughness: 0.24,
+        clearcoat: 0.60,
+        clearcoatRoughness: 0.20,
+        envMapIntensity: 0.92,
       })
     );
     const chromeMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: '#F1F5F9',
-        metalness: 0.96,
-        roughness: 0.12,
+        metalness: 0.97,
+        roughness: 0.11,
+        envMapIntensity: 1.18,
         emissive: '#38BDF8',
-        emissiveIntensity: 0.14,
+        emissiveIntensity: 0.10,
       })
     );
     const cyanCoreMat = trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: '#38BDF8',
         metalness: 0.45,
-        roughness: 0.18,
+        roughness: 0.16,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.12,
+        envMapIntensity: 1.0,
         emissive: '#0EA5E9',
-        emissiveIntensity: 0.72,
+        emissiveIntensity: 0.64,
       })
     );
 
@@ -256,30 +268,37 @@ export function createTournamentTrophyModel(formatId: TournamentFormatId): Tourn
   } else {
     // 3. KNOCKOUT CUP: Octagonal emerald plinth + hammered-gold fluted chalice + twin sweeping handles + star finial
     const emeraldPlinthMat = trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: '#064E3B',
         metalness: 0.42,
-        roughness: 0.25,
+        roughness: 0.22,
+        clearcoat: 0.76,
+        clearcoatRoughness: 0.16,
+        envMapIntensity: 0.92,
         emissive: '#065F46',
-        emissiveIntensity: 0.2,
+        emissiveIntensity: 0.16,
       })
     );
     const goldCupMat = trackMat(
       new THREE.MeshStandardMaterial({
         color: '#FBBF24',
-        metalness: 0.92,
-        roughness: 0.16,
+        metalness: 0.94,
+        roughness: 0.15,
+        envMapIntensity: 1.15,
         emissive: '#B45309',
-        emissiveIntensity: 0.16,
+        emissiveIntensity: 0.12,
       })
     );
     const emeraldGemMat = trackMat(
-      new THREE.MeshStandardMaterial({
+      new THREE.MeshPhysicalMaterial({
         color: '#10B981',
-        metalness: 0.35,
-        roughness: 0.14,
+        metalness: 0.30,
+        roughness: 0.10,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.08,
+        envMapIntensity: 1.15,
         emissive: '#059669',
-        emissiveIntensity: 0.65,
+        emissiveIntensity: 0.56,
       })
     );
 

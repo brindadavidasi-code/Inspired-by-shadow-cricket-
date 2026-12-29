@@ -9,7 +9,9 @@ import {
   createGlassFacadeTexture,
   createHaloSpriteTexture,
   createInstancedCrowdFromBands,
+  createInstancedGrassTufts,
   createLedRibbonTexture,
+  createMastSharedAssets,
   createMembraneTexture,
   createMountainArc,
   createPineTreesInstanced,
@@ -178,6 +180,7 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   ];
 
   const ribGeo = tracker.trackGeo(new THREE.TorusGeometry(11.5, 0.42, 6, 16, Math.PI * 0.85));
+  const ribMatrices: Array<{ x: number; y: number; z: number; ry: number }> = [];
 
   for (const enc of enclosures) {
     const g = new THREE.Group();
@@ -269,13 +272,15 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
       )
     );
 
-    // Sculptural arched emerald-steel roof ribs accentuating each wave peak
+    // Collect emerald-steel roof ribs into a single stadium-wide InstancedMesh after loop
     for (let rIdx = 0; rIdx <= enc.waves; rIdx++) {
       const a = enc.start + (rIdx / enc.waves) * enc.len;
-      const rib = new THREE.Mesh(ribGeo, emeraldMetalMat);
-      rib.position.set(Math.sin(a) * 76.5, 11.2 * hS, -Math.cos(a) * 76.5);
-      rib.rotation.set(0, -a + Math.PI / 2, 0.25);
-      g.add(rib);
+      ribMatrices.push({
+        x: Math.sin(a) * 76.5,
+        y: 11.2 * hS,
+        z: -Math.cos(a) * 76.5,
+        ry: -a + Math.PI / 2,
+      });
     }
 
     group.add(g);
@@ -290,6 +295,26 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
         [80.8, 13.6 * hS],
       ],
     });
+  }
+
+  // Single InstancedMesh for all 10 sculpted emerald-steel roof ribs across 3 enclosures
+  if (ribMatrices.length > 0) {
+    const ribsInst = tracker.trackInst(
+      new THREE.InstancedMesh(ribGeo, emeraldMetalMat, ribMatrices.length)
+    );
+    const ribDummy = new THREE.Object3D();
+    for (let i = 0; i < ribMatrices.length; i++) {
+      const rm = ribMatrices[i];
+      ribDummy.position.set(rm.x, rm.y, rm.z);
+      ribDummy.rotation.set(0, rm.ry, 0.25);
+      ribDummy.scale.set(1, 1, 1);
+      ribDummy.updateMatrix();
+      ribsInst.setMatrixAt(i, ribDummy.matrix);
+    }
+    ribsInst.instanceMatrix.needsUpdate = true;
+    ribsInst.computeBoundingBox();
+    ribsInst.computeBoundingSphere();
+    group.add(ribsInst);
   }
 
   // Emerald LED fascia ribbon sweeping along the South Main Crescent
@@ -311,15 +336,24 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   const atrium = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(20, 8.4, 0.65)), glassAtriumMat);
   atrium.position.set(0, 5.4, 4.6);
 
-  // Three sculptural pointed parabolic arch portals in emerald-trimmed marble
+  // Three instanced sculptural pointed parabolic arch portals in emerald-trimmed marble
   const archGeo = tracker.trackGeo(new THREE.TorusGeometry(2.9, 0.42, 6, 16, Math.PI));
-  for (const ax of [-6.4, 0, 6.4]) {
-    const arch = new THREE.Mesh(archGeo, emeraldMetalMat);
-    arch.position.set(ax, 5.6, 4.82);
-    arch.scale.set(0.95, 1.65, 1);
-    pavGroup.add(arch);
+  const archesInst = tracker.trackInst(new THREE.InstancedMesh(archGeo, emeraldMetalMat, 3));
+  const pavDummy = new THREE.Object3D();
+  const archXs = [-6.4, 0, 6.4];
+  for (let i = 0; i < archXs.length; i++) {
+    pavDummy.position.set(archXs[i], 5.6, 4.82);
+    pavDummy.rotation.set(0, 0, 0);
+    pavDummy.scale.set(0.95, 1.65, 1);
+    pavDummy.updateMatrix();
+    archesInst.setMatrixAt(i, pavDummy.matrix);
   }
-  // Curved marble dome roof + twin corner slender finial minarets
+  archesInst.instanceMatrix.needsUpdate = true;
+  archesInst.computeBoundingBox();
+  archesInst.computeBoundingSphere();
+  pavGroup.add(archesInst);
+
+  // Curved marble dome roof + instanced twin corner slender finial minarets
   const crownRoof = new THREE.Mesh(
     tracker.trackGeo(new THREE.SphereGeometry(6.8, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.5)),
     marbleMat
@@ -329,14 +363,26 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
 
   const finialGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.32, 0.6, 16.5, 8));
   const tipGeo = tracker.trackGeo(new THREE.ConeGeometry(0.45, 2.2, 8));
-  for (const fx of [-11.5, 11.5]) {
-    const fin = new THREE.Mesh(finialGeo, marbleMat);
-    fin.position.set(fx, 8.25, 3.6);
-    const tip = new THREE.Mesh(tipGeo, emeraldMetalMat);
-    tip.position.set(fx, 17.5, 3.6);
-    pavGroup.add(fin, tip);
+  const finsInst = tracker.trackInst(new THREE.InstancedMesh(finialGeo, marbleMat, 2));
+  const tipsInst = tracker.trackInst(new THREE.InstancedMesh(tipGeo, emeraldMetalMat, 2));
+  const finXs = [-11.5, 11.5];
+  for (let i = 0; i < finXs.length; i++) {
+    pavDummy.position.set(finXs[i], 8.25, 3.6);
+    pavDummy.rotation.set(0, 0, 0);
+    pavDummy.scale.set(1, 1, 1);
+    pavDummy.updateMatrix();
+    finsInst.setMatrixAt(i, pavDummy.matrix);
+    pavDummy.position.set(finXs[i], 17.5, 3.6);
+    pavDummy.updateMatrix();
+    tipsInst.setMatrixAt(i, pavDummy.matrix);
   }
-  pavGroup.add(pavHall, atrium, crownRoof);
+  finsInst.instanceMatrix.needsUpdate = true;
+  finsInst.computeBoundingBox();
+  finsInst.computeBoundingSphere();
+  tipsInst.instanceMatrix.needsUpdate = true;
+  tipsInst.computeBoundingBox();
+  tipsInst.computeBoundingSphere();
+  pavGroup.add(finsInst, tipsInst, pavHall, atrium, crownRoof);
   group.add(pavGroup);
 
   // Contemporary Emerald Ridge Hospitality Suite Pod balancing the bowler-end right flank
@@ -386,6 +432,19 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   }
   group.add(createPineTreesInstanced(tracker, pinePlacements));
 
+  // Instanced lush foothill grass tufts framing the open north terrace & outer boundary verge
+  group.add(
+    createInstancedGrassTufts(
+      tracker,
+      [
+        { thetaStart: -0.92, thetaLen: 1.84, rMin: 64.5, rMax: 72.5, yBase: 0.25, ySlope: 0.14, count: 440 },
+        { thetaStart: 0, thetaLen: Math.PI * 2, rMin: 61.2, rMax: 63.3, yBase: 0, count: 380 },
+      ],
+      ['#225236', '#2C6341', '#1A422B', '#357249'],
+      7299
+    )
+  );
+
   // Modern emerald-framed sightscreen
   if (ctx.includeSightscreen) {
     group.add(createSightscreenAssembly(tracker, ctx.maxAniso, '#06231C', '#10B981', false));
@@ -396,6 +455,15 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   floodGlowMaterials.push(floodGlowMat);
   const floodLedTex = tracker.trackTex(createFloodLedTexture(6, 4));
   const haloTex = tracker.trackTex(createHaloSpriteTexture('#D9F9EC'));
+  const sharedMastAssets = createMastSharedAssets(
+    tracker,
+    floodGlowMat,
+    haloTex,
+    floodLedTex,
+    ctx.floodHaloOpacity,
+    '#94A3B8',
+    '#0A241E'
+  );
   const towerPositions: Array<[number, number]> = [
     [-58, -68],
     [58, -68],
@@ -421,7 +489,8 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
         '#0A241E',
         0.96,
         beamMeshes,
-        ctx.volumetricBeams ?? true
+        ctx.volumetricBeams ?? true,
+        sharedMastAssets
       )
     );
   }
@@ -452,6 +521,10 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
       instancedMeshCount: drawStats.instancedMeshCount,
       crowdCount: crowd.count,
       textureCount: tracker.getTextureCount(),
+      instanceCount: drawStats.instanceCount,
+      materialCount: drawStats.materialCount,
+      vertexCount: drawStats.vertexCount,
+      estimatedInstanceMemBytes: drawStats.estimatedInstanceMemBytes,
     },
     dispose: () => tracker.disposeAll(),
   };

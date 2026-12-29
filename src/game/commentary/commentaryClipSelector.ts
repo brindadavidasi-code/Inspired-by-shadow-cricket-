@@ -114,34 +114,49 @@ export class CommentaryClipSelector {
     if (this.loadingPromise) return this.loadingPromise;
     if (typeof fetch !== 'function') return false;
 
+    const canRetry = typeof window !== 'undefined';
+
     this.loadingPromise = (async () => {
-      try {
-        const res = await fetch(url, { cache: 'no-cache' });
-        if (!res.ok) {
-          console.error('[CommentaryManifest] Failed to load manifest', {
+      const maxAttempts = canRetry ? 2 : 1;
+      for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+        try {
+          const res = await fetch(url, { cache: 'default' });
+          if (!res.ok) {
+            const retryable = res.status >= 500 || res.status === 429;
+            if (retryable && attempt < maxAttempts) {
+              await new Promise((r) => setTimeout(r, 250));
+              continue;
+            }
+            console.error('[CommentaryManifest] Failed to load manifest', {
+              url,
+              status: res.status,
+              statusText: res.statusText,
+            });
+            return false;
+          }
+          const data = (await res.json()) as CommentaryClipManifest;
+          if (Array.isArray(data?.entries) && data.entries.length > 0) {
+            this.setManifest(data);
+            return true;
+          }
+          console.error('[CommentaryManifest] Manifest loaded with empty or invalid entries', { url });
+          return false;
+        } catch (err) {
+          if (attempt < maxAttempts) {
+            await new Promise((r) => setTimeout(r, 250));
+            continue;
+          }
+          console.error('[CommentaryManifest] Network or parse error loading manifest', {
             url,
-            status: res.status,
-            statusText: res.statusText,
+            error: err instanceof Error ? err.message : String(err),
           });
           return false;
         }
-        const data = (await res.json()) as CommentaryClipManifest;
-        if (Array.isArray(data?.entries) && data.entries.length > 0) {
-          this.setManifest(data);
-          return true;
-        }
-        console.error('[CommentaryManifest] Manifest loaded with empty or invalid entries', { url });
-        return false;
-      } catch (err) {
-        console.error('[CommentaryManifest] Network or parse error loading manifest', {
-          url,
-          error: err instanceof Error ? err.message : String(err),
-        });
-        return false;
-      } finally {
-        this.loadingPromise = null;
       }
-    })();
+      return false;
+    })().finally(() => {
+      this.loadingPromise = null;
+    });
 
     return this.loadingPromise;
   }

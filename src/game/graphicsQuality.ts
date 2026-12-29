@@ -12,6 +12,7 @@ export interface GraphicsQualityProfile {
   crowdCount: number;
   anisoCap: number;
   postProcessBloom: boolean;
+  postProcessDof: boolean;
   volumetricBeams: boolean;
   particleBudget: number;
   motionStreak: boolean;
@@ -29,6 +30,7 @@ const PROFILES_BY_TIER: Record<GraphicsQualityTier, GraphicsQualityProfile> = {
     crowdCount: 420,
     anisoCap: 1,
     postProcessBloom: false,
+    postProcessDof: false,
     volumetricBeams: false,
     particleBudget: 0,
     motionStreak: false,
@@ -44,6 +46,7 @@ const PROFILES_BY_TIER: Record<GraphicsQualityTier, GraphicsQualityProfile> = {
     crowdCount: 680,
     anisoCap: 4,
     postProcessBloom: false,
+    postProcessDof: false,
     volumetricBeams: true,
     particleBudget: 28,
     motionStreak: true,
@@ -59,6 +62,7 @@ const PROFILES_BY_TIER: Record<GraphicsQualityTier, GraphicsQualityProfile> = {
     crowdCount: 960,
     anisoCap: 8,
     postProcessBloom: true,
+    postProcessDof: true,
     volumetricBeams: true,
     particleBudget: 48,
     motionStreak: true,
@@ -74,6 +78,7 @@ const PROFILES_BY_TIER: Record<GraphicsQualityTier, GraphicsQualityProfile> = {
     crowdCount: 1240,
     anisoCap: 8,
     postProcessBloom: true,
+    postProcessDof: true,
     volumetricBeams: true,
     particleBudget: 72,
     motionStreak: true,

@@ -9,7 +9,9 @@ import {
   createGlassFacadeTexture,
   createHaloSpriteTexture,
   createInstancedCrowdFromBands,
+  createInstancedGrassTufts,
   createLedRibbonTexture,
+  createMastSharedAssets,
   createMountainArc,
   createOakTreesInstanced,
   createResourceTracker,
@@ -411,6 +413,19 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
   mistCloud.position.set(0, 50.5, -150);
   group.add(mistCloud);
 
+  // Instanced grass tufts across Newlands' iconic grassy berm & outer boundary apron
+  group.add(
+    createInstancedGrassTufts(
+      tracker,
+      [
+        { thetaStart: -0.95, thetaLen: 1.9, rMin: 64.5, rMax: 78.5, yBase: 0.45, ySlope: 0.24, count: 680 },
+        { thetaStart: 0, thetaLen: Math.PI * 2, rMin: 61.2, rMax: 63.3, yBase: 0, count: 400 },
+      ],
+      ['#306127', '#3E732F', '#285220', '#4D8236', '#37682A'],
+      6199
+    )
+  );
+
   // Classic Cape sightscreen
   if (ctx.includeSightscreen) {
     group.add(createSightscreenAssembly(tracker, ctx.maxAniso, '#28382B', '#F5EFE2', true));
@@ -421,6 +436,15 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
   floodGlowMaterials.push(floodGlowMat);
   const floodLedTex = tracker.trackTex(createFloodLedTexture(6, 3));
   const haloTex = tracker.trackTex(createHaloSpriteTexture('#FFE3B5'));
+  const sharedMastAssets = createMastSharedAssets(
+    tracker,
+    floodGlowMat,
+    haloTex,
+    floodLedTex,
+    ctx.floodHaloOpacity,
+    '#6E7275',
+    '#2B3034'
+  );
   const towerPositions: Array<[number, number]> = [
     [-68, -60], // wide left so central Table Mountain plateau stays clear!
     [68, -60],  // wide right framing Oaks Pavilion edge
@@ -444,7 +468,8 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
         '#2B3034',
         1.0,
         beamMeshes,
-        ctx.volumetricBeams ?? true
+        ctx.volumetricBeams ?? true,
+        sharedMastAssets
       )
     );
   }
@@ -475,6 +500,10 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
       instancedMeshCount: drawStats.instancedMeshCount,
       crowdCount: crowd.count,
       textureCount: tracker.getTextureCount(),
+      instanceCount: drawStats.instanceCount,
+      materialCount: drawStats.materialCount,
+      vertexCount: drawStats.vertexCount,
+      estimatedInstanceMemBytes: drawStats.estimatedInstanceMemBytes,
     },
     dispose: () => tracker.disposeAll(),
   };

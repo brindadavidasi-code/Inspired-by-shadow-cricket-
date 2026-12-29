@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createSoftContactShadowTexture } from '../graphicsQuality';
+import { createAshWoodDetailMaps, createSoftContactShadowTexture } from '../graphicsQuality';
 
 /**
  * Shared procedural stylized PBR textures, sculpted anatomical geometries, and polished
@@ -645,12 +645,12 @@ export interface SharedPlayerAssets {
 
   // Shared immutable materials
   padStrapMat: THREE.MeshStandardMaterial;
-  gloveMat: THREE.MeshStandardMaterial;
+  gloveMat: THREE.MeshPhysicalMaterial;
   gloveAccentMat: THREE.MeshStandardMaterial;
-  keeperGloveMat: THREE.MeshStandardMaterial;
-  shoeMat: THREE.MeshStandardMaterial;
+  keeperGloveMat: THREE.MeshPhysicalMaterial;
+  shoeMat: THREE.MeshPhysicalMaterial;
   soleMat: THREE.MeshStandardMaterial;
-  umpireShoeMat: THREE.MeshStandardMaterial;
+  umpireShoeMat: THREE.MeshPhysicalMaterial;
   grilleMat: THREE.MeshStandardMaterial;
   gripMat: THREE.MeshStandardMaterial;
   beltMat: THREE.MeshStandardMaterial;
@@ -659,21 +659,21 @@ export interface SharedPlayerAssets {
   hairMat: THREE.MeshStandardMaterial;
   faceCleanMat: THREE.MeshStandardMaterial;
   faceBeardMat: THREE.MeshStandardMaterial;
-  jerseyFrontMat: THREE.MeshBasicMaterial;
-  umpireFrontMat: THREE.MeshBasicMaterial;
-  batNgMat: THREE.MeshBasicMaterial;
-  defaultWillowMat: THREE.MeshStandardMaterial;
+  jerseyFrontMat: THREE.MeshStandardMaterial;
+  umpireFrontMat: THREE.MeshStandardMaterial;
+  batNgMat: THREE.MeshStandardMaterial;
+  defaultWillowMat: THREE.MeshPhysicalMaterial;
   defaultSkinMat: THREE.MeshStandardMaterial;
   defaultShadowMat: THREE.MeshBasicMaterial;
   ballMatCache: Map<string, THREE.MeshPhysicalMaterial>;
   skinMatCache: Map<string, THREE.MeshStandardMaterial>;
   hairMatCache: Map<string, THREE.MeshStandardMaterial>;
-  willowMatCache: Map<string, THREE.MeshStandardMaterial>;
+  willowMatCache: Map<string, THREE.MeshPhysicalMaterial>;
 
   // Helpers
   getSkinMaterial: (tone: string) => THREE.MeshStandardMaterial;
   getHairMaterial: (color: string) => THREE.MeshStandardMaterial;
-  getWillowMaterial: (tex?: THREE.CanvasTexture | null) => THREE.MeshStandardMaterial;
+  getWillowMaterial: (tex?: THREE.CanvasTexture | null) => THREE.MeshPhysicalMaterial;
   getBallMaterial: (tex?: THREE.CanvasTexture | null) => THREE.MeshPhysicalMaterial;
   dispose: () => void;
 }
@@ -821,41 +821,61 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
   const { legsGeo: lodLegsGeo, torsoGeo: lodTorsoGeo, headGeo: lodHeadGeo } =
     buildDistantFielderSilhouetteGeometry();
 
-  // Shared immutable materials
-  const padStrapMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.65 });
-  const gloveMat = new THREE.MeshStandardMaterial({
+  // Shared immutable PBR materials
+  const willowDetail = createAshWoodDetailMaps(4);
+  const padStrapMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.65, envMapIntensity: 0.34 });
+  const gloveMat = new THREE.MeshPhysicalMaterial({
     color: '#F8FAFC',
     roughness: 0.42,
+    metalness: 0.02,
+    clearcoat: 0.18,
+    clearcoatRoughness: 0.42,
+    envMapIntensity: 0.48,
     normalMap: padNormalTex,
     normalScale: new THREE.Vector2(0.32, 0.32),
   });
-  const gloveAccentMat = new THREE.MeshStandardMaterial({ color: '#1E3A8A', roughness: 0.52 });
-  const keeperGloveMat = new THREE.MeshStandardMaterial({
+  const gloveAccentMat = new THREE.MeshStandardMaterial({ color: '#1E3A8A', roughness: 0.50, metalness: 0.04, envMapIntensity: 0.42 });
+  const keeperGloveMat = new THREE.MeshPhysicalMaterial({
     color: '#F1F5F9',
-    roughness: 0.40,
+    roughness: 0.38,
+    metalness: 0.02,
+    clearcoat: 0.22,
+    clearcoatRoughness: 0.38,
+    envMapIntensity: 0.52,
     normalMap: padNormalTex,
     normalScale: new THREE.Vector2(0.42, 0.42),
   });
-  const shoeMat = new THREE.MeshStandardMaterial({
+  const shoeMat = new THREE.MeshPhysicalMaterial({
     color: '#FFFFFF',
     map: shoeTex,
-    roughness: 0.38,
+    roughness: 0.36,
     metalness: 0.04,
+    clearcoat: 0.32,
+    clearcoatRoughness: 0.30,
+    envMapIntensity: 0.52,
   });
-  const soleMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.80 });
-  const umpireShoeMat = new THREE.MeshStandardMaterial({ color: '#18181B', roughness: 0.44, metalness: 0.08 });
-  const grilleMat = new THREE.MeshStandardMaterial({ color: '#1F2937', roughness: 0.28, metalness: 0.82 });
-  const gripMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.86 });
-  const beltMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.46, metalness: 0.14 });
-  const buckleMat = new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.22, metalness: 0.88 });
-  const navyBandMat = new THREE.MeshStandardMaterial({ color: '#0F172A', roughness: 0.72 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: '#201814', roughness: 0.72, metalness: 0.04 });
+  const soleMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.82, envMapIntensity: 0.26 });
+  const umpireShoeMat = new THREE.MeshPhysicalMaterial({
+    color: '#18181B',
+    roughness: 0.40,
+    metalness: 0.08,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.32,
+    envMapIntensity: 0.48,
+  });
+  const grilleMat = new THREE.MeshStandardMaterial({ color: '#1F2937', roughness: 0.24, metalness: 0.88, envMapIntensity: 0.96 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.86, envMapIntensity: 0.24 });
+  const beltMat = new THREE.MeshStandardMaterial({ color: '#111827', roughness: 0.44, metalness: 0.12, envMapIntensity: 0.42 });
+  const buckleMat = new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.18, metalness: 0.92, envMapIntensity: 1.05 });
+  const navyBandMat = new THREE.MeshStandardMaterial({ color: '#0F172A', roughness: 0.72, envMapIntensity: 0.28 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: '#201814', roughness: 0.72, metalness: 0.04, envMapIntensity: 0.24 });
 
   const faceCleanMat = new THREE.MeshStandardMaterial({
     map: faceCleanTex,
     transparent: true,
     alphaTest: 0.04,
     roughness: 0.52,
+    envMapIntensity: 0.28,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
@@ -865,36 +885,51 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
     transparent: true,
     alphaTest: 0.04,
     roughness: 0.56,
+    envMapIntensity: 0.26,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -1,
   });
-  const jerseyFrontMat = new THREE.MeshBasicMaterial({
+  const jerseyFrontMat = new THREE.MeshStandardMaterial({
     map: jerseyFrontTex,
     transparent: true,
+    roughness: 0.64,
+    metalness: 0.0,
+    envMapIntensity: 0.32,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
   });
-  const umpireFrontMat = new THREE.MeshBasicMaterial({
+  const umpireFrontMat = new THREE.MeshStandardMaterial({
     map: umpireFrontTex,
     transparent: true,
+    roughness: 0.64,
+    metalness: 0.0,
+    envMapIntensity: 0.32,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
   });
-  const batNgMat = new THREE.MeshBasicMaterial({
+  const batNgMat = new THREE.MeshStandardMaterial({
     map: batNgTex,
     transparent: true,
+    roughness: 0.34,
+    metalness: 0.04,
+    envMapIntensity: 0.48,
     depthWrite: false,
     polygonOffset: true,
     polygonOffsetFactor: -2,
   });
-  const defaultWillowMat = new THREE.MeshStandardMaterial({
+  const defaultWillowMat = new THREE.MeshPhysicalMaterial({
     color: '#E6C289',
-    roughness: 0.34,
+    normalMap: willowDetail.normalMap,
+    normalScale: new THREE.Vector2(0.26, 0.26),
+    roughnessMap: willowDetail.roughnessMap,
+    roughness: 1.0,
     metalness: 0.02,
-    envMapIntensity: 0.55,
+    clearcoat: 0.28,
+    clearcoatRoughness: 0.36,
+    envMapIntensity: 0.58,
   });
   const defaultSkinMat = new THREE.MeshStandardMaterial({
     color: SKIN_TONES[0],
@@ -916,7 +951,7 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
 
   const skinMatCache = new Map<string, THREE.MeshStandardMaterial>([[SKIN_TONES[0], defaultSkinMat]]);
   const hairMatCache = new Map<string, THREE.MeshStandardMaterial>([['#201814', hairMat]]);
-  const willowMatCache = new Map<string, THREE.MeshStandardMaterial>();
+  const willowMatCache = new Map<string, THREE.MeshPhysicalMaterial>();
   const ballMatCache = new Map<string, THREE.MeshPhysicalMaterial>();
 
   const getSkinMaterial = (tone: string) => {
@@ -951,11 +986,16 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
     if (!tex) return defaultWillowMat;
     let mat = willowMatCache.get(tex.uuid);
     if (!mat) {
-      mat = new THREE.MeshStandardMaterial({
+      mat = new THREE.MeshPhysicalMaterial({
         map: tex,
-        roughness: 0.34,
+        normalMap: willowDetail.normalMap,
+        normalScale: new THREE.Vector2(0.26, 0.26),
+        roughnessMap: willowDetail.roughnessMap,
+        roughness: 1.0,
         metalness: 0.02,
-        envMapIntensity: 0.55,
+        clearcoat: 0.28,
+        clearcoatRoughness: 0.36,
+        envMapIntensity: 0.58,
       });
       willowMatCache.set(tex.uuid, mat);
     }
@@ -969,8 +1009,11 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
       mat = new THREE.MeshPhysicalMaterial({
         color: tex ? '#FFFFFF' : '#F8FAFC',
         map: tex ?? null,
-        roughness: 0.24,
-        clearcoat: 0.72,
+        roughness: 0.22,
+        metalness: 0.04,
+        clearcoat: 0.80,
+        clearcoatRoughness: 0.18,
+        envMapIntensity: 0.90,
       });
       ballMatCache.set(key, mat);
     }
@@ -1003,10 +1046,11 @@ export function createSharedPlayerAssets(): SharedPlayerAssets {
     defaultWillowMat, defaultSkinMat, defaultShadowMat,
   ];
 
-  const allTextures = [
+  const allTextures: THREE.Texture[] = [
     fabricNormalTex, padNormalTex, faceCleanTex, faceBeardTex,
     jerseyFrontTex, umpireFrontTex, shoeTex, batNgTex, softContactShadowTex,
-  ].filter((t): t is THREE.CanvasTexture => t !== null);
+    willowDetail.normalMap, willowDetail.roughnessMap,
+  ].filter((t): t is THREE.CanvasTexture | THREE.DataTexture => t !== null);
 
   const dispose = () => {
     for (const g of allGeos) g.dispose();

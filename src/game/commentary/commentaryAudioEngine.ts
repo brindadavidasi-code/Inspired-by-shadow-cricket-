@@ -458,6 +458,7 @@ export class CommentaryAudioEngine {
         delayMs: t.delayMs,
       }));
 
+    let skippedScriptOnly = false;
     if (request.source === 'gemini_llm_tts' || request.source === 'gemini_option_b_tts') {
       if (textTurns.length > 0) {
         playedAny = await this.playGeminiStream(
@@ -481,6 +482,9 @@ export class CommentaryAudioEngine {
         playedAny = await this.playLocalSequence(files, myEpoch, request.eventKey);
       } else if (fallbackLocalFiles && fallbackLocalFiles.length > 0) {
         playedAny = await this.playLocalSequence(fallbackLocalFiles, myEpoch, request.eventKey);
+      } else if (textTurns.length > 0) {
+        // Script-only request (e.g. manifest still loading or unbundled event) — complete quietly
+        skippedScriptOnly = true;
       } else {
         this.recordError('empty_clip_list', 'No local MP3 clip files resolved for playback request', {
           eventKey: request.eventKey,
@@ -490,7 +494,7 @@ export class CommentaryAudioEngine {
     }
 
     if (this.playbackEpoch === myEpoch) {
-      if (!playedAny && !this.paused && this.enabled && !this.wasBlocked) {
+      if (!playedAny && !skippedScriptOnly && !this.paused && this.enabled && !this.wasBlocked) {
         this.recordError('sequence_failed', 'Commentary playback finished without playing any audio clip', {
           eventKey: request.eventKey,
           detail: request.source,

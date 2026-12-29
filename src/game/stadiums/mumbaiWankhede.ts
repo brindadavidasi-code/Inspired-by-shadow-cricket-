@@ -9,7 +9,9 @@ import {
   createGlassFacadeTexture,
   createHaloSpriteTexture,
   createInstancedCrowdFromBands,
+  createInstancedGrassTufts,
   createLedRibbonTexture,
+  createMastSharedAssets,
   createMembraneTexture,
   createResourceTracker,
   createScallopedCanopyGeometry,
@@ -291,14 +293,22 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   pavBody.position.y = 9.75;
   const pavGlass = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(34.5, 10.2, 0.6)), glassMat);
   pavGlass.position.set(0, 14.4, 5.25);
+  const slabYs = [9.4, 13.8, 17.8, 19.8];
   const slabGeo = tracker.trackGeo(new THREE.BoxGeometry(37.2, 0.65, 12.2));
   const slabMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.44 }));
-  for (const sy of [9.4, 13.8, 17.8, 19.8]) {
-    const slab = new THREE.Mesh(slabGeo, slabMat);
-    slab.position.y = sy;
-    pavGroup.add(slab);
+  const slabsInst = tracker.trackInst(new THREE.InstancedMesh(slabGeo, slabMat, slabYs.length));
+  const pavDummy = new THREE.Object3D();
+  for (let i = 0; i < slabYs.length; i++) {
+    pavDummy.position.set(0, slabYs[i], 0);
+    pavDummy.rotation.set(0, 0, 0);
+    pavDummy.scale.set(1, 1, 1);
+    pavDummy.updateMatrix();
+    slabsInst.setMatrixAt(i, pavDummy.matrix);
   }
-  pavGroup.add(pavBody, pavGlass);
+  slabsInst.instanceMatrix.needsUpdate = true;
+  slabsInst.computeBoundingBox();
+  slabsInst.computeBoundingSphere();
+  pavGroup.add(pavBody, pavGlass, slabsInst);
   group.add(pavGroup);
 
   // Continuous peripheral LED ribbon around the mid concourse
@@ -351,11 +361,17 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
     auxLights.setMatrixAt(i, dummy.matrix);
   }
   trusses.instanceMatrix.needsUpdate = true;
+  trusses.computeBoundingBox();
   trusses.computeBoundingSphere();
   ties.instanceMatrix.needsUpdate = true;
+  ties.computeBoundingBox();
   ties.computeBoundingSphere();
   auxLights.instanceMatrix.needsUpdate = true;
+  auxLights.computeBoundingBox();
   auxLights.computeBoundingSphere();
+  tracker.trackInst(trusses);
+  tracker.trackInst(ties);
+  tracker.trackInst(auxLights);
   group.add(trusses, ties, auxLights);
 
   // Subtle electric-blue under-canopy ambient edge strip
@@ -377,6 +393,16 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   );
   group.add(crowd.mesh);
 
+  // GPU-instanced low grass verge along boundary edge outside the rope (strictly clear of outfield)
+  group.add(
+    createInstancedGrassTufts(
+      tracker,
+      [{ thetaStart: 0, thetaLen: Math.PI * 2, rMin: 61.2, rMax: 63.3, yBase: 0, count: 520 }],
+      ['#2C6327', '#35702C', '#245220', '#3F7C32'],
+      1188
+    )
+  );
+
   // Sightscreen
   if (ctx.includeSightscreen) {
     group.add(createSightscreenAssembly(tracker, ctx.maxAniso, '#0F172A', '#1E3A8A', false));
@@ -387,6 +413,15 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   floodGlowMaterials.push(floodGlowMat);
   const floodLedTex = tracker.trackTex(createFloodLedTexture(6, 3));
   const haloTex = tracker.trackTex(createHaloSpriteTexture('#FFF3D1'));
+  const sharedMastAssets = createMastSharedAssets(
+    tracker,
+    floodGlowMat,
+    haloTex,
+    floodLedTex,
+    ctx.floodHaloOpacity,
+    '#94A3B8',
+    '#1E293B'
+  );
   const towerPositions: Array<[number, number]> = [
     [-64, -71],
     [64, -71],
@@ -410,7 +445,8 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
         '#1E293B',
         1.08,
         beamMeshes,
-        ctx.volumetricBeams ?? true
+        ctx.volumetricBeams ?? true,
+        sharedMastAssets
       )
     );
   }
@@ -457,6 +493,10 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
       instancedMeshCount: drawStats.instancedMeshCount,
       crowdCount: crowd.count,
       textureCount: tracker.getTextureCount(),
+      instanceCount: drawStats.instanceCount,
+      materialCount: drawStats.materialCount,
+      vertexCount: drawStats.vertexCount,
+      estimatedInstanceMemBytes: drawStats.estimatedInstanceMemBytes,
     },
     dispose: () => tracker.disposeAll(),
   };

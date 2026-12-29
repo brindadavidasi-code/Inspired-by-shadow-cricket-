@@ -433,21 +433,28 @@ export function buildCricketPlayer(
     envMapIntensity: 0.82,
   });
 
-  const capMat = new THREE.MeshStandardMaterial({
+  const capMat = new THREE.MeshPhysicalMaterial({
     color: jerseyColor,
-    roughness: 0.50,
+    roughness: 0.68,
+    metalness: 0.0,
+    sheen: 0.28,
+    sheenRoughness: 0.78,
+    normalMap: assets.fabricNormalTex,
+    normalScale: new THREE.Vector2(0.22, 0.22),
     envMapIntensity: 0.36,
     ...(opts.fieldEmissiveLift
       ? { emissive: jerseyColor, emissiveIntensity: 0.15 }
       : {}),
   });
 
-  // Per-instance pad material so batting & keeper pads match the player's team jersey color!
-  const padMat = new THREE.MeshStandardMaterial({
+  // Per-instance PU-leather pad material so batting & keeper pads contrast crisply against matte trousers
+  const padMat = new THREE.MeshPhysicalMaterial({
     color: padColor,
     roughness: 0.36,
     metalness: 0.04,
-    envMapIntensity: 0.48,
+    clearcoat: 0.26,
+    clearcoatRoughness: 0.36,
+    envMapIntensity: 0.56,
     normalMap: assets.padNormalTex,
     normalScale: new THREE.Vector2(0.36, 0.36),
     ...(opts.fieldEmissiveLift

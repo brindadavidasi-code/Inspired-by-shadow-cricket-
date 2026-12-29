@@ -11,7 +11,7 @@ import {
   buildStadiumArchitecture,
   type BuiltStadiumArchitecture,
 } from './stadiums';
-import { setStadiumWindTime } from './stadiums/components';
+import { setStadiumWindTime, setVolumetricLightTime } from './stadiums/components';
 import type { StadiumDef, StadiumId } from './types';
 
 const PITCH_HALF_LEN = FIELD_DIMENSIONS.pitchHalfLenM; // 10.06m (22 yards stumps-to-stumps)
@@ -1228,12 +1228,12 @@ export function createStadiumEnvironment(
   trackTex(grassDetail.roughnessMap);
 
   const outfieldMat = new THREE.MeshStandardMaterial({
-    roughness: 0.92,
+    roughness: 0.98,
     metalness: 0.0,
     normalMap: grassDetail.normalMap,
-    normalScale: new THREE.Vector2(0.44, 0.44),
+    normalScale: new THREE.Vector2(0.46, 0.46),
     roughnessMap: grassDetail.roughnessMap,
-    envMapIntensity: 0.28,
+    envMapIntensity: 0.36,
   });
   const outfield = new THREE.Mesh(new THREE.CircleGeometry(FIELD_RADIUS, 72), outfieldMat);
   outfield.rotation.x = -Math.PI / 2;
@@ -1264,9 +1264,9 @@ export function createStadiumEnvironment(
 
   // 3. Detailed 22-yard cricket pitch + textured grassy edge skirt
   const pitchMat = new THREE.MeshStandardMaterial({
-    roughness: 0.88,
+    roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 0.30,
+    envMapIntensity: 0.38,
   });
   if (includePitch) {
     const pitchDetail = createPitchDetailMaps(maxAniso);
@@ -1403,6 +1403,7 @@ export function createStadiumEnvironment(
 
   const updateAtmosphere = (nowS: number, crowdExcite: number) => {
     setStadiumWindTime(nowS);
+    setVolumetricLightTime(nowS);
     if (!activeArch) return;
     for (let i = 0; i < activeArch.crowdUniforms.length; i++) {
       activeArch.crowdUniforms[i].uCrowdTime.value = nowS;
@@ -1425,7 +1426,12 @@ export function createStadiumEnvironment(
       t.dispose();
     }
     envRoot.traverse((obj) => {
-      if (obj instanceof THREE.Mesh || obj instanceof THREE.InstancedMesh) {
+      if (obj instanceof THREE.InstancedMesh) {
+        obj.dispose();
+        obj.geometry.dispose();
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) m?.dispose();
+      } else if (obj instanceof THREE.Mesh) {
         obj.geometry.dispose();
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
         for (const m of mats) m?.dispose();

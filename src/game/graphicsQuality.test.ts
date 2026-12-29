@@ -14,6 +14,7 @@ test('resolveGraphicsQualityProfile enforces SoftwareGL safety floor regardless 
     assert.equal(prof.tier, 'low');
     assert.equal(prof.shadowMapSize, 0);
     assert.equal(prof.postProcessBloom, false);
+    assert.equal(prof.postProcessDof, false);
     assert.equal(prof.volumetricBeams, false);
     assert.equal(prof.particleBudget, 0);
     assert.equal(prof.pixelRatioCap, 1.0);
@@ -42,6 +43,7 @@ test('resolveGraphicsQualityProfile unlocks desktop Ultra 3072 shadows and Bloom
   const autoDesktop = resolveGraphicsQualityProfile(false, false, 'auto');
   assert.equal(autoDesktop.tier, 'high');
   assert.equal(autoDesktop.postProcessBloom, true);
+  assert.equal(autoDesktop.postProcessDof, true);
   assert.equal(autoDesktop.shadowMapSize, 2048);
 
   const ultraDesktop = resolveGraphicsQualityProfile(false, false, 'ultra');

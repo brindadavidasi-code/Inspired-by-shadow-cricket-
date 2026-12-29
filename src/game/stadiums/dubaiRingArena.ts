@@ -7,12 +7,14 @@ import {
   createGlassFacadeTexture,
   createHaloSpriteTexture,
   createInstancedCrowdFromBands,
+  createInstancedGrassTufts,
   createLedRibbonTexture,
   createResourceTracker,
   createSectorStripGeometry,
   createSightscreenAssembly,
   createSkylineInstanced,
   createVenueBoardTexture,
+  createVolumetricBeamMaterial,
   type CrowdBand,
 } from './components';
 import type { BuiltStadiumArchitecture, StadiumBuildContext } from './types';
@@ -223,6 +225,7 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
     podMesh.setMatrixAt(i, dummy.matrix);
   }
   podMesh.instanceMatrix.needsUpdate = true;
+  podMesh.computeBoundingBox();
   podMesh.computeBoundingSphere();
 
   for (let i = 0; i < finCount; i++) {
@@ -234,29 +237,59 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
     fins.setMatrixAt(i, dummy.matrix);
   }
   fins.instanceMatrix.needsUpdate = true;
+  fins.computeBoundingBox();
   fins.computeBoundingSphere();
+  tracker.trackInst(podMesh);
+  tracker.trackInst(fins);
   group.add(podMesh, fins);
 
-  // 20 Ring glow sprites evenly spaced around the 360° halo
+  // 20 Ring glow sprites evenly spaced around the 360° halo (sharing 1 SpriteMaterial)
   const haloTex = tracker.trackTex(createHaloSpriteTexture('#88DAFF'));
+  const sharedHaloMat = tracker.trackMat(
+    new THREE.SpriteMaterial({
+      map: haloTex,
+      transparent: true,
+      opacity: Math.max(0.28, ctx.floodHaloOpacity * 0.85),
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    })
+  );
   for (let i = 0; i < 20; i++) {
     const a = (i / 20) * Math.PI * 2;
-    const sp = new THREE.Sprite(
-      tracker.trackMat(
-        new THREE.SpriteMaterial({
-          map: haloTex,
-          transparent: true,
-          opacity: Math.max(0.28, ctx.floodHaloOpacity * 0.85),
-          blending: THREE.AdditiveBlending,
-          depthWrite: false,
-          fog: false,
-        })
-      )
-    );
+    const sp = new THREE.Sprite(sharedHaloMat);
     sp.position.set(Math.sin(a) * 71.8, 21.5, -Math.cos(a) * 71.8);
     sp.scale.set(15.5, 15.5, 1);
     group.add(sp);
     haloSprites.push(sp);
+  }
+
+  // 8 subtle volumetric light shafts radiating inward from the "Ring of Fire" canopy
+  if (ctx.floodHaloOpacity >= 0.18) {
+    const ringBeamMat = createVolumetricBeamMaterial(
+      tracker,
+      ctx.floodlightColor,
+      ctx.floodHaloOpacity,
+      0.58,
+      2.05
+    );
+    const ringBeamGeo = tracker.trackGeo(new THREE.CylinderGeometry(2.6, 11.5, 52, 24, 1, true));
+    ringBeamGeo.translate(0, -26, 0);
+    const showBeams = ctx.volumetricBeams ?? true;
+    const shaftCount = 8;
+    for (let i = 0; i < shaftCount; i++) {
+      const a = (i / shaftCount) * Math.PI * 2 + Math.PI / shaftCount;
+      const pivot = new THREE.Group();
+      pivot.position.set(Math.sin(a) * 71.2, 20.9, -Math.cos(a) * 71.2);
+      pivot.lookAt(0, 6.0, 0);
+      const beam = new THREE.Mesh(ringBeamGeo, ringBeamMat);
+      beam.rotation.x = -Math.PI / 2;
+      beam.renderOrder = 2;
+      beam.visible = showBeams;
+      pivot.add(beam);
+      group.add(pivot);
+      beamMeshes.push(beam);
+    }
   }
 
   // Instanced GPU-animated crowd evenly distributed across both circular decks
@@ -278,6 +311,16 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
     8808
   );
   group.add(crowd.mesh);
+
+  // GPU-instanced low grass verge along boundary edge outside the rope
+  group.add(
+    createInstancedGrassTufts(
+      tracker,
+      [{ thetaStart: 0, thetaLen: Math.PI * 2, rMin: 61.2, rMax: 63.3, yBase: 0, count: 480 }],
+      ['#245A26', '#2F6B2D', '#1E4A20', '#387633'],
+      8844
+    )
+  );
 
   // Sleek dark-navy modern sightscreen
   if (ctx.includeSightscreen) {
@@ -351,6 +394,10 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
       instancedMeshCount: drawStats.instancedMeshCount,
       crowdCount: crowd.count,
       textureCount: tracker.getTextureCount(),
+      instanceCount: drawStats.instanceCount,
+      materialCount: drawStats.materialCount,
+      vertexCount: drawStats.vertexCount,
+      estimatedInstanceMemBytes: drawStats.estimatedInstanceMemBytes,
     },
     dispose: () => tracker.disposeAll(),
   };

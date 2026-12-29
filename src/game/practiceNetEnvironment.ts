@@ -982,6 +982,7 @@ export function createPracticeNetEnvironment({
   root.name = 'practice_net_academy';
   scene.add(root);
 
+  const instancedMeshes = new Set<THREE.InstancedMesh>();
   const disposables: { dispose: () => void }[] = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
     disposables.push(item);
@@ -1167,45 +1168,68 @@ export function createPracticeNetEnvironment({
   const roofNetMat = createNetMat(4.6, 13.5);
   const sideWallGeo = track(new THREE.PlaneGeometry(wallLen, cageH - 0.62));
   const sideSkirtGeo = track(new THREE.PlaneGeometry(wallLen, 0.64));
+  const railGeo = track(new THREE.CylinderGeometry(0.036, 0.036, wallLen, 8));
+  const cableGeo = track(new THREE.CylinderGeometry(0.012, 0.012, wallLen, 6));
 
-  for (const x of laneXCoords) {
-    // Support poles + concrete footing collars
-    for (const z of poleZCoords) {
-      const pole = new THREE.Mesh(poleGeo, steelMat);
-      pole.position.set(x, cageH / 2 + 0.05, z);
-      pole.castShadow = true;
-      root.add(pole);
+  const instDummy = new THREE.Object3D();
+  const trackInst = <T extends THREE.InstancedMesh>(im: T): T => {
+    instancedMeshes.add(im);
+    return im;
+  };
 
-      const collar = new THREE.Mesh(collarGeo, footingMat);
-      collar.position.set(x, 0.07, z);
-      root.add(collar);
+  // GPU-instanced support poles (20 → 1) & concrete footing collars (20 → 1)
+  const poleCount = laneXCoords.length * poleZCoords.length;
+  const polesInst = trackInst(new THREE.InstancedMesh(poleGeo, steelMat, poleCount));
+  const collarsInst = trackInst(new THREE.InstancedMesh(collarGeo, footingMat, poleCount));
+  polesInst.castShadow = true;
+
+  // GPU-instanced top rails (4 → 1), mid cables (4 → 1), side nets (4 → 1), side skirts (4 → 1)
+  const railsInst = trackInst(new THREE.InstancedMesh(railGeo, steelMat, laneXCoords.length));
+  const cablesInst = trackInst(new THREE.InstancedMesh(cableGeo, steelMat, laneXCoords.length));
+  const sideNetsInst = trackInst(new THREE.InstancedMesh(sideWallGeo, sideNetMat, laneXCoords.length));
+  const sideSkirtsInst = trackInst(new THREE.InstancedMesh(sideSkirtGeo, skirtMat, laneXCoords.length));
+
+  let pIdx = 0;
+  for (let xi = 0; xi < laneXCoords.length; xi++) {
+    const x = laneXCoords[xi];
+    for (let zi = 0; zi < poleZCoords.length; zi++) {
+      const z = poleZCoords[zi];
+      instDummy.position.set(x, cageH / 2 + 0.05, z);
+      instDummy.rotation.set(0, 0, 0);
+      instDummy.scale.set(1, 1, 1);
+      instDummy.updateMatrix();
+      polesInst.setMatrixAt(pIdx, instDummy.matrix);
+
+      instDummy.position.set(x, 0.07, z);
+      instDummy.updateMatrix();
+      collarsInst.setMatrixAt(pIdx, instDummy.matrix);
+      pIdx++;
     }
 
-    // Top horizontal galvanized rail
-    const railGeo = track(new THREE.CylinderGeometry(0.036, 0.036, wallLen, 8));
-    const rail = new THREE.Mesh(railGeo, steelMat);
-    rail.rotation.x = Math.PI / 2;
-    rail.position.set(x, cageH, wallCenterZ);
-    root.add(rail);
+    instDummy.position.set(x, cageH, wallCenterZ);
+    instDummy.rotation.set(Math.PI / 2, 0, 0);
+    instDummy.scale.set(1, 1, 1);
+    instDummy.updateMatrix();
+    railsInst.setMatrixAt(xi, instDummy.matrix);
 
-    // Mid tension cable
-    const cableGeo = track(new THREE.CylinderGeometry(0.012, 0.012, wallLen, 6));
-    const cable = new THREE.Mesh(cableGeo, steelMat);
-    cable.rotation.x = Math.PI / 2;
-    cable.position.set(x, cageH * 0.52, wallCenterZ);
-    root.add(cable);
+    instDummy.position.set(x, cageH * 0.52, wallCenterZ);
+    instDummy.updateMatrix();
+    cablesInst.setMatrixAt(xi, instDummy.matrix);
 
-    // Braided side netting mesh
-    const netWall = new THREE.Mesh(sideWallGeo, sideNetMat);
-    netWall.rotation.y = Math.PI / 2;
-    netWall.position.set(x, 0.62 + (cageH - 0.62) / 2, wallCenterZ);
-    root.add(netWall);
+    instDummy.position.set(x, 0.62 + (cageH - 0.62) / 2, wallCenterZ);
+    instDummy.rotation.set(0, Math.PI / 2, 0);
+    instDummy.updateMatrix();
+    sideNetsInst.setMatrixAt(xi, instDummy.matrix);
 
-    // Heavy-duty weighted base skirting (grounds cage visually)
-    const skirt = new THREE.Mesh(sideSkirtGeo, skirtMat);
-    skirt.rotation.y = Math.PI / 2;
-    skirt.position.set(x, 0.32, wallCenterZ);
-    root.add(skirt);
+    instDummy.position.set(x, 0.32, wallCenterZ);
+    instDummy.updateMatrix();
+    sideSkirtsInst.setMatrixAt(xi, instDummy.matrix);
+  }
+  for (const im of [polesInst, collarsInst, railsInst, cablesInst, sideNetsInst, sideSkirtsInst]) {
+    im.instanceMatrix.needsUpdate = true;
+    im.computeBoundingBox();
+    im.computeBoundingSphere();
+    root.add(im);
   }
 
   // Backstop net behind batter (z = +12.8) across all 3 bays — batter camera at z=10.95 sits safely inside!
@@ -1220,14 +1244,21 @@ export function createPracticeNetEnvironment({
   backSkirt.position.set(0, 0.32, 12.8);
   root.add(backSkirt);
 
-  // Horizontal top & rear braces across bays
+  // GPU-instanced horizontal top & rear braces across bays (4 → 1)
+  const crossZs = [-5.0, 0.9, 6.8, 12.8];
   const crossRailGeo = track(new THREE.CylinderGeometry(0.036, 0.036, fullWidth, 8));
-  for (const z of [-5.0, 0.9, 6.8, 12.8]) {
-    const cross = new THREE.Mesh(crossRailGeo, steelMat);
-    cross.rotation.z = Math.PI / 2;
-    cross.position.set(0, cageH, z);
-    root.add(cross);
+  const crossInst = trackInst(new THREE.InstancedMesh(crossRailGeo, steelMat, crossZs.length));
+  for (let i = 0; i < crossZs.length; i++) {
+    instDummy.position.set(0, cageH, crossZs[i]);
+    instDummy.rotation.set(0, 0, Math.PI / 2);
+    instDummy.scale.set(1, 1, 1);
+    instDummy.updateMatrix();
+    crossInst.setMatrixAt(i, instDummy.matrix);
   }
+  crossInst.instanceMatrix.needsUpdate = true;
+  crossInst.computeBoundingBox();
+  crossInst.computeBoundingSphere();
+  root.add(crossInst);
 
   // Overhead roof netting spanning from z = -5.0 to +12.8 (well above bowling POV ray!)
   const roofLen = 12.8 - -5.0; // 17.8m
@@ -1251,35 +1282,74 @@ export function createPracticeNetEnvironment({
   const goldTrimMat = track(
     new THREE.MeshStandardMaterial({ color: '#F5C542', roughness: 0.45, metalness: 0.4, side: THREE.DoubleSide })
   );
-  for (const wx of [-5.85, 5.85]) {
-    const banner = new THREE.Mesh(wingBannerGeo, wingBannerMat);
-    banner.position.set(wx, 1.42, -10.8);
-    root.add(banner);
-    const trim = new THREE.Mesh(goldTrimGeo, goldTrimMat);
-    trim.position.set(wx, 2.75, -10.78);
-    root.add(trim);
-  }
+  const wingXs = [-5.85, 5.85];
+  const bannersInst = trackInst(new THREE.InstancedMesh(wingBannerGeo, wingBannerMat, wingXs.length));
+  const trimsInst = trackInst(new THREE.InstancedMesh(goldTrimGeo, goldTrimMat, wingXs.length));
+  for (let i = 0; i < wingXs.length; i++) {
+    instDummy.position.set(wingXs[i], 1.42, -10.8);
+    instDummy.rotation.set(0, 0, 0);
+    instDummy.scale.set(1, 1, 1);
+    instDummy.updateMatrix();
+    bannersInst.setMatrixAt(i, instDummy.matrix);
 
-  // 5) Grounded Academy Training Props (cones, ball bucket, kit bag)
+    instDummy.position.set(wingXs[i], 2.75, -10.78);
+    instDummy.updateMatrix();
+    trimsInst.setMatrixAt(i, instDummy.matrix);
+  }
+  bannersInst.instanceMatrix.needsUpdate = true;
+  bannersInst.computeBoundingBox();
+  bannersInst.computeBoundingSphere();
+  trimsInst.instanceMatrix.needsUpdate = true;
+  trimsInst.computeBoundingBox();
+  trimsInst.computeBoundingSphere();
+  root.add(bannersInst, trimsInst);
+
+  // 5) Grounded Academy Training Props (instanced cones with 1 neutral texture + instanceColor, ball bucket, kit bag)
   const coneGeo = track(new THREE.ConeGeometry(0.11, 0.24, 16));
+  const coneBaseTex = track(createTrainingConeTexture('#FFFFFF', maxAniso));
+  const coneMat = track(
+    new THREE.MeshStandardMaterial({
+      color: '#FFFFFF',
+      map: coneBaseTex,
+      roughness: 0.44,
+      metalness: 0.06,
+    })
+  );
   const coneColors = ['#F97316', '#FACC15', '#38BDF8', '#EF4444'];
   const coneZonesZ = [8.4, 6.2, 3.6, 1.0]; // Yorker, Full, Good, Short
-  coneZonesZ.forEach((cz, idx) => {
-    const cTex = track(createTrainingConeTexture(coneColors[idx], maxAniso));
-    const cMat = track(
-      new THREE.MeshStandardMaterial({
-        map: cTex,
-        roughness: 0.44,
-        metalness: 0.06,
-      })
-    );
+  const conesInst = trackInst(new THREE.InstancedMesh(coneGeo, coneMat, coneZonesZ.length * 2));
+  conesInst.castShadow = true;
+  const coneBandGeo = track(new THREE.CylinderGeometry(0.046, 0.070, 0.052, 16, 1, true));
+  const coneBandMat = track(
+    new THREE.MeshStandardMaterial({ color: '#FFFFFF', roughness: 0.28, metalness: 0.12 })
+  );
+  const coneBandsInst = trackInst(
+    new THREE.InstancedMesh(coneBandGeo, coneBandMat, coneZonesZ.length * 2)
+  );
+  const coneColorTmp = new THREE.Color();
+  let cIdx = 0;
+  for (let idx = 0; idx < coneZonesZ.length; idx++) {
+    const cz = coneZonesZ[idx];
+    coneColorTmp.set(coneColors[idx]);
     for (const side of [-2.35, 2.35]) {
-      const cone = new THREE.Mesh(coneGeo, cMat);
-      cone.position.set(side, 0.12, cz);
-      cone.castShadow = true;
-      root.add(cone);
+      instDummy.position.set(side, 0.12, cz);
+      instDummy.rotation.set(0, 0, 0);
+      instDummy.scale.set(1, 1, 1);
+      instDummy.updateMatrix();
+      conesInst.setMatrixAt(cIdx, instDummy.matrix);
+      conesInst.setColorAt(cIdx, coneColorTmp);
+      coneBandsInst.setMatrixAt(cIdx, instDummy.matrix);
+      cIdx++;
     }
-  });
+  }
+  conesInst.instanceMatrix.needsUpdate = true;
+  if (conesInst.instanceColor) conesInst.instanceColor.needsUpdate = true;
+  conesInst.computeBoundingBox();
+  conesInst.computeBoundingSphere();
+  coneBandsInst.instanceMatrix.needsUpdate = true;
+  coneBandsInst.computeBoundingBox();
+  coneBandsInst.computeBoundingSphere();
+  root.add(conesInst, coneBandsInst);
 
   // Ball bucket with stacked crimson cricket balls (outside main cage skirt)
   const bucketGroup = new THREE.Group();
@@ -1311,13 +1381,19 @@ export function createPracticeNetEnvironment({
     })
   );
   const practiceBallGeo = track(new THREE.SphereGeometry(0.055, 12, 12));
+  const ballsInst = trackInst(new THREE.InstancedMesh(practiceBallGeo, ballRedMat, 6));
   for (let i = 0; i < 6; i++) {
     const ang = (i / 6) * Math.PI * 2;
-    const pb = new THREE.Mesh(practiceBallGeo, ballRedMat);
-    pb.position.set(Math.cos(ang) * 0.1, 0.44, Math.sin(ang) * 0.1);
-    pb.rotation.set(0.4, ang, 0.2);
-    bucketGroup.add(pb);
+    instDummy.position.set(Math.cos(ang) * 0.1, 0.44, Math.sin(ang) * 0.1);
+    instDummy.rotation.set(0.4, ang, 0.2);
+    instDummy.scale.set(1, 1, 1);
+    instDummy.updateMatrix();
+    ballsInst.setMatrixAt(i, instDummy.matrix);
   }
+  ballsInst.instanceMatrix.needsUpdate = true;
+  ballsInst.computeBoundingBox();
+  ballsInst.computeBoundingSphere();
+  bucketGroup.add(ballsInst);
   bucketGroup.position.set(3.55, 0, 8.6);
   root.add(bucketGroup);
 
@@ -1387,13 +1463,21 @@ export function createPracticeNetEnvironment({
   roof.position.set(0, 5.55, 0.0);
   pavilion.add(roof);
 
-  // Veranda columns
+  // Instanced veranda columns (5 → 1)
+  const colXs = [-8.8, -4.4, 0, 4.4, 8.8];
   const colGeo = track(new THREE.BoxGeometry(0.28, 4.5, 0.28));
-  for (const cx of [-8.8, -4.4, 0, 4.4, 8.8]) {
-    const col = new THREE.Mesh(colGeo, steelMat);
-    col.position.set(cx, 2.95, 4.1);
-    pavilion.add(col);
+  const colsInst = trackInst(new THREE.InstancedMesh(colGeo, steelMat, colXs.length));
+  for (let i = 0; i < colXs.length; i++) {
+    instDummy.position.set(colXs[i], 2.95, 4.1);
+    instDummy.rotation.set(0, 0, 0);
+    instDummy.scale.set(1, 1, 1);
+    instDummy.updateMatrix();
+    colsInst.setMatrixAt(i, instDummy.matrix);
   }
+  colsInst.instanceMatrix.needsUpdate = true;
+  colsInst.computeBoundingBox();
+  colsInst.computeBoundingSphere();
+  pavilion.add(colsInst);
 
   // Academy fascia board
   const signTex = track(createSignTexture('NEXTGEN ACADEMY', 'PRACTICE NETS · EST. 2026'));
@@ -1408,29 +1492,41 @@ export function createPracticeNetEnvironment({
   pavilion.rotation.y = 0.28;
   root.add(pavilion);
 
-  // 7) Slender Academy LED Training Masts (distinct from stadium floodlights)
+  // 7) Instanced Slender Academy LED Training Masts (8 meshes → 2 draw calls)
   const mastPoleGeo = track(new THREE.CylinderGeometry(0.08, 0.14, 9.2, 8));
   const lampHeadGeo = track(new THREE.BoxGeometry(1.5, 0.28, 0.34));
   const lampGlowMat = track(
     new THREE.MeshBasicMaterial({ color: '#FFFDF0' })
   );
-  for (const [mx, mz] of [
+  const mastPositions: Array<[number, number]> = [
     [-10.2, -10.8],
     [10.2, -10.8],
     [-10.2, 12.8],
     [10.2, 12.8],
-  ]) {
-    const mast = new THREE.Group();
-    const pole = new THREE.Mesh(mastPoleGeo, steelMat);
-    pole.position.y = 4.6;
-    mast.add(pole);
-    const head = new THREE.Mesh(lampHeadGeo, lampGlowMat);
-    head.position.y = 9.2;
-    head.lookAt(0, 0, 0);
-    mast.add(head);
-    mast.position.set(mx, 0, mz);
-    root.add(mast);
+  ];
+  const mastPolesInst = trackInst(new THREE.InstancedMesh(mastPoleGeo, steelMat, mastPositions.length));
+  const mastHeadsInst = trackInst(new THREE.InstancedMesh(lampHeadGeo, lampGlowMat, mastPositions.length));
+  const lookDummy = new THREE.Object3D();
+  for (let i = 0; i < mastPositions.length; i++) {
+    const [mx, mz] = mastPositions[i];
+    instDummy.position.set(mx, 4.6, mz);
+    instDummy.rotation.set(0, 0, 0);
+    instDummy.scale.set(1, 1, 1);
+    instDummy.updateMatrix();
+    mastPolesInst.setMatrixAt(i, instDummy.matrix);
+
+    lookDummy.position.set(mx, 9.2, mz);
+    lookDummy.lookAt(0, 0, 0);
+    lookDummy.updateMatrix();
+    mastHeadsInst.setMatrixAt(i, lookDummy.matrix);
   }
+  mastPolesInst.instanceMatrix.needsUpdate = true;
+  mastPolesInst.computeBoundingBox();
+  mastPolesInst.computeBoundingSphere();
+  mastHeadsInst.instanceMatrix.needsUpdate = true;
+  mastHeadsInst.computeBoundingBox();
+  mastHeadsInst.computeBoundingSphere();
+  root.add(mastPolesInst, mastHeadsInst);
 
   // 8) Natural Academy Tree Perimeter (InstancedMesh with scale + hue variation)
   const treeCount = 46;
@@ -1453,8 +1549,8 @@ export function createPracticeNetEnvironment({
     })
   );
 
-  const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount);
-  const foliage = new THREE.InstancedMesh(foliageGeo, foliageMat, treeCount);
+  const trunks = trackInst(new THREE.InstancedMesh(trunkGeo, trunkMat, treeCount));
+  const foliage = trackInst(new THREE.InstancedMesh(foliageGeo, foliageMat, treeCount));
   const dummy = new THREE.Object3D();
   const cTmp = new THREE.Color();
   let tSeed = 1337;
@@ -1499,7 +1595,9 @@ export function createPracticeNetEnvironment({
   trunks.instanceMatrix.needsUpdate = true;
   foliage.instanceMatrix.needsUpdate = true;
   if (foliage.instanceColor) foliage.instanceColor.needsUpdate = true;
+  trunks.computeBoundingBox();
   trunks.computeBoundingSphere();
+  foliage.computeBoundingBox();
   foliage.computeBoundingSphere();
   root.add(trunks);
   root.add(foliage);
@@ -1515,7 +1613,10 @@ export function createPracticeNetEnvironment({
 
   const dispose = () => {
     scene.remove(root);
+    instancedMeshes.forEach((im) => im.dispose());
+    instancedMeshes.clear();
     for (const d of disposables) d.dispose();
+    disposables.length = 0;
   };
 
   return { applyStadium, updateAtmosphere, dispose };
