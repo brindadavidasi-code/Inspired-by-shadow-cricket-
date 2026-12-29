@@ -523,16 +523,16 @@ export function sampleCinematicCamera(
       };
     }
     case 'batter_crossing': {
-      // Classic TV broadcast side-3/4 shot framing the out batter walking off past the incoming batter
+      // Front broadcast view looking down the pitch at the incoming batsman walking in, with outgoing batsman passing by
       const isPortrait = aspect < 0.8;
       return {
         pos: [
-          isPortrait ? -7.2 : -5.8,
-          isPortrait ? 1.85 : 1.65,
-          lerp(18.6, 21.8, e),
+          lerp(-0.4, 0.4, e),
+          isPortrait ? 1.70 : 1.50,
+          lerp(10.5, 12.0, e),
         ],
-        lookAt: [0.0, 1.08, lerp(19.6, 20.8, e)],
-        fov: (isPortrait ? 44 : 40) + portraitBoost * 0.25,
+        lookAt: [0.0, 1.10, lerp(22.0, 18.0, e)],
+        fov: (isPortrait ? 40 : 36) + portraitBoost * 0.25,
       };
     }
     case 'bowler_intro': {

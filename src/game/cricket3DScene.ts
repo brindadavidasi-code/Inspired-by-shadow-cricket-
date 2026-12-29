@@ -1429,7 +1429,7 @@ export function createCricket3DScene(
   // Subtle floodlight bloom + ACES OutputPass (hardware GPUs on High/Ultra tiers)
   let composer: EffectComposer | null = null;
   let bloomPass: UnrealBloomPass | null = null;
-  let useBloom = !isSoftwareGl && activeProfile.postProcessBloom;
+  let useBloom = !isSoftwareGl && activeProfile.postProcessBloom && !isPracticeScene;
   if (!isSoftwareGl) {
     try {
       composer = new EffectComposer(renderer);

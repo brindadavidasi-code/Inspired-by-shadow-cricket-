@@ -998,8 +998,8 @@ export function createPracticeNetEnvironment({
   root.add(skyDome);
 
   scene.background = new THREE.Color('#BBD6EC');
-  scene.fog = new THREE.FogExp2('#C9DEEB', 0.0052);
-  renderer.toneMappingExposure = 1.04;
+  scene.fog = null;
+  renderer.toneMappingExposure = 1.02;
 
   hemiLight.color.set('#BFE0FF');
   hemiLight.groundColor.set('#3A6132');
