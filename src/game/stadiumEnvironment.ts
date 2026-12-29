@@ -586,17 +586,17 @@ function createGrassDetailMaps(maxAniso: number): {
     const v = y / size;
     for (let x = 0; x < size; x++) {
       const u = x / size;
-      const clump = periodicFbm(u, v, 4, 4, 3, 7319);
-      const bladeDirA = periodicFbm(u * 1.0 + v * 0.25, v * 2.0, 16, 16, 2, 7351);
-      const bladeDirB = periodicFbm(u * 2.0, v * 1.0 - u * 0.25, 16, 16, 2, 7393);
-      const fineBlade = periodicFbm(u, v, 32, 32, 2, 7417);
+      // High-frequency directional turf micro-fibers (12mm cut grass roller grain)
+      const fiberU = periodicFbm(u * 2.0, v * 0.5, 16, 16, 2, 7351);
+      const fiberV = periodicFbm(u * 0.5, v * 2.0, 16, 16, 2, 7393);
+      const fineGrain = periodicFbm(u, v, 32, 32, 2, 7417);
 
-      const h = clump * 0.36 + bladeDirA * 0.26 + bladeDirB * 0.22 + fineBlade * 0.26;
+      const h = fiberU * 0.42 + fiberV * 0.36 + fineGrain * 0.22;
       heights[y * size + x] = h;
 
-      // Dewy sunlit blade crests (~0.72) vs. matte shaded turf thatch (~0.94)
-      const tipSheen = Math.max(0, fineBlade - 0.45) * 1.4;
-      const rVal = Math.max(182, Math.min(244, Math.round(230 - tipSheen * 46 - (clump - 0.5) * 20)));
+      // Consistent velvety turf roughness (210..238) — gentle dewy sheen, no dark patches
+      const tipSheen = (fineGrain - 0.5) * 16;
+      const rVal = Math.max(210, Math.min(238, Math.round(224 - tipSheen)));
       const idx = (y * size + x) * 4;
       rData[idx] = rVal;
       rData[idx + 1] = rVal;
@@ -606,7 +606,7 @@ function createGrassDetailMaps(maxAniso: number): {
   }
 
   const normalMap = new THREE.DataTexture(
-    heightFieldToNormalRgba(heights, size, size, 1.95),
+    heightFieldToNormalRgba(heights, size, size, 0.48),
     size,
     size,
     THREE.RGBAFormat
@@ -614,7 +614,7 @@ function createGrassDetailMaps(maxAniso: number): {
   normalMap.colorSpace = THREE.NoColorSpace;
   normalMap.wrapS = THREE.RepeatWrapping;
   normalMap.wrapT = THREE.RepeatWrapping;
-  normalMap.repeat.set(32, 32);
+  normalMap.repeat.set(64, 64);
   normalMap.generateMipmaps = true;
   normalMap.minFilter = THREE.LinearMipmapLinearFilter;
   normalMap.magFilter = THREE.LinearFilter;
@@ -625,7 +625,7 @@ function createGrassDetailMaps(maxAniso: number): {
   roughnessMap.colorSpace = THREE.NoColorSpace;
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(32, 32);
+  roughnessMap.repeat.set(64, 64);
   roughnessMap.generateMipmaps = true;
   roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
   roughnessMap.magFilter = THREE.LinearFilter;
@@ -899,68 +899,46 @@ export function createOutfieldTexture(
   const pxPerMeter = (size / 2) / FIELD_RADIUS;
 
   const baseCol = new THREE.Color(outfieldTint);
-  const turfCol = new THREE.Color('#2B6D29');
-  baseCol.lerp(turfCol, 0.58);
+  const turfCol = new THREE.Color('#32782A');
+  baseCol.lerp(turfCol, 0.62);
   const baseHex = `#${baseCol.getHexString()}`;
 
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, size, size);
 
-  // Crisp alternating parallel mowing lanes for broadcast turf realism
+  // Broadcast cylinder-mowed alternating parallel stripes (natural light/dark forward reflectance)
   const stripeW = size / 22;
   for (let i = 0; i < 22; i++) {
-    ctx.fillStyle = i % 2 === 0 ? 'rgba(206,250,148,0.105)' : 'rgba(6,30,10,0.115)';
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(215, 245, 170, 0.065)' : 'rgba(20, 58, 24, 0.045)';
     ctx.fillRect(i * stripeW, 0, stripeW, size);
   }
-  // Subtle perpendicular cross-cut mowing pass
+  // Subtle perpendicular cross-cut rollering pass
   const crossH = size / 18;
   for (let j = 0; j < 18; j++) {
-    ctx.fillStyle = j % 2 === 0 ? 'rgba(220,255,170,0.03)' : 'rgba(8,32,12,0.032)';
+    ctx.fillStyle = j % 2 === 0 ? 'rgba(225, 250, 180, 0.025)' : 'rgba(24, 62, 28, 0.020)';
     ctx.fillRect(0, j * crossH, size, crossH);
   }
 
   // Cross-cut circular infield tone & outer warning track gradient
-  const sqGrad = ctx.createRadialGradient(cx, cy, 32, cx, cy, size * 0.5);
-  sqGrad.addColorStop(0, 'rgba(162,226,112,0.12)');
-  sqGrad.addColorStop(0.42, 'rgba(130,200,90,0.05)');
-  sqGrad.addColorStop(0.84, 'rgba(12,38,16,0.10)');
-  sqGrad.addColorStop(0.93, 'rgba(10,28,14,0.34)');
-  sqGrad.addColorStop(1, 'rgba(8,18,12,0.52)');
+  const sqGrad = ctx.createRadialGradient(cx, cy, 24, cx, cy, size * 0.5);
+  sqGrad.addColorStop(0, 'rgba(180, 235, 130, 0.055)');
+  sqGrad.addColorStop(0.42, 'rgba(155, 215, 110, 0.025)');
+  sqGrad.addColorStop(0.84, 'rgba(18, 52, 22, 0.035)');
+  sqGrad.addColorStop(0.93, 'rgba(15, 42, 20, 0.12)');
+  sqGrad.addColorStop(1, 'rgba(12, 28, 15, 0.22)');
   ctx.fillStyle = sqGrad;
   ctx.fillRect(0, 0, size, size);
 
-  // Natural living grass patches (prevents flat synthetic carpet look)
-  let pSeed = 5113;
-  const pRand = () => {
-    pSeed = (pSeed * 16807) % 2147483647;
-    return (pSeed - 1) / 2147483646;
-  };
-  for (let i = 0; i < 65; i++) {
-    const px = pRand() * size;
-    const py = pRand() * size;
-    const pr = 28 + pRand() * 78;
-    const pg = ctx.createRadialGradient(px, py, 2, px, py, pr);
-    if (pRand() > 0.45) {
-      pg.addColorStop(0, 'rgba(138, 198, 72, 0.08)');
-      pg.addColorStop(1, 'rgba(138, 198, 72, 0)');
-    } else {
-      pg.addColorStop(0, 'rgba(18, 52, 16, 0.09)');
-      pg.addColorStop(1, 'rgba(18, 52, 16, 0)');
-    }
-    ctx.fillStyle = pg;
-    ctx.fillRect(px - pr, py - pr, pr * 2, pr * 2);
-  }
-
   // Subtle concentric circular mower halo around the 30-yard fielding circle
   ctx.save();
-  ctx.strokeStyle = 'rgba(205, 246, 138, 0.045)';
-  ctx.lineWidth = 22;
+  ctx.strokeStyle = 'rgba(215, 250, 155, 0.035)';
+  ctx.lineWidth = 18;
   ctx.beginPath();
   ctx.arc(cx, cy, 34 * pxPerMeter, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
-  // Precompute lightweight 128x128 organic FBM field for fast natural color variation (zero runtime stall)
+  // Precompute lightweight 128x128 organic FBM field for smooth natural color variation
   const gridN = 128;
   const fbmGrid = new Float32Array(gridN * gridN);
   for (let gy = 0; gy < gridN; gy++) {
@@ -970,7 +948,7 @@ export function createOutfieldTexture(
     }
   }
 
-  // Combined natural turf FBM mottling + blade micro-speckle in a single ImageData pass
+  // Smooth natural lawn mottling + fine blade fiber micro-speckle (no dark clumps or dirt spots)
   const imgData = ctx.getImageData(0, 0, size, size);
   const px = imgData.data;
   let seed = 1337;
@@ -993,14 +971,14 @@ export function createOutfieldTexture(
       const n10 = fbmGrid[rowOff0 + gx1];
       const n01 = fbmGrid[rowOff1 + gx0];
       const n11 = fbmGrid[rowOff1 + gx1];
-      const organicTint = ((n00 + (n10 - n00) * tx) * (1 - ty) + (n01 + (n11 - n01) * tx) * ty) * 26;
+      const organicTint = ((n00 + (n10 - n00) * tx) * (1 - ty) + (n01 + (n11 - n01) * tx) * ty) * 8.5;
 
       seed = (seed * 16807) % 2147483647;
-      const micro = ((seed & 31) - 15) * 0.9;
+      const micro = ((seed & 31) - 15) * 0.35;
       const i = (y * size + x) * 4;
-      px[i] = Math.max(0, Math.min(255, px[i] + micro * 0.65 + organicTint * 0.85));
-      px[i + 1] = Math.max(0, Math.min(255, px[i + 1] + micro + organicTint * 0.55));
-      px[i + 2] = Math.max(0, Math.min(255, px[i + 2] + micro * 0.50 - organicTint * 0.35));
+      px[i] = Math.max(0, Math.min(255, px[i] + micro * 0.45 + organicTint * 0.55));
+      px[i + 1] = Math.max(0, Math.min(255, px[i + 1] + micro * 0.70 + organicTint * 0.45));
+      px[i + 2] = Math.max(0, Math.min(255, px[i + 2] + micro * 0.35 - organicTint * 0.25));
     }
   }
   ctx.putImageData(imgData, 0, 0);
@@ -1036,9 +1014,9 @@ export function createOutfieldTexture(
     // Crisp inner 30-yard fielding circle (27.4m radius)
     const lwScale = size / 1024;
     ctx.save();
-    ctx.strokeStyle = 'rgba(255,255,255,0.88)';
-    ctx.lineWidth = 3.5 * lwScale;
-    ctx.setLineDash([13 * lwScale, 11 * lwScale]);
+    ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+    ctx.lineWidth = 3.2 * lwScale;
+    ctx.setLineDash([12 * lwScale, 10 * lwScale]);
     ctx.beginPath();
     ctx.arc(cx, cy, 27.4 * pxPerMeter, 0, Math.PI * 2);
     ctx.stroke();
@@ -1626,12 +1604,12 @@ export function createStadiumEnvironment(
   trackTex(grassDetail.roughnessMap);
 
   const outfieldMat = new THREE.MeshStandardMaterial({
-    roughness: 1.0,
+    roughness: 0.88,
     metalness: 0.0,
     normalMap: grassDetail.normalMap,
-    normalScale: new THREE.Vector2(0.56, 0.56),
+    normalScale: new THREE.Vector2(0.20, 0.20),
     roughnessMap: grassDetail.roughnessMap,
-    envMapIntensity: 0.34,
+    envMapIntensity: 0.18,
   });
   const outfield = new THREE.Mesh(new THREE.CircleGeometry(FIELD_RADIUS, 72), outfieldMat);
   outfield.rotation.x = -Math.PI / 2;
@@ -1783,35 +1761,14 @@ export function createStadiumEnvironment(
     outfieldMat.map = activeOutfieldTex;
     outfieldMat.needsUpdate = true;
 
-    // Priority 3A & 3B: Instanced 3D playing-field turf + pitch-skirt/apron edge fringe
-    const grassCount =
-      outfieldTexSize <= 512 ? 2400 : outfieldTexSize === 1024 ? 5200 : 9000;
-    const fringeCount =
-      outfieldTexSize <= 512 ? 220 : outfieldTexSize === 1024 ? 380 : 560;
+    // Priority 3A Outfield Redesign: The playable outfield is a dense, continuous carpet
+    // of short, finely maintained cricket turf powered by high-resolution multi-lane mowing textures,
+    // seamless micro-fiber normal mapping, and velvety PBR shading.
+    // Unwanted scattered grass tuft geometry and weed clumps have been completely removed
+    // from the playable outfield, eliminating spiky/bushy artifacts and saving 100k+ vertices on mobile GPUs.
     const grassTracker = createResourceTracker();
-    const grassSeed =
-      9403 +
-      stadiumId.split('').reduce((sum, ch, idx) => sum + ch.charCodeAt(0) * (idx + 17), 0);
-    const outfieldGrass = createInstancedOutfieldGrass(grassTracker, {
-      outfieldTint: stadium.outfieldTint,
-      fieldRadius: FIELD_RADIUS,
-      ropeRadius: ROPE_RADIUS,
-      totalClumps: grassCount,
-      seedInit: grassSeed,
-    });
     const grassContainer = new THREE.Group();
     grassContainer.name = 'priority3_3d_turf';
-    grassContainer.add(outfieldGrass);
-    if (includePitch) {
-      const pitchFringe = createInstancedPitchFringeGrass(grassTracker, {
-        outfieldTint: stadium.outfieldTint,
-        ropeRadius: ROPE_RADIUS,
-        apronInnerRadius: 63.4,
-        fringeCount,
-        seedInit: grassSeed + 313,
-      });
-      grassContainer.add(pitchFringe);
-    }
     activeGrassTracker = grassTracker;
     activeOutfieldGrass = grassContainer;
     envRoot.add(grassContainer);

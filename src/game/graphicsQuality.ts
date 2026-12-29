@@ -113,6 +113,7 @@ export function resolveGraphicsQualityProfile(
   if (isMobileGpu) {
     return {
       ...base,
+      postProcessDof: false,
       pixelRatioCap:
         chosenTier === 'ultra'
           ? 1.75

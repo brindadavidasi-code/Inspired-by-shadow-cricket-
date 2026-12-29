@@ -3666,7 +3666,7 @@ export function buildCurvedGrassClumpGeometry(
   };
 
   const nTmp = new THREE.Vector3();
-  const rootAo = 0.44;
+  const rootAo = 0.52;
   const midAo = 0.82;
   const tipAo = 1.06;
 
@@ -3905,12 +3905,12 @@ export function createInstancedOutfieldGrass(
   };
 
   // Match exact outfield albedo color & mowing stripe math from createOutfieldTexture
-  const baseTurf = parseCssColorSafe(outfieldTint).lerp(new THREE.Color('#2B6D29'), 0.58);
-  const lightMow = new THREE.Color('#CEFA94');
-  const darkMow = new THREE.Color('#061E0A');
-  const crossLight = new THREE.Color('#DCFFAA');
-  const crossDark = new THREE.Color('#08200C');
-  const infieldWarm = new THREE.Color('#A2E270');
+  const baseTurf = parseCssColorSafe(outfieldTint).lerp(new THREE.Color('#32782A'), 0.62);
+  const lightMow = new THREE.Color('#94D878');
+  const darkMow = new THREE.Color('#2A6224');
+  const crossLight = new THREE.Color('#A8E28C');
+  const crossDark = new THREE.Color('#326E2C');
+  const infieldWarm = new THREE.Color('#8ED068');
   const stripeW = (fieldRadius * 2) / 22;
   const crossH = (fieldRadius * 2) / 18;
   const maxR = Math.max(8, ropeRadius - 0.18);

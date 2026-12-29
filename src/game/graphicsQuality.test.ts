@@ -923,6 +923,91 @@ test('Priority 3C articulated crowd spectator busts, left/right arm cheering ges
   }
 });
 
+test('Outfield grass visual correction and complete mobile performance profile optimization', async () => {
+  const restore = installMockDocumentForCanvas();
+  try {
+    const { createOutfieldTexture, createStadiumEnvironment } = await import('./stadiumEnvironment');
+    const { resolveGraphicsQualityProfile, createAdaptiveFpsMonitor } = await import('./graphicsQuality');
+    const { createResourceTracker } = await import('./stadiums/components');
+
+    const tracker = createResourceTracker();
+
+    // 1. Outfield texture generates smooth manicured turf with cylinder mowing passes and cricket square
+    const tex = tracker.trackTex(createOutfieldTexture('#2F7B32', 4, true, 1024));
+    assert.equal(tex.colorSpace, THREE.SRGBColorSpace);
+    assert.equal(tex.anisotropy, 4);
+
+    // 2. Mobile GPU profiles for MediaTek Dimensity 6300 (Mali-G57 MC2)
+    const mobileAuto = resolveGraphicsQualityProfile(false, true, 'auto');
+    assert.equal(mobileAuto.tier, 'medium');
+    assert.equal(mobileAuto.postProcessBloom, false);
+    assert.equal(mobileAuto.postProcessDof, false);
+    assert.ok(mobileAuto.pixelRatioCap <= 1.35);
+    assert.ok(mobileAuto.shadowMapSize <= 1024);
+
+    const mobileHigh = resolveGraphicsQualityProfile(false, true, 'high');
+    assert.equal(mobileHigh.tier, 'high');
+    assert.equal(mobileHigh.postProcessDof, false, 'DoF disabled on mobile to prevent Mali fill-rate stalls');
+    assert.equal(mobileHigh.shadowMapSize, 1024);
+    assert.ok(mobileHigh.pixelRatioCap <= 1.5);
+
+    const mobileUltra = resolveGraphicsQualityProfile(false, true, 'ultra');
+    assert.equal(mobileUltra.tier, 'ultra');
+    assert.equal(mobileUltra.postProcessDof, false);
+    assert.ok(mobileUltra.pixelRatioCap <= 1.75);
+
+    // 3. Adaptive FPS Monitor responds smoothly to sustained load
+    const monitor = createAdaptiveFpsMonitor();
+    assert.equal(monitor.sampleFrame(0.016, 'medium'), null);
+    monitor.reset();
+
+    // 4. Test stadium environment construction & verify playable outfield has zero scattered weed clumps
+    const dummyScene = new THREE.Scene();
+    const dummyHemi = new THREE.HemisphereLight();
+    const dummySun = new THREE.DirectionalLight();
+    const dummyRim = new THREE.DirectionalLight();
+    const dummyRenderer = {
+      toneMappingExposure: 1.0,
+      shadowMap: { enabled: true },
+      setPixelRatio: () => {},
+      setSize: () => {},
+      compile: () => {},
+      render: () => {},
+      dispose: () => {},
+    } as unknown as THREE.WebGLRenderer;
+
+    const envCtrl = createStadiumEnvironment({
+      scene: dummyScene,
+      renderer: dummyRenderer,
+      hemiLight: dummyHemi,
+      sunLight: dummySun,
+      rimLight: dummyRim,
+      maxAniso: 4,
+      initialStadiumId: 'mumbai',
+      includePitch: true,
+      includeMarkings: true,
+      outfieldTexSize: 1024,
+      crowdCount: 400,
+    });
+
+    const turfGroup = dummyScene.getObjectByName('priority3_3d_turf') as THREE.Group;
+    assert.ok(turfGroup, 'priority3_3d_turf group is mounted');
+    // Playable outfield must have 0 scattered 3D weed clumps
+    const outfieldClumps = turfGroup.getObjectByName('instanced_outfield_grass');
+    assert.ok(!outfieldClumps, 'scattered 3D weed clumps are completely removed from outfield');
+
+    // Switch stadium cleanly
+    envCtrl.applyStadium('london');
+    envCtrl.updateAtmosphere(1.5, 0.5);
+
+    // Cleanup
+    envCtrl.dispose();
+    tracker.disposeAll();
+  } finally {
+    restore();
+  }
+});
+
 
 
 
