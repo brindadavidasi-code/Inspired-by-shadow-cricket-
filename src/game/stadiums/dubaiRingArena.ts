@@ -4,10 +4,13 @@ import {
   createBoundaryPerimeter,
   createCrowdAtlasTexture,
   createFieldDugoutsAndBroadcast,
+  createFloodLedTexture,
   createGlassFacadeTexture,
   createHaloSpriteTexture,
+  createInstancedArcRailings,
   createInstancedCrowdFromBands,
   createInstancedGrassTufts,
+  createLayeredMistArc,
   createLedRibbonTexture,
   createResourceTracker,
   BOWL_AO,
@@ -82,7 +85,7 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
   tracker.trackTex(roofPanelPbr.normalMap);
   tracker.trackTex(roofPanelPbr.roughnessMap);
   const ribbonTex = tracker.trackTex(
-    createLedRibbonTexture('#38BDF8', '#78FF06', 'RING OF FIRE · DUBAI', '#050C18', 8)
+    createLedRibbonTexture('#38BDF8', '#78FF06', 'RING OF FIRE · DUBAI', '#050C18', 8, ctx.maxAniso)
   );
 
   // Shared materials
@@ -197,7 +200,18 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
   }
 
   // Dual glowing LED fascias separating lower bowl / skybox / upper bowl
-  const ribbonMat = tracker.trackMat(new THREE.MeshBasicMaterial({ map: ribbonTex, side: THREE.BackSide }));
+  const ribbonMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      map: ribbonTex,
+      emissive: '#FFFFFF',
+      emissiveMap: ribbonTex,
+      emissiveIntensity: ctx.isNightLike ? 0.46 : 0.18,
+      roughness: 0.32,
+      metalness: 0.1,
+      envMapIntensity: 0.62,
+      side: THREE.BackSide,
+    })
+  );
   const lowerRibbon = new THREE.Mesh(
     tracker.trackGeo(new THREE.CylinderGeometry(75.3, 75.3, 1.15, 72, 1, true)),
     ribbonMat
@@ -210,18 +224,66 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
   upperRibbon.position.y = 11.45;
   group.add(lowerRibbon, upperRibbon);
 
+  // Skybox horizontal panoramic transom bar + 360-degree safety railings on bowl tiers
+  const skyboxTransom = new THREE.Mesh(
+    tracker.trackGeo(new THREE.TorusGeometry(75.88, 0.12, 6, 72)),
+    finMat
+  );
+  skyboxTransom.rotation.x = Math.PI / 2;
+  skyboxTransom.position.y = 9.75;
+  group.add(
+    skyboxTransom,
+    createInstancedArcRailings(tracker, finMat, [
+      { thetaStart: 0, thetaLen: Math.PI * 2, radius: 64.82, y: 1.55, height: 0.72, postSpacingRad: 0.18 },
+      { thetaStart: 0, thetaLen: Math.PI * 2, radius: 75.72, y: 8.25, height: 0.85, postSpacingRad: 0.18 },
+      { thetaStart: 0, thetaLen: Math.PI * 2, radius: 76.82, y: 11.65, height: 0.80, postSpacingRad: 0.18 },
+    ])
+  );
+
   // === SIGNATURE "RING OF FIRE" 360° ROOF LIGHTING SYSTEM (NO CORNER PYLONS!) ===
   const ringGlowMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: ctx.floodlightColor }));
   floodGlowMaterials.push(ringGlowMat);
+  const podLedTex = tracker.trackTex(createFloodLedTexture(4, 2));
+  const podLum = Math.min(1.0, 0.42 + ctx.floodHaloOpacity * 0.86);
+  const podLumMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({
+      map: podLedTex,
+      color: new THREE.Color(ctx.floodlightColor).multiplyScalar(podLum),
+    })
+  );
+  floodGlowMaterials.push(podLumMat);
+  const darkLuminaireMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#0F172A',
+      normalMap: sharedPbr.steel.normalMap,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughnessMap: sharedPbr.steel.roughnessMap,
+      roughness: 0.9,
+      metalness: 0.62,
+      envMapIntensity: 0.78,
+    })
+  );
 
-  // Continuous inner glowing torus ring
+  // Continuous inner glowing torus ring + structural catwalk & outer roof perimeter ring beam
   const ledRingCore = new THREE.Mesh(
     tracker.trackGeo(new THREE.TorusGeometry(72.0, 0.72, 10, 96)),
     ringGlowMat
   );
   ledRingCore.rotation.x = Math.PI / 2;
   ledRingCore.position.y = 21.65;
-  group.add(ledRingCore);
+  const ringCatwalk = new THREE.Mesh(
+    tracker.trackGeo(new THREE.TorusGeometry(73.1, 0.28, 6, 96)),
+    finMat
+  );
+  ringCatwalk.rotation.x = Math.PI / 2;
+  ringCatwalk.position.y = 21.35;
+  const outerRoofBeam = new THREE.Mesh(
+    tracker.trackGeo(new THREE.TorusGeometry(90.6, 0.48, 8, 72)),
+    finMat
+  );
+  outerRoofBeam.rotation.x = Math.PI / 2;
+  outerRoofBeam.position.y = 22.05;
+  group.add(ledRingCore, ringCatwalk, outerRoofBeam);
 
   // Additive atmospheric cyan halo tube wrapped around the inner lip
   const haloTube = new THREE.Mesh(
@@ -230,7 +292,7 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
       new THREE.MeshBasicMaterial({
         color: '#38BDF8',
         transparent: true,
-        opacity: 0.28,
+        opacity: Math.max(0.08, Math.min(0.32, ctx.floodHaloOpacity * 0.42)),
         blending: THREE.AdditiveBlending,
         depthWrite: false,
       })
@@ -240,10 +302,12 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
   haloTube.position.y = 21.45;
   group.add(haloTube);
 
-  // 72 Discrete Instanced Roof-Rim Floodlight Pods (1 draw call — authentic "350+ lamps" silhouette!)
+  // 72 Discrete Instanced Roof-Rim Floodlight Pods paired with dark anodized metallic luminaire housings
   const podCount = 72;
   const podGeo = tracker.trackGeo(new THREE.BoxGeometry(1.75, 0.95, 0.52));
-  const podMesh = new THREE.InstancedMesh(podGeo, ringGlowMat, podCount);
+  const podMesh = new THREE.InstancedMesh(podGeo, podLumMat, podCount);
+  const podHousingGeo = tracker.trackGeo(new THREE.BoxGeometry(1.98, 1.24, 0.48));
+  const podHousingInst = new THREE.InstancedMesh(podHousingGeo, darkLuminaireMat, podCount);
   const finCount = 32;
   const finGeo = tracker.trackGeo(new THREE.BoxGeometry(0.92, 22.8, 3.2));
   const fins = new THREE.InstancedMesh(finGeo, finMat, finCount);
@@ -256,10 +320,17 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     podMesh.setMatrixAt(i, dummy.matrix);
+
+    dummy.position.set(Math.sin(a) * 72.36, 21.12, -Math.cos(a) * 72.36);
+    dummy.updateMatrix();
+    podHousingInst.setMatrixAt(i, dummy.matrix);
   }
   podMesh.instanceMatrix.needsUpdate = true;
   podMesh.computeBoundingBox();
   podMesh.computeBoundingSphere();
+  podHousingInst.instanceMatrix.needsUpdate = true;
+  podHousingInst.computeBoundingBox();
+  podHousingInst.computeBoundingSphere();
 
   for (let i = 0; i < finCount; i++) {
     const a = (i / finCount) * Math.PI * 2;
@@ -273,8 +344,9 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
   fins.computeBoundingBox();
   fins.computeBoundingSphere();
   tracker.trackInst(podMesh);
+  tracker.trackInst(podHousingInst);
   tracker.trackInst(fins);
-  group.add(podMesh, fins);
+  group.add(podMesh, podHousingInst, fins);
 
   // 20 Ring glow sprites evenly spaced around the 360° halo (sharing 1 SpriteMaterial)
   const haloTex = tracker.trackTex(createHaloSpriteTexture('#88DAFF'));
@@ -341,7 +413,10 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
     ctx.crowdCount,
     ['#38BDF8', '#78FF06', '#E2E8F0', '#2563EB', '#FACC15', '#CBD5E1'],
     tracker,
-    8808
+    8808,
+    undefined,
+    ctx.homeTeamHex,
+    ctx.awayTeamHex
   );
   group.add(crowd.mesh);
 
@@ -362,20 +437,39 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
     );
   }
 
-  // Distant Dubai glass skyscraper skyline + iconic slender stepped spire landmark
+  // Two-layer Dubai glass skyscraper skyline + desert atmospheric haze + slender stepped spire
   group.add(
     createSkylineInstanced(
       tracker,
       '#0B172A',
       '#38BDF8',
-      28,
-      126,
       26,
-      58,
+      120,
+      26,
+      50,
       Math.PI * 1.9,
       303,
-      0
+      0,
+      { maxBaseJitter: 18, heightBias: 'mixed', hazeTargetHex: '#435E82', hazeStrength: 0.28 }
     )
+  );
+  group.add(
+    createSkylineInstanced(
+      tracker,
+      '#152742',
+      '#7DD3FC',
+      24,
+      144,
+      38,
+      66,
+      Math.PI * 1.88,
+      389,
+      0.06,
+      { maxBaseJitter: 22, heightBias: 'towers', hazeTargetHex: '#597499', hazeStrength: 0.48 }
+    )
+  );
+  group.add(
+    createLayeredMistArc(tracker, 138, 13.0, 14.0, Math.PI * 1.6, '#4B678A', 0.12, 0, 0.008)
   );
   // Subtle distant stepped needle tower inspired by Dubai's iconic skyline silhouette
   const spireGroup = new THREE.Group();
@@ -392,14 +486,17 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
     })
   );
   const spireTiers = [
-    { w: 12, h: 24, y: 12 },
-    { w: 8.5, h: 24, y: 36 },
-    { w: 5.5, h: 22, y: 59 },
-    { w: 3.0, h: 18, y: 79 },
-    { w: 1.0, h: 16, y: 96 },
+    { r: 6.4, h: 24, y: 12 },
+    { r: 4.5, h: 24, y: 36 },
+    { r: 2.9, h: 22, y: 59 },
+    { r: 1.6, h: 18, y: 79 },
+    { r: 0.55, h: 16, y: 96 },
   ];
   for (const t of spireTiers) {
-    const seg = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(t.w, t.h, t.w)), spireMat);
+    const seg = new THREE.Mesh(
+      tracker.trackGeo(new THREE.CylinderGeometry(t.r * 0.86, t.r, t.h, 6)),
+      spireMat
+    );
     seg.position.y = t.y;
     spireGroup.add(seg);
   }

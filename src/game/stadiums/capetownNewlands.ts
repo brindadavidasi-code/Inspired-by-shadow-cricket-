@@ -8,8 +8,11 @@ import {
   createFloodlightMast,
   createGlassFacadeTexture,
   createHaloSpriteTexture,
+  createInstancedArcColumns,
+  createInstancedArcRailings,
   createInstancedCrowdFromBands,
   createInstancedGrassTufts,
+  createLayeredMistArc,
   createLedRibbonTexture,
   createMastSharedAssets,
   createMountainArc,
@@ -98,7 +101,7 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
   tracker.trackTex(glassPbr.normalMap);
   tracker.trackTex(glassPbr.roughnessMap);
   const ribbonTex = tracker.trackTex(
-    createLedRibbonTexture('#F59E0B', '#10B981', 'NEWLANDS · CAPE TOWN', '#1C1612', 5)
+    createLedRibbonTexture('#F59E0B', '#10B981', 'NEWLANDS · CAPE TOWN', '#1C1612', 5, ctx.maxAniso)
   );
 
   // Shared materials
@@ -370,7 +373,18 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
     tracker.trackGeo(
       createSectorStripGeometry(southStart, southLen, 14, [[75.8, 9.5], [75.8, 10.85]], 1, 1)
     ),
-    tracker.trackMat(new THREE.MeshBasicMaterial({ map: ribbonTex, side: THREE.BackSide }))
+    tracker.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: ribbonTex,
+        emissive: '#FFFFFF',
+        emissiveMap: ribbonTex,
+        emissiveIntensity: ctx.isNightLike ? 0.38 : 0.15,
+        roughness: 0.36,
+        metalness: 0.08,
+        envMapIntensity: 0.5,
+        side: THREE.BackSide,
+      })
+    )
   );
   group.add(southRibbon);
   crowdBands.push({
@@ -417,17 +431,100 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
   const pavGlassB = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(44.2, 4.4, 0.6)), oakGlassMat);
   pavGlassB.position.set(0, 14.8, 5.75);
 
-  // Cantilevered warm timber louver balconies & overhanging flat slate eave
-  for (const by of [6.0, 11.8, 17.5]) {
+  // Cantilevered warm timber louver balconies, safety rails, columns, vertical mullions & slate eave trim
+  const oaksDummy = new THREE.Object3D();
+  const balRailGeo = tracker.trackGeo(new THREE.BoxGeometry(46.8, 0.10, 0.10));
+  const balRailsInst = tracker.trackInst(new THREE.InstancedMesh(balRailGeo, timberMat, 3));
+  const balYs = [6.0, 11.8, 17.5];
+  for (let i = 0; i < balYs.length; i++) {
+    const by = balYs[i];
     const bal = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(47.2, 0.85, 13.4)), timberMat);
     bal.position.y = by;
     oaksPav.add(bal);
+    oaksDummy.position.set(0, by + 1.24, 6.52);
+    oaksDummy.rotation.set(0, 0, 0);
+    oaksDummy.scale.set(1, 1, 1);
+    oaksDummy.updateMatrix();
+    balRailsInst.setMatrixAt(i, oaksDummy.matrix);
   }
+  balRailsInst.instanceMatrix.needsUpdate = true;
+  balRailsInst.computeBoundingBox();
+  balRailsInst.computeBoundingSphere();
+
+  const oakColXs = [-22, -13.2, -4.4, 4.4, 13.2, 22];
+  const oakColGeo = tracker.trackGeo(new THREE.BoxGeometry(0.44, 19.8, 0.44));
+  const oakColsInst = tracker.trackInst(new THREE.InstancedMesh(oakColGeo, timberMat, oakColXs.length));
+  for (let i = 0; i < oakColXs.length; i++) {
+    oaksDummy.position.set(oakColXs[i], 9.9, 6.38);
+    oaksDummy.updateMatrix();
+    oakColsInst.setMatrixAt(i, oaksDummy.matrix);
+  }
+  oakColsInst.instanceMatrix.needsUpdate = true;
+  oakColsInst.computeBoundingBox();
+  oakColsInst.computeBoundingSphere();
+
+  const louverXs = [-20, -15, -10, -5, 0, 5, 10, 15, 20];
+  const louverGeo = tracker.trackGeo(new THREE.BoxGeometry(0.24, 4.45, 0.28));
+  const louversInst = tracker.trackInst(new THREE.InstancedMesh(louverGeo, timberMat, louverXs.length * 2));
+  let lvIdx = 0;
+  for (const lx of louverXs) {
+    oaksDummy.position.set(lx, 8.6, 6.08);
+    oaksDummy.updateMatrix();
+    louversInst.setMatrixAt(lvIdx++, oaksDummy.matrix);
+    oaksDummy.position.set(lx, 14.8, 6.08);
+    oaksDummy.updateMatrix();
+    louversInst.setMatrixAt(lvIdx++, oaksDummy.matrix);
+  }
+  louversInst.instanceMatrix.needsUpdate = true;
+  louversInst.computeBoundingBox();
+  louversInst.computeBoundingSphere();
+
   const eave = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(49.0, 1.1, 16.5)), slateRoofMat);
   eave.position.set(0, 20.1, 1.4);
   eave.rotation.x = 0.08;
-  oaksPav.add(pavMain, pavGlassA, pavGlassB, eave);
+  const eaveTrim = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(49.2, 0.36, 0.42)), timberMat);
+  eaveTrim.position.set(0, 19.35, 9.45);
+  oaksPav.add(
+    pavMain,
+    pavGlassA,
+    pavGlassB,
+    balRailsInst,
+    oakColsInst,
+    louversInst,
+    eave,
+    eaveTrim
+  );
   group.add(oaksPav);
+
+  // Stand & berm timber safety railings + pitched roof structural columns & eave purlin trims
+  group.add(
+    createInstancedArcRailings(tracker, timberMat, [
+      { thetaStart: bermStart + 0.02, thetaLen: bermLen - 0.04, radius: 64.65, y: 1.12, height: 0.68, postSpacingRad: 0.18 },
+      { thetaStart: westStart + 0.02, thetaLen: westLen - 0.04, radius: 64.85, y: 1.25, height: 0.72, postSpacingRad: 0.16 },
+      { thetaStart: westStart + 0.02, thetaLen: westLen - 0.04, radius: 75.55, y: 10.15, height: 0.80, postSpacingRad: 0.16 },
+      { thetaStart: southStart + 0.02, thetaLen: southLen - 0.04, radius: 64.85, y: 1.25, height: 0.72, postSpacingRad: 0.16 },
+      { thetaStart: southStart + 0.02, thetaLen: southLen - 0.04, radius: 76.75, y: 10.95, height: 0.80, postSpacingRad: 0.16 },
+      { thetaStart: eastStart + 0.02, thetaLen: eastLen - 0.04, radius: 64.85, y: 1.25, height: 0.72, postSpacingRad: 0.16 },
+    ]),
+    createInstancedArcColumns(tracker, timberMat, [
+      { thetaStart: westStart + 0.05, thetaLen: westLen - 0.10, radius: 83.7, yBottom: 0, yTop: 16.5, count: 6, colRadius: 0.34 },
+      { thetaStart: westStart + 0.06, thetaLen: westLen - 0.12, radius: 82.4, yBottom: 15.2, yTop: 16.8, count: 6, colRadius: 0.20 },
+      { thetaStart: southStart + 0.05, thetaLen: southLen - 0.10, radius: 85.3, yBottom: 0, yTop: 17.3, count: 7, colRadius: 0.34 },
+      { thetaStart: southStart + 0.06, thetaLen: southLen - 0.12, radius: 84.0, yBottom: 16.0, yTop: 17.5, count: 7, colRadius: 0.20 },
+    ]),
+    new THREE.Mesh(
+      tracker.trackGeo(
+        createSectorStripGeometry(westStart - 0.03, westLen + 0.06, 12, [[70.2, 16.1], [70.2, 16.55]], 1, 1)
+      ),
+      timberMat
+    ),
+    new THREE.Mesh(
+      tracker.trackGeo(
+        createSectorStripGeometry(southStart - 0.02, southLen + 0.04, 14, [[72.4, 17.3], [72.4, 17.75]], 1, 1)
+      ),
+      timberMat
+    )
+  );
 
   // Instanced GPU-animated crowd strictly on the grassy berm and actual seating tiers
   const crowd = createInstancedCrowdFromBands(
@@ -435,55 +532,59 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
     ctx.crowdCount,
     ['#F59E0B', '#15803D', '#E2E8F0', '#0284C7', '#DC2626', '#FDE68A', '#166534'],
     tracker,
-    6161
+    6161,
+    undefined,
+    ctx.homeTeamHex,
+    ctx.awayTeamHex
   );
   group.add(crowd.mesh);
 
   // Grand Mature Newlands Oak Trees ("under the oaks") ringing the grass bank!
   const oakPlacements: Array<{ x: number; z: number; scale: number }> = [];
-  for (let i = 0; i < 24; i++) {
-    const a = -0.92 + (i / 23) * 1.84; // densely frame the grass berm & flanking gaps
-    const dist = 84 + ((i * 19) % 10);
-    const sc = 0.92 + ((i * 13) % 8) * 0.065;
+  for (let i = 0; i < 30; i++) {
+    const a = -1.04 + (i / 29) * 2.08; // densely frame the grass berm & flanking park gaps
+    const dist = 84 + ((i * 19) % 13);
+    const sc = 0.88 + ((i * 13) % 9) * 0.062;
     oakPlacements.push({ x: Math.sin(a) * dist, z: -Math.cos(a) * dist, scale: sc });
   }
   oakPlacements.push(
-    { x: -58, z: -68, scale: 1.25 },
-    { x: 58, z: -66, scale: 1.22 },
+    { x: -58, z: -68, scale: 1.26 },
+    { x: 58, z: -66, scale: 1.24 },
     { x: -66, z: -56, scale: 1.18 },
-    { x: 66, z: -54, scale: 1.15 }
+    { x: 66, z: -54, scale: 1.16 },
+    { x: -46, z: -84, scale: 1.14 },
+    { x: 48, z: -82, scale: 1.12 }
   );
   group.add(
-    createOakTreesInstanced(tracker, oakPlacements, ['#335E28', '#3F6E2E', '#2A5021', '#4E7C36'])
+    createOakTreesInstanced(tracker, oakPlacements, ['#335E28', '#3F6E2E', '#2A5021', '#4E7C36', '#37662A'])
   );
 
-  // === ICONIC BACKDROP: Table Mountain Sheer Flat-Topped Plateau + Devil's Peak ===
+  // === ICONIC 4-LAYER BACKDROP: Twelve Apostles + Table Mountain Plateau + Devil's Peak + Kirstenbosch Foothills ===
   group.add(
-    createMountainArc(tracker, 146, '#53414A', '#D07D52', 52, 42, Math.PI * 0.88, true, 505, 0)
+    createMountainArc(tracker, 165, '#5E505C', '#9B7872', 55, 44, Math.PI * 1.06, false, 404, -0.08)
   );
-  // Jagged rocky crag shoulder (Devil's Peak on the left/west side)
   group.add(
-    createMountainArc(tracker, 134, '#43383F', '#B66F4D', 42, 26, Math.PI * 0.42, false, 717, -0.78)
+    createMountainArc(tracker, 148, '#53414A', '#D07D52', 51, 46, Math.PI * 0.84, true, 505, 0)
   );
-  // Subtle lower foothill scrub ridge
+  // Jagged rocky crag shoulder (Devil's Peak on the left/west flank)
   group.add(
-    createMountainArc(tracker, 118, '#3B4232', '#6B5740', 18, 30, Math.PI * 1.05, false, 606, 0.1)
+    createMountainArc(tracker, 135, '#43383F', '#B66F4D', 43, 28, Math.PI * 0.42, false, 717, -0.78)
   );
-  // Soft translucent "tablecloth" mist band draped along the flat summit
-  const mistMat = tracker.trackMat(
-    new THREE.MeshBasicMaterial({
-      color: '#FFE9D2',
-      transparent: true,
-      opacity: 0.24,
-      depthWrite: false,
-    })
+  // Eastern sandstone flank spur
+  group.add(
+    createMountainArc(tracker, 131, '#484142', '#A87654', 29, 24, Math.PI * 0.34, false, 818, 0.82)
   );
-  const mistCloud = new THREE.Mesh(
-    tracker.trackGeo(new THREE.BoxGeometry(108, 6.2, 8.0)),
-    mistMat
+  // Lush Kirstenbosch forested foothill skirt
+  group.add(
+    createMountainArc(tracker, 116, '#384431', '#645940', 18, 32, Math.PI * 1.08, false, 606, 0.06)
   );
-  mistCloud.position.set(0, 50.5, -150);
-  group.add(mistCloud);
+  // Feathered drifting "tablecloth" summit mist + lower Kloof valley separation haze
+  group.add(
+    createLayeredMistArc(tracker, 144, 47.2, 10.5, Math.PI * 0.72, '#FFE9D2', 0.28, 0, 0.011)
+  );
+  group.add(
+    createLayeredMistArc(tracker, 125, 14.5, 9.0, Math.PI * 0.96, '#E8D4C5', 0.16, 0.04, -0.007)
+  );
 
   // Instanced grass tufts across Newlands' iconic grassy berm & outer boundary apron
   group.add(

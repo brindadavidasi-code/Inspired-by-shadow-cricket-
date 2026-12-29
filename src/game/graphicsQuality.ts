@@ -946,6 +946,7 @@ export function createApronTrackTexture(maxAniso: number): THREE.CanvasTexture {
 
 /**
  * Subtle blended grass fringe texture for the 22-yard pitch edge skirt.
+ * Feathers outer turf into fine trimmed stubble near the rolled clay edge.
  */
 export function createPitchSkirtTexture(maxAniso: number): THREE.CanvasTexture {
   const size = 128;
@@ -955,20 +956,39 @@ export function createPitchSkirtTexture(maxAniso: number): THREE.CanvasTexture {
   const ctx = c.getContext('2d')!;
   const rand = makeSeededRand(8123);
 
-  ctx.fillStyle = '#2D5E29';
+  // Outer-to-inner mowed apron gradient (darker outer grass transitioning toward trimmed clay border)
+  const baseGrad = ctx.createLinearGradient(0, 0, size, 0);
+  baseGrad.addColorStop(0, '#2A5926');
+  baseGrad.addColorStop(0.14, '#366D2E');
+  baseGrad.addColorStop(0.50, '#447A37');
+  baseGrad.addColorStop(0.86, '#366D2E');
+  baseGrad.addColorStop(1, '#2A5926');
+  ctx.fillStyle = baseGrad;
   ctx.fillRect(0, 0, size, size);
-  for (let i = 0; i < 900; i++) {
+
+  // Subtle mowed longitudinal pass stripes + dense blade stubble
+  ctx.fillStyle = 'rgba(165, 212, 108, 0.08)';
+  ctx.fillRect(size * 0.14, 0, size * 0.22, size);
+  ctx.fillRect(size * 0.64, 0, size * 0.22, size);
+
+  for (let i = 0; i < 1400; i++) {
     const x = rand() * size;
     const y = rand() * size;
-    ctx.fillStyle = rand() > 0.45 ? 'rgba(118,176,82,0.16)' : 'rgba(24,52,20,0.2)';
-    ctx.fillRect(x, y, 2, 4);
+    const rRoll = rand();
+    ctx.fillStyle =
+      rRoll > 0.58
+        ? 'rgba(138, 194, 88, 0.20)'
+        : rRoll > 0.20
+          ? 'rgba(22, 50, 18, 0.22)'
+          : 'rgba(168, 140, 96, 0.14)';
+    ctx.fillRect(x, y, 1.5 + rand() * 1.5, 3 + rand() * 4);
   }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(2, 10);
+  tex.repeat.set(1, 10);
   tex.anisotropy = Math.max(1, maxAniso);
   tex.needsUpdate = true;
   return tex;

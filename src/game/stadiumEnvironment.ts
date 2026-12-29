@@ -12,7 +12,15 @@ import {
   buildStadiumArchitecture,
   type BuiltStadiumArchitecture,
 } from './stadiums';
-import { setStadiumWindTime, setVolumetricLightTime } from './stadiums/components';
+import {
+  createInstancedOutfieldGrass,
+  createInstancedPitchFringeGrass,
+  createResourceTracker,
+  setMistTime,
+  setStadiumWindTime,
+  setVolumetricLightTime,
+  type ResourceTracker,
+} from './stadiums/components';
 import type { StadiumDef, StadiumId } from './types';
 
 const PITCH_HALF_LEN = FIELD_DIMENSIONS.pitchHalfLenM; // 10.06m (22 yards stumps-to-stumps)
@@ -222,9 +230,172 @@ function skyFbm(x: number, y: number, periodX: number, seed: number): number {
   return sum;
 }
 
+function createCloudLayerCanvas(
+  tone: StadiumDef['ambientTone'],
+  cw = 512,
+  ch = 256
+): HTMLCanvasElement {
+  const cloudCanvas = document.createElement('canvas');
+  cloudCanvas.width = cw;
+  cloudCanvas.height = ch;
+  const cCtx = cloudCanvas.getContext('2d')!;
+  const img = cCtx.createImageData(cw, ch);
+  const data = img.data;
+
+  const isNight = tone === 'cool' || tone === 'dusk';
+  const isWarm = tone === 'sunset' || tone === 'warm';
+  const isCloudy = tone === 'cloudy';
+
+  const litCol = tone === 'sunset'
+    ? [255, 204, 152]
+    : tone === 'warm'
+      ? [255, 234, 204]
+      : isNight
+        ? [116, 146, 188]
+        : isCloudy
+          ? [242, 247, 252]
+          : [255, 255, 255];
+  const shadeCol = tone === 'sunset'
+    ? [104, 70, 106]
+    : tone === 'warm'
+      ? [116, 120, 148]
+      : isNight
+        ? [18, 34, 60]
+        : isCloudy
+          ? [144, 162, 182]
+          : [158, 184, 214];
+  const horizonVeilCol = tone === 'sunset'
+    ? [244, 162, 114]
+    : tone === 'warm'
+      ? [235, 182, 146]
+      : isNight
+        ? [36, 66, 108]
+        : isCloudy
+          ? [194, 210, 224]
+          : [216, 236, 252];
+
+  const cloudSeed = tone === 'sunset' ? 401 : tone === 'warm' ? 613 : isNight ? 887 : isCloudy ? 521 : 229;
+
+  for (let y = 0; y < ch; y++) {
+    const v = y / ch;
+    // Band clouds gracefully across sky dome & feather completely to 0 before/at horizon seam
+    if (v < 0.06 || v > 0.60) continue;
+    const zenithFade = Math.min(1, Math.max(0, (v - 0.06) / 0.09));
+    const horizonSoft = Math.min(1, Math.max(0, (0.58 - v) / 0.16));
+    const bandMask = Math.sin(((v - 0.06) / 0.54) * Math.PI);
+    const perspectiveY = v * (2.5 + (1 - v) * 2.4);
+    const cirrusMask = v > 0.08 && v < 0.36 ? Math.sin(((v - 0.08) / 0.28) * Math.PI) : 0;
+    const veilMask = v > 0.38 && v < 0.58 ? Math.sin(((v - 0.38) / 0.20) * Math.PI) : 0;
+
+    for (let x = 0; x < cw; x++) {
+      const u = x / cw;
+      const nx = u * 8;
+
+      // Domain warp breaks uniform noise into organic billowing cloud shelves & edges
+      const warpX = (skyFbm(nx * 0.5, perspectiveY * 0.5, 4, cloudSeed + 31) - 0.5) * 1.45;
+      const warpY = (skyFbm(nx * 0.5 + 1.9, perspectiveY * 0.5, 4, cloudSeed + 59) - 0.5) * 0.72;
+
+      const nMacro = skyFbm(nx + warpX, perspectiveY + warpY, 8, cloudSeed);
+      const nDetail = skyFbm(nx * 2.0 + warpX * 1.2 + 3.1, perspectiveY * 1.8 + warpY, 16, cloudSeed + 99);
+      const nPuffs = skyFbm(nx * 4.0 + 1.7, perspectiveY * 3.2, 32, cloudSeed + 157);
+
+      // 1. High-altitude wind-sheared cirrus wisps
+      const nCirrus = cirrusMask > 0
+        ? skyFbm(nx * 1.5 + warpX * 2.1 - 1.7, v * 11.5, 12, cloudSeed + 211)
+        : 0;
+      const cirrusDensity = nCirrus * cirrusMask;
+
+      // 2. Layered cumulus / stratocumulus volume
+      const density = (nMacro * 0.62 + nDetail * 0.26 + nPuffs * 0.12) * (0.48 + bandMask * 0.66);
+      const threshold = isNight ? 0.56 : isCloudy ? 0.34 : tone === 'day' ? 0.48 : 0.45;
+
+      // 3. Soft distant horizon cloud haze veil
+      const nVeil = veilMask > 0 ? skyFbm(nx * 0.75 + 2.3, v * 5.0, 6, cloudSeed + 307) : 0;
+
+      let rOut = 0;
+      let gOut = 0;
+      let bOut = 0;
+      let aOut = 0;
+
+      if (cirrusDensity > 0.44) {
+        const cRaw = Math.min(1, (cirrusDensity - 0.44) / 0.32);
+        const cAlpha = cRaw * cRaw * zenithFade * (isNight ? 0.16 : isCloudy ? 0.24 : 0.28);
+        rOut = litCol[0] * cAlpha;
+        gOut = litCol[1] * cAlpha;
+        bOut = litCol[2] * cAlpha;
+        aOut = cAlpha;
+      }
+
+      if (nVeil > 0.38 && veilMask > 0) {
+        const vAlpha = Math.min(0.32, ((nVeil - 0.38) / 0.4) * veilMask * horizonSoft * (isNight ? 0.18 : 0.30));
+        const invV = 1 - vAlpha;
+        rOut = horizonVeilCol[0] * vAlpha + rOut * invV;
+        gOut = horizonVeilCol[1] * vAlpha + gOut * invV;
+        bOut = horizonVeilCol[2] * vAlpha + bOut * invV;
+        aOut = vAlpha + aOut * invV;
+      }
+
+      if (density > threshold) {
+        const alphaRaw = Math.min(1, (density - threshold) / (isCloudy ? 0.28 : 0.25));
+        const alpha =
+          alphaRaw *
+          alphaRaw *
+          (3 - 2 * alphaRaw) *
+          zenithFade *
+          horizonSoft *
+          (isNight ? 0.48 : isCloudy ? 0.90 : 0.82);
+
+        // Directional top-rim sunlighting + subtle warm/cool silver lining at thin cloud edges
+        const nAbove = skyFbm(nx + warpX, perspectiveY + warpY - 0.20, 8, cloudSeed);
+        const edgeRim = Math.max(0, 1 - alphaRaw) * 0.24;
+        const selfLit = Math.max(
+          0,
+          Math.min(1, 0.56 + (density - nAbove) * 3.1 - (v - 0.25) * 0.40 + edgeRim)
+        );
+        const cr = shadeCol[0] + (litCol[0] - shadeCol[0]) * selfLit;
+        const cg = shadeCol[1] + (litCol[1] - shadeCol[1]) * selfLit;
+        const cb = shadeCol[2] + (litCol[2] - shadeCol[2]) * selfLit;
+
+        const inv = 1 - alpha;
+        rOut = cr * alpha + rOut * inv;
+        gOut = cg * alpha + gOut * inv;
+        bOut = cb * alpha + bOut * inv;
+        aOut = alpha + aOut * inv;
+      }
+
+      if (aOut <= 0.004) continue;
+      const idx = (y * cw + x) * 4;
+      data[idx] = Math.min(255, Math.round(rOut / Math.max(aOut, 0.001)));
+      data[idx + 1] = Math.min(255, Math.round(gOut / Math.max(aOut, 0.001)));
+      data[idx + 2] = Math.min(255, Math.round(bOut / Math.max(aOut, 0.001)));
+      data[idx + 3] = Math.round(Math.min(1, aOut) * 255);
+    }
+  }
+  cCtx.putImageData(img, 0, 0);
+  return cloudCanvas;
+}
+
+export function createCloudLayerTexture(
+  tone: StadiumDef['ambientTone'],
+  cw = 512,
+  ch = 256
+): THREE.CanvasTexture {
+  const cloudCanvas = createCloudLayerCanvas(tone, cw, ch);
+  const tex = new THREE.CanvasTexture(cloudCanvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createSkyTexture(
   palette: TonePalette,
-  tone: StadiumDef['ambientTone']
+  tone: StadiumDef['ambientTone'],
+  includeClouds = true
 ): THREE.CanvasTexture {
   const w = 1024;
   const h = 512;
@@ -233,12 +404,17 @@ export function createSkyTexture(
   c.height = h;
   const ctx = c.getContext('2d')!;
 
+  // Smooth multi-stop Rayleigh-to-horizon scatter gradient ending identically in palette.fog
+  const upperMid = new THREE.Color(palette.skyTop).lerp(new THREE.Color(palette.skyMid), 0.55);
+  const horizonSoftCol = new THREE.Color(palette.skyHorizon).lerp(new THREE.Color(palette.fog), 0.42);
   const grad = ctx.createLinearGradient(0, 0, 0, h);
-  grad.addColorStop(0, palette.skyTop);
-  grad.addColorStop(0.28, palette.skyMid);
-  grad.addColorStop(0.56, palette.skyHorizon);
-  grad.addColorStop(0.72, palette.fog);
-  grad.addColorStop(1, palette.fog);
+  grad.addColorStop(0.0, palette.skyTop);
+  grad.addColorStop(0.14, `#${upperMid.getHexString()}`);
+  grad.addColorStop(0.30, palette.skyMid);
+  grad.addColorStop(0.49, palette.skyHorizon);
+  grad.addColorStop(0.58, `#${horizonSoftCol.getHexString()}`);
+  grad.addColorStop(0.69, palette.fog);
+  grad.addColorStop(1.0, palette.fog);
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
@@ -246,8 +422,11 @@ export function createSkyTexture(
   const isWarm = tone === 'sunset' || tone === 'warm';
   const isCloudy = tone === 'cloudy';
 
-  // Atmospheric horizon scatter glow (subtle golden/blue aerial perspective)
-  const hazeGrad = ctx.createLinearGradient(0, h * 0.42, 0, h * 0.66);
+  // Atmospheric horizon scatter glow + directional solar horizon flush
+  const orbX = isWarm ? w * 0.66 : w * 0.36;
+  const orbY = tone === 'sunset' ? h * 0.46 : isNight ? h * 0.22 : h * 0.31;
+
+  const hazeGrad = ctx.createLinearGradient(0, h * 0.39, 0, h * 0.66);
   const hazeRgb = tone === 'sunset'
     ? '255,158,92'
     : tone === 'warm'
@@ -258,10 +437,20 @@ export function createSkyTexture(
           ? '42,88,148'
           : '220,238,255';
   hazeGrad.addColorStop(0, `rgba(${hazeRgb},0)`);
-  hazeGrad.addColorStop(0.55, `rgba(${hazeRgb},${isNight ? 0.24 : isCloudy ? 0.42 : 0.34})`);
+  hazeGrad.addColorStop(0.52, `rgba(${hazeRgb},${isNight ? 0.24 : isCloudy ? 0.42 : 0.36})`);
   hazeGrad.addColorStop(1, `rgba(${hazeRgb},0)`);
   ctx.fillStyle = hazeGrad;
-  ctx.fillRect(0, h * 0.42, w, h * 0.24);
+  ctx.fillRect(0, h * 0.39, w, h * 0.27);
+
+  if (!isNight) {
+    const horizonBloom = ctx.createRadialGradient(orbX, h * 0.51, 16, orbX, h * 0.51, 340);
+    const bloomRgb = tone === 'sunset' ? '255,162,92' : tone === 'warm' ? '255,212,158' : '240,248,255';
+    horizonBloom.addColorStop(0, `rgba(${bloomRgb},${isCloudy ? 0.12 : tone === 'sunset' ? 0.34 : 0.22})`);
+    horizonBloom.addColorStop(0.55, `rgba(${bloomRgb},${tone === 'sunset' ? 0.12 : 0.06})`);
+    horizonBloom.addColorStop(1, `rgba(${bloomRgb},0)`);
+    ctx.fillStyle = horizonBloom;
+    ctx.fillRect(0, h * 0.25, w, h * 0.42);
+  }
 
   // Night / dusk varied-magnitude starfield
   if (isNight) {
@@ -284,105 +473,21 @@ export function createSkyTexture(
   }
 
   // Realistic solar / lunar disc + Mie atmospheric scatter halo
-  const orbX = isWarm ? w * 0.66 : w * 0.36;
-  const orbY = tone === 'sunset' ? h * 0.46 : isNight ? h * 0.22 : h * 0.31;
-  const orbOuter = isNight ? 96 : isCloudy ? 260 : 230;
+  const orbOuter = isNight ? 96 : isCloudy ? 260 : 235;
   const orbColor = isNight ? '195,222,255' : tone === 'sunset' ? '255,168,94' : isCloudy ? '230,240,252' : '255,242,208';
   const orbGrad = ctx.createRadialGradient(orbX, orbY, 4, orbX, orbY, orbOuter);
-  orbGrad.addColorStop(0, `rgba(255,255,255,${isNight ? 0.92 : isCloudy ? 0.38 : 0.88})`);
-  orbGrad.addColorStop(0.06, `rgba(255,252,238,${isNight ? 0.62 : isCloudy ? 0.28 : 0.68})`);
+  orbGrad.addColorStop(0, `rgba(255,255,255,${isNight ? 0.92 : isCloudy ? 0.38 : 0.90})`);
+  orbGrad.addColorStop(0.06, `rgba(255,252,238,${isNight ? 0.62 : isCloudy ? 0.28 : 0.70})`);
   orbGrad.addColorStop(0.24, `rgba(${orbColor},${isNight ? 0.22 : isCloudy ? 0.18 : 0.38})`);
   orbGrad.addColorStop(0.58, `rgba(${orbColor},${isNight ? 0.06 : 0.12})`);
   orbGrad.addColorStop(1, `rgba(${orbColor},0)`);
   ctx.fillStyle = orbGrad;
   ctx.fillRect(0, 0, w, h);
 
-  // Seamless tileable volumetric-style FBM cloud deck (sunlit crowns + cool shadowed undersides)
-  const cloudCanvas = document.createElement('canvas');
-  const cw = 512;
-  const ch = 256;
-  cloudCanvas.width = cw;
-  cloudCanvas.height = ch;
-  const cCtx = cloudCanvas.getContext('2d')!;
-  const img = cCtx.createImageData(cw, ch);
-  const data = img.data;
-
-  const litCol = tone === 'sunset'
-    ? [255, 206, 158]
-    : tone === 'warm'
-      ? [255, 232, 200]
-      : isNight
-        ? [106, 134, 174]
-        : [255, 255, 255];
-  const shadeCol = tone === 'sunset'
-    ? [108, 72, 102]
-    : tone === 'warm'
-      ? [112, 118, 146]
-      : isNight
-        ? [20, 36, 62]
-        : [162, 186, 214];
-  const cloudSeed = tone === 'sunset' ? 401 : tone === 'warm' ? 613 : isNight ? 887 : 229;
-
-  for (let y = 0; y < ch; y++) {
-    const v = y / ch;
-    // Band clouds gracefully across mid-sky & upper horizon
-    if (v < 0.08 || v > 0.62) continue;
-    const bandMask = Math.sin(((v - 0.08) / 0.54) * Math.PI);
-    const horizonSoft = Math.min(1, (0.62 - v) / 0.16);
-    const perspectiveY = v * (2.6 + (1 - v) * 2.2);
-
-    for (let x = 0; x < cw; x++) {
-      const nx = (x / cw) * 8;
-      const nMain = skyFbm(nx, perspectiveY, 8, cloudSeed);
-      const nWisps = skyFbm(nx * 2.0 + 3.1, perspectiveY * 1.6, 16, cloudSeed + 99);
-      // Subtle wispy upper cirrus streaks layered behind lower cumulus volume
-      const cirrusMask = v > 0.1 && v < 0.38 ? Math.sin(((v - 0.1) / 0.28) * Math.PI) : 0;
-      const nCirrus = cirrusMask > 0 ? skyFbm(nx * 1.4 - 1.7, v * 9.0, 12, cloudSeed + 211) : 0;
-      const cirrusDensity = nCirrus * cirrusMask;
-
-      const density = (nMain * 0.72 + nWisps * 0.28) * (0.45 + bandMask * 0.68);
-      const threshold = isNight ? 0.58 : isCloudy ? 0.36 : tone === 'day' ? 0.49 : 0.47;
-      let rOut = 0;
-      let gOut = 0;
-      let bOut = 0;
-      let aOut = 0;
-
-      if (cirrusDensity > 0.48) {
-        const cAlpha = Math.min(0.28, ((cirrusDensity - 0.48) / 0.32) * (isNight ? 0.14 : 0.26));
-        rOut = litCol[0];
-        gOut = litCol[1];
-        bOut = litCol[2];
-        aOut = cAlpha;
-      }
-
-      if (density > threshold) {
-        const alphaRaw = Math.min(1, (density - threshold) / (isCloudy ? 0.28 : 0.24));
-        const alpha = alphaRaw * alphaRaw * (3 - 2 * alphaRaw) * horizonSoft * (isNight ? 0.46 : isCloudy ? 0.88 : 0.80);
-
-        // Directional vertical lighting: brighter upper rim, cooler shaded cloud base
-        const nAbove = skyFbm(nx, perspectiveY - 0.18, 8, cloudSeed);
-        const selfLit = Math.max(0, Math.min(1, 0.58 + (density - nAbove) * 2.9 - (v - 0.25) * 0.42));
-        const cr = shadeCol[0] + (litCol[0] - shadeCol[0]) * selfLit;
-        const cg = shadeCol[1] + (litCol[1] - shadeCol[1]) * selfLit;
-        const cb = shadeCol[2] + (litCol[2] - shadeCol[2]) * selfLit;
-        // Blend cumulus cleanly over cirrus wisps
-        const inv = 1 - alpha;
-        rOut = cr * alpha + rOut * inv;
-        gOut = cg * alpha + gOut * inv;
-        bOut = cb * alpha + bOut * inv;
-        aOut = alpha + aOut * inv;
-      }
-
-      if (aOut <= 0.004) continue;
-      const idx = (y * cw + x) * 4;
-      data[idx] = Math.round(rOut / Math.max(aOut, 0.001));
-      data[idx + 1] = Math.round(gOut / Math.max(aOut, 0.001));
-      data[idx + 2] = Math.round(bOut / Math.max(aOut, 0.001));
-      data[idx + 3] = Math.round(Math.min(1, aOut) * 255);
-    }
+  if (includeClouds) {
+    const cloudCanvas = createCloudLayerCanvas(tone, 512, 256);
+    ctx.drawImage(cloudCanvas, 0, 0, w, h);
   }
-  cCtx.putImageData(img, 0, 0);
-  ctx.drawImage(cloudCanvas, 0, 0, w, h);
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -415,39 +520,40 @@ export function createVenueEnvironmentTexture(
   const isNight = tone === 'cool' || tone === 'dusk';
   const isWarm = tone === 'sunset' || tone === 'warm';
 
-  // Sky dome upper hemisphere -> stadium bowl rim -> turf ground bounce
+  // Sky dome upper hemisphere -> sunlit/floodlit canopy bounce rim -> stadium bowl silhouette -> turf ground bounce
   const grad = ctx.createLinearGradient(0, 0, 0, height);
   grad.addColorStop(0.0, palette.skyTop);
-  grad.addColorStop(0.28, palette.skyMid);
-  grad.addColorStop(0.49, palette.skyHorizon);
-  grad.addColorStop(0.54, '#243447'); // Stadium stands silhouette band at horizon
-  grad.addColorStop(0.66, palette.hemiGround);
-  grad.addColorStop(1.0, '#16381A');
+  grad.addColorStop(0.26, palette.skyMid);
+  grad.addColorStop(0.46, palette.skyHorizon);
+  grad.addColorStop(0.505, isNight ? '#334861' : '#94A3B8'); // Roof edge / fascia skyline specular band
+  grad.addColorStop(0.555, '#1E2D3D'); // Shaded stadium stands bowl band at horizon
+  grad.addColorStop(0.68, palette.hemiGround);
+  grad.addColorStop(1.0, '#143218');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, width, height);
 
-  // Broad solar / lunar energy bloom for crisp specular highlights on ball & helmets
+  // Broad solar / lunar energy bloom for crisp specular highlights on glass, metal, ball & helmets
   const sunX = (isWarm ? 0.66 : 0.36) * width;
-  const sunY = (tone === 'sunset' ? 0.43 : isNight ? 0.24 : 0.28) * height;
-  const sunRad = Math.max(12, width * 0.19);
+  const sunY = (tone === 'sunset' ? 0.42 : isNight ? 0.24 : 0.27) * height;
+  const sunRad = Math.max(12, width * 0.21);
   const sunG = ctx.createRadialGradient(sunX, sunY, 1, sunX, sunY, sunRad);
-  sunG.addColorStop(0, isNight ? 'rgba(220,238,255,0.85)' : 'rgba(255,252,240,0.95)');
-  sunG.addColorStop(0.28, isWarm ? 'rgba(255,204,132,0.55)' : 'rgba(232,244,255,0.45)');
+  sunG.addColorStop(0, isNight ? 'rgba(220,238,255,0.88)' : 'rgba(255,252,240,0.96)');
+  sunG.addColorStop(0.28, isWarm ? 'rgba(255,204,132,0.58)' : 'rgba(232,244,255,0.48)');
   sunG.addColorStop(1, 'rgba(255,255,255,0)');
   ctx.fillStyle = sunG;
   ctx.fillRect(0, 0, width, height);
 
   // Floodlight tower specular highlights evenly spaced around upper bowl rim
-  if (palette.floodlightIntensity > 0.25) {
-    const flAlpha = Math.min(0.95, 0.28 + palette.floodlightIntensity * 0.68);
-    const flPositions = [0.16, 0.34, 0.66, 0.84];
+  if (palette.floodlightIntensity > 0.22) {
+    const flAlpha = Math.min(0.95, 0.26 + palette.floodlightIntensity * 0.7);
+    const flPositions = [0.14, 0.35, 0.65, 0.86];
     for (const fx of flPositions) {
       const gx = fx * width;
-      const gy = height * 0.39;
-      const r = Math.max(6, width * 0.085);
+      const gy = height * 0.38;
+      const r = Math.max(6, width * 0.09);
       const fg = ctx.createRadialGradient(gx, gy, 0.5, gx, gy, r);
       fg.addColorStop(0, `rgba(255,252,242,${flAlpha})`);
-      fg.addColorStop(0.35, `rgba(210,235,255,${flAlpha * 0.45})`);
+      fg.addColorStop(0.32, `rgba(210,235,255,${flAlpha * 0.48})`);
       fg.addColorStop(1, 'rgba(210,235,255,0)');
       ctx.fillStyle = fg;
       ctx.fillRect(gx - r, gy - r, r * 2, r * 2);
@@ -611,6 +717,21 @@ function getSharedPitchWearFeatures(): {
   // Good-length & short-of-length ball impact wear zones
   addBounceCluster(0.50, 0.34, 0.24, 0.09, 26);
   addBounceCluster(0.50, 0.68, 0.26, 0.10, 32);
+
+  // Stump-socket compacted depressions at bowler (z = -10.06m -> v ~ 0.059) and striker (z = +10.06m -> v ~ 0.941)
+  const stumpOffsetsU = [-0.075, 0, 0.075];
+  for (const vStump of [0.059, 0.941]) {
+    for (const du of stumpOffsetsU) {
+      footmarks.push({
+        u: 0.50 + du,
+        v: vStump,
+        rx: 0.015,
+        ry: 0.009,
+        angle: 0,
+        depth: 0.95,
+      });
+    }
+  }
 
   return { cracks, footmarks, bounceMarks };
 }
@@ -885,14 +1006,32 @@ export function createOutfieldTexture(
   ctx.putImageData(imgData, 0, 0);
 
   if (includeMarkings) {
-    // Subtle manicured pitch square border (approx 16m x 23.6m center square)
-    const sqW = 16 * pxPerMeter;
-    const sqH = 23.6 * pxPerMeter;
-    ctx.fillStyle = 'rgba(175, 224, 120, 0.08)';
-    ctx.fillRect(cx - sqW / 2, cy - sqH / 2, sqW, sqH);
-    ctx.strokeStyle = 'rgba(215, 244, 165, 0.16)';
+    // Authentic multi-strip center Cricket Square (~16.5m x 23.8m) with adjacent prepared/semi-grassed strips
+    const sqW = 16.5 * pxPerMeter;
+    const sqH = 23.8 * pxPerMeter;
+    const sqX0 = cx - sqW / 2;
+    const sqY0 = cy - sqH / 2;
+    ctx.fillStyle = 'rgba(170, 218, 114, 0.10)';
+    ctx.fillRect(sqX0, sqY0, sqW, sqH);
+
+    // 4 flanking neighbor practice/alternate match strips inside the square
+    const neighborOffsetsM = [-6.3, -3.2, 3.2, 6.3];
+    const stripWpx = 2.85 * pxPerMeter;
+    const stripHpx = 22.4 * pxPerMeter;
+    for (let sIdx = 0; sIdx < neighborOffsetsM.length; sIdx++) {
+      const sx = cx + neighborOffsetsM[sIdx] * pxPerMeter - stripWpx / 2;
+      const sy = cy - stripHpx / 2;
+      const isWarmClay = sIdx === 1 || sIdx === 2;
+      ctx.fillStyle = isWarmClay ? 'rgba(168, 152, 102, 0.22)' : 'rgba(138, 174, 96, 0.16)';
+      ctx.fillRect(sx, sy, stripWpx, stripHpx);
+      ctx.strokeStyle = 'rgba(92, 116, 62, 0.18)';
+      ctx.lineWidth = Math.max(1, 1.2 * (size / 1024));
+      ctx.strokeRect(sx, sy, stripWpx, stripHpx);
+    }
+
+    ctx.strokeStyle = 'rgba(218, 245, 168, 0.20)';
     ctx.lineWidth = 2;
-    ctx.strokeRect(cx - sqW / 2, cy - sqH / 2, sqW, sqH);
+    ctx.strokeRect(sqX0, sqY0, sqW, sqH);
 
     // Crisp inner 30-yard fielding circle (27.4m radius)
     const lwScale = size / 1024;
@@ -905,17 +1044,18 @@ export function createOutfieldTexture(
     ctx.stroke();
     ctx.restore();
 
-    // Subtle bowler run-up turf wear beyond both ends of the pitch
+    // Subtle bowler run-up turf wear beyond both ends of the pitch (natural dirt-to-turf blend)
     const drawRunupWear = (sign: number) => {
       const rx = cx;
       const ry = cy + sign * 15.8 * pxPerMeter;
-      const rg = ctx.createRadialGradient(rx, ry, 2, rx, ry, 6.2 * pxPerMeter);
-      rg.addColorStop(0, 'rgba(98, 86, 56, 0.24)');
-      rg.addColorStop(0.55, 'rgba(82, 92, 48, 0.12)');
-      rg.addColorStop(1, 'rgba(82, 92, 48, 0)');
+      const rg = ctx.createRadialGradient(rx, ry, 2, rx, ry, 6.4 * pxPerMeter);
+      rg.addColorStop(0, 'rgba(108, 92, 58, 0.28)');
+      rg.addColorStop(0.45, 'rgba(92, 92, 52, 0.16)');
+      rg.addColorStop(0.82, 'rgba(72, 92, 48, 0.06)');
+      rg.addColorStop(1, 'rgba(72, 92, 48, 0)');
       ctx.fillStyle = rg;
       ctx.beginPath();
-      ctx.ellipse(rx, ry, 2.2 * pxPerMeter, 5.8 * pxPerMeter, 0, 0, Math.PI * 2);
+      ctx.ellipse(rx, ry, 2.35 * pxPerMeter, 6.0 * pxPerMeter, 0, 0, Math.PI * 2);
       ctx.fill();
     };
     drawRunupWear(-1);
@@ -1071,6 +1211,26 @@ function createPitchTexture(baseHex: string, shadeHex: string, maxAniso: number)
   const pitchPlaneW = 3.05;
   const yFromWorldZ = (wz: number) => ((wz + pitchPlaneLen / 2) / pitchPlaneLen) * h;
   const xFromWorldX = (wx: number) => ((wx + pitchPlaneW / 2) / pitchPlaneW) * w;
+
+  // Grounded stump-base soil collar & soft contact AO at both wicket lines
+  for (const sign of [-1, 1]) {
+    const wy = yFromWorldZ(sign * PITCH_HALF_LEN);
+    const stumpGrad = ctx.createRadialGradient(w * 0.5, wy, 2, w * 0.5, wy, 30);
+    stumpGrad.addColorStop(0, 'rgba(42, 28, 16, 0.34)');
+    stumpGrad.addColorStop(0.55, 'rgba(56, 38, 22, 0.14)');
+    stumpGrad.addColorStop(1, 'rgba(56, 38, 22, 0)');
+    ctx.fillStyle = stumpGrad;
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5, wy, 34, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Subtle brushed chalk dust scuff halo around popping crease guard area
+    const guardY = yFromWorldZ(sign * CREASE_Z);
+    ctx.fillStyle = 'rgba(248, 250, 252, 0.14)';
+    ctx.beginPath();
+    ctx.ellipse(w * 0.5, guardY + (sign > 0 ? 10 : -10), 42, 11, 0, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.fillStyle = '#F8FAFC';
   const linePx = 6.5;
@@ -1243,10 +1403,14 @@ export function createBoardTexture(
     ctx.textBaseline = 'middle';
     ctx.fillText(lbl, x0 + segW / 2, 64);
 
-    // Subtle LED matrix scanlines for crisp digital broadcast look
-    ctx.fillStyle = 'rgba(0,0,0,0.14)';
-    for (let y = 10; y < 118; y += 6) {
-      ctx.fillRect(x0 + 2, y, segW - 4, 1.5);
+    // Subtle LED matrix scanlines & pixel columns for crisp digital broadcast look
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.2)';
+    for (let y = 9; y < 119; y += 4) {
+      ctx.fillRect(x0 + 2, y, segW - 4, 1);
+    }
+    ctx.fillStyle = 'rgba(2, 6, 23, 0.12)';
+    for (let x = Math.round(x0 + 6); x < x0 + segW; x += 5) {
+      ctx.fillRect(x, 9, 1, 110);
     }
   });
   const tex = new THREE.CanvasTexture(c);
@@ -1436,12 +1600,25 @@ export function createStadiumEnvironment(
   const envRoot = new THREE.Group();
   scene.add(envRoot);
 
-  // 1. Sky dome
-  const skyGeo = new THREE.SphereGeometry(210, 24, 16);
+  // 1. Sky dome + independent seamless drifting multi-layer cloud dome (keeps sun/stars anchored)
+  const skyGeo = new THREE.SphereGeometry(210, 28, 18);
   const skyMat = new THREE.MeshBasicMaterial({ side: THREE.BackSide, fog: false });
   const skyMesh = new THREE.Mesh(skyGeo, skyMat);
   skyMesh.frustumCulled = false;
+  skyMesh.renderOrder = -10;
   envRoot.add(skyMesh);
+
+  const cloudGeo = new THREE.SphereGeometry(203, 24, 14);
+  const cloudMat = new THREE.MeshBasicMaterial({
+    side: THREE.BackSide,
+    transparent: true,
+    depthWrite: false,
+    fog: false,
+  });
+  const cloudMesh = new THREE.Mesh(cloudGeo, cloudMat);
+  cloudMesh.frustumCulled = false;
+  cloudMesh.renderOrder = -9;
+  envRoot.add(cloudMesh);
 
   // 2. Outfield PBR turf + shared micro-detail maps
   const grassDetail = createGrassDetailMaps(maxAniso);
@@ -1499,12 +1676,13 @@ export function createStadiumEnvironment(
 
     const skirtTex = trackTex(createPitchSkirtTexture(maxAniso));
     const pitchSkirt = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.55, 23.3),
+      new THREE.PlaneGeometry(3.75, 23.45),
       new THREE.MeshStandardMaterial({
         map: skirtTex,
         normalMap: grassDetail.normalMap,
-        normalScale: new THREE.Vector2(0.38, 0.38),
-        roughness: 0.94,
+        normalScale: new THREE.Vector2(0.42, 0.42),
+        roughnessMap: grassDetail.roughnessMap,
+        roughness: 0.96,
         metalness: 0,
         polygonOffset: true,
         polygonOffsetFactor: 1,
@@ -1526,9 +1704,12 @@ export function createStadiumEnvironment(
   // 4. Venue-specific 3D architecture container (swapped & fully disposed on stadium change)
   let appliedStadiumId: StadiumId | null = null;
   let activeSkyTex: THREE.CanvasTexture | null = null;
+  let activeCloudTex: THREE.CanvasTexture | null = null;
   let activeOutfieldTex: THREE.CanvasTexture | null = null;
   let activePitchTex: THREE.CanvasTexture | null = null;
   let activeArch: BuiltStadiumArchitecture | null = null;
+  let activeGrassTracker: ResourceTracker | null = null;
+  let activeOutfieldGrass: THREE.Group | null = null;
   let beamsEnabled = volumetricBeams;
 
   const syncBeamVisibility = () => {
@@ -1550,8 +1731,17 @@ export function createStadiumEnvironment(
     };
 
     activeSkyTex?.dispose();
+    activeCloudTex?.dispose();
     activeOutfieldTex?.dispose();
     activePitchTex?.dispose();
+    if (activeOutfieldGrass) {
+      envRoot.remove(activeOutfieldGrass);
+      activeOutfieldGrass = null;
+    }
+    if (activeGrassTracker) {
+      activeGrassTracker.disposeAll();
+      activeGrassTracker = null;
+    }
     if (activeArch) {
       envRoot.remove(activeArch.group);
       activeArch.dispose();
@@ -1578,7 +1768,8 @@ export function createStadiumEnvironment(
     envRoot.add(built.group);
     syncBeamVisibility();
 
-    activeSkyTex = createSkyTexture(pal, skyTone);
+    activeSkyTex = createSkyTexture(pal, skyTone, false);
+    activeCloudTex = createCloudLayerTexture(skyTone, 512, 256);
     activeOutfieldTex = createOutfieldTexture(
       stadium.outfieldTint,
       maxAniso,
@@ -1587,8 +1778,43 @@ export function createStadiumEnvironment(
     );
     skyMat.map = activeSkyTex;
     skyMat.needsUpdate = true;
+    cloudMat.map = activeCloudTex;
+    cloudMat.needsUpdate = true;
     outfieldMat.map = activeOutfieldTex;
     outfieldMat.needsUpdate = true;
+
+    // Priority 3A & 3B: Instanced 3D playing-field turf + pitch-skirt/apron edge fringe
+    const grassCount =
+      outfieldTexSize <= 512 ? 2400 : outfieldTexSize === 1024 ? 5200 : 9000;
+    const fringeCount =
+      outfieldTexSize <= 512 ? 220 : outfieldTexSize === 1024 ? 380 : 560;
+    const grassTracker = createResourceTracker();
+    const grassSeed =
+      9403 +
+      stadiumId.split('').reduce((sum, ch, idx) => sum + ch.charCodeAt(0) * (idx + 17), 0);
+    const outfieldGrass = createInstancedOutfieldGrass(grassTracker, {
+      outfieldTint: stadium.outfieldTint,
+      fieldRadius: FIELD_RADIUS,
+      ropeRadius: ROPE_RADIUS,
+      totalClumps: grassCount,
+      seedInit: grassSeed,
+    });
+    const grassContainer = new THREE.Group();
+    grassContainer.name = 'priority3_3d_turf';
+    grassContainer.add(outfieldGrass);
+    if (includePitch) {
+      const pitchFringe = createInstancedPitchFringeGrass(grassTracker, {
+        outfieldTint: stadium.outfieldTint,
+        ropeRadius: ROPE_RADIUS,
+        apronInnerRadius: 63.4,
+        fringeCount,
+        seedInit: grassSeed + 313,
+      });
+      grassContainer.add(pitchFringe);
+    }
+    activeGrassTracker = grassTracker;
+    activeOutfieldGrass = grassContainer;
+    envRoot.add(grassContainer);
 
     if (includePitch) {
       activePitchTex = createPitchTexture(stadium.pitchBase, stadium.pitchShade, maxAniso);
@@ -1625,6 +1851,10 @@ export function createStadiumEnvironment(
   const updateAtmosphere = (nowS: number, crowdExcite: number) => {
     setStadiumWindTime(nowS);
     setVolumetricLightTime(nowS);
+    setMistTime(nowS);
+    if (activeCloudTex) {
+      activeCloudTex.offset.x = (nowS * 0.0012) % 1;
+    }
     if (!activeArch) return;
     for (let i = 0; i < activeArch.crowdUniforms.length; i++) {
       activeArch.crowdUniforms[i].uCrowdTime.value = nowS;
@@ -1635,12 +1865,21 @@ export function createStadiumEnvironment(
   const getActiveArchitecture = (): BuiltStadiumArchitecture | null => activeArch;
 
   const dispose = () => {
+    if (activeOutfieldGrass) {
+      envRoot.remove(activeOutfieldGrass);
+      activeOutfieldGrass = null;
+    }
+    if (activeGrassTracker) {
+      activeGrassTracker.disposeAll();
+      activeGrassTracker = null;
+    }
     if (activeArch) {
       envRoot.remove(activeArch.group);
       activeArch.dispose();
       activeArch = null;
     }
     activeSkyTex?.dispose();
+    activeCloudTex?.dispose();
     activeOutfieldTex?.dispose();
     activePitchTex?.dispose();
     for (const t of ownedTextures) {

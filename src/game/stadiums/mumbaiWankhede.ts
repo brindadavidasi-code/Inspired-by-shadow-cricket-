@@ -8,8 +8,11 @@ import {
   createFloodlightMast,
   createGlassFacadeTexture,
   createHaloSpriteTexture,
+  createInstancedArcColumns,
+  createInstancedArcRailings,
   createInstancedCrowdFromBands,
   createInstancedGrassTufts,
+  createLayeredMistArc,
   createLedRibbonTexture,
   createMastSharedAssets,
   createMembraneTexture,
@@ -21,6 +24,8 @@ import {
   createSightscreenAssembly,
   createSkylineInstanced,
   createVenueBoardTexture,
+  type ArcColumnBand,
+  type ArcRailingBand,
   type CrowdBand,
 } from './components';
 import { createGlassFacadePbrMaps, createMembranePbrMaps } from '../graphicsQuality';
@@ -78,8 +83,9 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   );
   const ptfeTex = tracker.trackTex(createMembraneTexture(ctx.maxAniso, '#F2F6FC', '#B6C4D8'));
   const ribbonTex = tracker.trackTex(
-    createLedRibbonTexture('#0EA5E9', '#FFC20F', 'WANKHEDE STADIUM · MUMBAI', '#061226', 6)
+    createLedRibbonTexture('#0EA5E9', '#FFC20F', 'WANKHEDE STADIUM · MUMBAI', '#061226', 6, ctx.maxAniso)
   );
+  const floodLedTex = tracker.trackTex(createFloodLedTexture(6, 3));
   const glassTex = tracker.trackTex(createGlassFacadeTexture(ctx.maxAniso, '#0D213F', '#38BDF8'));
   const membranePbr = createMembranePbrMaps(Math.min(4, ctx.maxAniso), 1, 1);
   tracker.trackTex(membranePbr.normalMap);
@@ -182,6 +188,8 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   ];
 
   const crowdBands: CrowdBand[] = [];
+  const railBands: ArcRailingBand[] = [];
+  const outerColBands: ArcColumnBand[] = [];
 
   for (const st of standDefs) {
     const sector = new THREE.Group();
@@ -316,6 +324,30 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
     );
     sector.add(new THREE.Mesh(canopyGeo, ptfeMat));
 
+    railBands.push(
+      { thetaStart: st.start + 0.02, thetaLen: st.len - 0.04, radius: 64.9, y: 1.55, height: 0.72, postSpacingRad: 0.16 },
+      { thetaStart: st.start + 0.02, thetaLen: st.len - 0.04, radius: 75.28, y: 9.24, height: 0.78, postSpacingRad: 0.16 }
+    );
+    if (!isPavilionFlank) {
+      railBands.push({
+        thetaStart: st.start + 0.02,
+        thetaLen: st.len - 0.04,
+        radius: 82.68,
+        y: 14.95,
+        height: 0.8,
+        postSpacingRad: 0.16,
+      });
+    }
+    outerColBands.push({
+      thetaStart: st.start + 0.04,
+      thetaLen: st.len - 0.08,
+      radius: 91.95,
+      yBottom: 0,
+      yTop: 22.8,
+      count: isPavilionFlank ? 7 : 9,
+      colRadius: 0.52,
+    });
+
     group.add(sector);
 
     // Crowd band placements strictly inside this stand's actual seating tiers
@@ -329,6 +361,11 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
       ],
     });
   }
+
+  group.add(
+    createInstancedArcRailings(tracker, trussMat, railBands),
+    createInstancedArcColumns(tracker, concreteMat, outerColBands)
+  );
 
   // Fill sea-breeze corner notches at lower concourse level with perimeter boards + low glass wall
   const gapAngles = [0.66, 2.0, 4.1, -0.82];
@@ -379,33 +416,96 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   slabsInst.instanceMatrix.needsUpdate = true;
   slabsInst.computeBoundingBox();
   slabsInst.computeBoundingSphere();
-  pavGroup.add(pavBody, pavGlass, slabsInst);
+
+  // Garware Pavilion structural pilotis columns, front balcony railings & window mullions
+  const pavColGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.28, 0.34, 19.8, 8));
+  const pavColXs = [-16.8, -11.2, -5.6, 0, 5.6, 11.2, 16.8];
+  const pavColsInst = tracker.trackInst(new THREE.InstancedMesh(pavColGeo, slabMat, pavColXs.length));
+  for (let i = 0; i < pavColXs.length; i++) {
+    pavDummy.position.set(pavColXs[i], 9.9, 5.8);
+    pavDummy.rotation.set(0, 0, 0);
+    pavDummy.scale.set(1, 1, 1);
+    pavDummy.updateMatrix();
+    pavColsInst.setMatrixAt(i, pavDummy.matrix);
+  }
+  pavColsInst.instanceMatrix.needsUpdate = true;
+  pavColsInst.computeBoundingBox();
+  pavColsInst.computeBoundingSphere();
+
+  const pavRailGeo = tracker.trackGeo(new THREE.BoxGeometry(36.8, 0.09, 0.09));
+  const pavRailsInst = tracker.trackInst(new THREE.InstancedMesh(pavRailGeo, trussMat, 3));
+  for (let i = 0; i < 3; i++) {
+    pavDummy.position.set(0, slabYs[i] + 1.15, 5.98);
+    pavDummy.updateMatrix();
+    pavRailsInst.setMatrixAt(i, pavDummy.matrix);
+  }
+  pavRailsInst.instanceMatrix.needsUpdate = true;
+  pavRailsInst.computeBoundingBox();
+  pavRailsInst.computeBoundingSphere();
+
+  const pavMulGeo = tracker.trackGeo(new THREE.BoxGeometry(0.18, 10.2, 0.16));
+  const pavMulsInst = tracker.trackInst(new THREE.InstancedMesh(pavMulGeo, trussMat, pavColXs.length));
+  for (let i = 0; i < pavColXs.length; i++) {
+    pavDummy.position.set(pavColXs[i] * 0.96, 14.4, 5.58);
+    pavDummy.updateMatrix();
+    pavMulsInst.setMatrixAt(i, pavDummy.matrix);
+  }
+  pavMulsInst.instanceMatrix.needsUpdate = true;
+  pavMulsInst.computeBoundingBox();
+  pavMulsInst.computeBoundingSphere();
+
+  pavGroup.add(pavBody, pavGlass, slabsInst, pavColsInst, pavRailsInst, pavMulsInst);
   group.add(pavGroup);
 
   // Continuous peripheral LED ribbon around the mid concourse
   const ribbonMesh = new THREE.Mesh(
     tracker.trackGeo(new THREE.CylinderGeometry(74.9, 74.9, 1.38, 64, 1, true)),
-    tracker.trackMat(new THREE.MeshBasicMaterial({ map: ribbonTex, side: THREE.BackSide }))
+    tracker.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: ribbonTex,
+        emissive: '#FFFFFF',
+        emissiveMap: ribbonTex,
+        emissiveIntensity: ctx.isNightLike ? 0.42 : 0.16,
+        roughness: 0.34,
+        metalness: 0.08,
+        envMapIntensity: 0.55,
+        side: THREE.BackSide,
+      })
+    )
   );
   ribbonMesh.position.y = 8.4;
   group.add(ribbonMesh);
 
-  // Continuous outer pergola ring + 36 instanced cantilevered tubular steel roof trusses
+  // Continuous outer pergola ring + inner purlin ring + 36 instanced cantilevered tubular steel roof trusses & diagonal struts
   const pergolaRing = new THREE.Mesh(
     tracker.trackGeo(new THREE.TorusGeometry(91.2, 0.65, 8, 72)),
     trussMat
   );
   pergolaRing.rotation.x = Math.PI / 2;
   pergolaRing.position.y = 22.8;
-  group.add(pergolaRing);
+  const innerPurlinRing = new THREE.Mesh(
+    tracker.trackGeo(new THREE.TorusGeometry(80.2, 0.34, 6, 72)),
+    trussMat
+  );
+  innerPurlinRing.rotation.x = Math.PI / 2;
+  innerPurlinRing.position.y = 21.95;
+  group.add(pergolaRing, innerPurlinRing);
 
   const trussCount = 36;
   const trussGeo = tracker.trackGeo(new THREE.BoxGeometry(0.62, 0.82, 23.0));
   const trusses = new THREE.InstancedMesh(trussGeo, trussMat, trussCount);
+  const diagGeo = tracker.trackGeo(new THREE.BoxGeometry(0.32, 0.36, 11.4));
+  const diags = new THREE.InstancedMesh(diagGeo, trussMat, trussCount);
   const tieGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.18, 0.22, 16.5, 6));
   const ties = new THREE.InstancedMesh(tieGeo, trussMat, trussCount);
   const auxLightGeo = tracker.trackGeo(new THREE.BoxGeometry(1.8, 0.42, 0.65));
-  const auxLightMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: '#FFF7E0' }));
+  const auxLum = Math.min(1.0, 0.38 + ctx.floodHaloOpacity * 0.88);
+  const auxLightMat = tracker.trackMat(
+    new THREE.MeshBasicMaterial({
+      map: floodLedTex,
+      color: new THREE.Color(ctx.floodlightColor).multiplyScalar(auxLum),
+    })
+  );
   floodGlowMaterials.push(auxLightMat);
   const auxLights = new THREE.InstancedMesh(auxLightGeo, auxLightMat, trussCount);
 
@@ -418,6 +518,12 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
     dummy.scale.set(1, 1, 1);
     dummy.updateMatrix();
     trusses.setMatrixAt(i, dummy.matrix);
+
+    // Lower-chord diagonal truss web strut tying inner overhang back to rear deck
+    dummy.position.set(Math.sin(a) * 82.0, 20.55, -Math.cos(a) * 82.0);
+    dummy.rotation.set(-0.26, -a, 0);
+    dummy.updateMatrix();
+    diags.setMatrixAt(i, dummy.matrix);
 
     // Outer diagonal steel spine strut tying pergola down to deck
     dummy.position.set(Math.sin(a) * 90.2, 14.5, -Math.cos(a) * 90.2);
@@ -434,6 +540,9 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   trusses.instanceMatrix.needsUpdate = true;
   trusses.computeBoundingBox();
   trusses.computeBoundingSphere();
+  diags.instanceMatrix.needsUpdate = true;
+  diags.computeBoundingBox();
+  diags.computeBoundingSphere();
   ties.instanceMatrix.needsUpdate = true;
   ties.computeBoundingBox();
   ties.computeBoundingSphere();
@@ -441,14 +550,23 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   auxLights.computeBoundingBox();
   auxLights.computeBoundingSphere();
   tracker.trackInst(trusses);
+  tracker.trackInst(diags);
   tracker.trackInst(ties);
   tracker.trackInst(auxLights);
-  group.add(trusses, ties, auxLights);
+  group.add(trusses, diags, ties, auxLights);
 
   // Subtle electric-blue under-canopy ambient edge strip
   const underEdge = new THREE.Mesh(
     tracker.trackGeo(new THREE.TorusGeometry(69.5, 0.22, 6, 72)),
-    tracker.trackMat(new THREE.MeshBasicMaterial({ color: '#38BDF8' }))
+    tracker.trackMat(
+      new THREE.MeshStandardMaterial({
+        color: '#0EA5E9',
+        emissive: '#38BDF8',
+        emissiveIntensity: ctx.isNightLike ? 0.52 : 0.16,
+        roughness: 0.32,
+        metalness: 0.18,
+      })
+    )
   );
   underEdge.rotation.x = Math.PI / 2;
   underEdge.position.y = 21.35;
@@ -460,7 +578,10 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
     ctx.crowdCount,
     ['#2563EB', '#38BDF8', '#FACC15', '#E2E8F0', '#F97316', '#1D4ED8', '#CBD5E1'],
     tracker,
-    2026
+    2026,
+    undefined,
+    ctx.homeTeamHex,
+    ctx.awayTeamHex
   );
   group.add(crowd.mesh);
 
@@ -484,7 +605,6 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   // 4 Tall Slender Coastal High-Mast Floodlights (72m-inspired tall proportions)
   const floodGlowMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: ctx.floodlightColor }));
   floodGlowMaterials.push(floodGlowMat);
-  const floodLedTex = tracker.trackTex(createFloodLedTexture(6, 3));
   const haloTex = tracker.trackTex(createHaloSpriteTexture('#FFF3D1'));
   const sharedMastAssets = createMastSharedAssets(
     tracker,
@@ -526,19 +646,52 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
     );
   }
 
-  // Dense Marine Drive / South Mumbai coastal skyline wrapping behind the stands
+  // Two-ring Marine Drive / South Mumbai coastal skyline + subtle coastal horizon haze
+  const bldgColorNear = ctx.isNightLike ? '#22334E' : '#526885';
+  const bldgColorFar = ctx.isNightLike ? '#2E4364' : '#6F86A3';
+  const winLit = ctx.isNightLike ? '#FFD28F' : '#E2ECF7';
+  const hazeHex = ctx.isNightLike ? '#4E6588' : '#B7CAE0';
   group.add(
     createSkylineInstanced(
       tracker,
-      ctx.isNightLike ? '#243652' : '#586E8C',
-      ctx.isNightLike ? '#FFD28F' : '#E2ECF7',
-      34,
-      116,
-      24,
-      62,
-      Math.PI * 1.9,
+      bldgColorNear,
+      winLit,
+      32,
+      112,
+      20,
+      44,
+      Math.PI * 1.88,
       101,
-      0
+      0,
+      { maxBaseJitter: 18, heightBias: 'mixed', hazeTargetHex: hazeHex, hazeStrength: 0.25 }
+    )
+  );
+  group.add(
+    createSkylineInstanced(
+      tracker,
+      bldgColorFar,
+      winLit,
+      26,
+      140,
+      36,
+      66,
+      Math.PI * 1.85,
+      211,
+      0.05,
+      { maxBaseJitter: 24, heightBias: 'towers', hazeTargetHex: hazeHex, hazeStrength: 0.45 }
+    )
+  );
+  group.add(
+    createLayeredMistArc(
+      tracker,
+      132,
+      11.0,
+      14.0,
+      Math.PI * 1.65,
+      ctx.isNightLike ? '#475F82' : '#D2E0EF',
+      0.13,
+      0,
+      0.006
     )
   );
 

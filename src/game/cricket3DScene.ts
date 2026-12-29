@@ -1498,6 +1498,11 @@ export function createCricket3DScene(
           applyVenueHdrEnvironment(pal, skyTone);
           bounceFillLight.color.set(pal.floodlightColor);
           bounceFillLight.intensity = 0.06 + pal.floodlightIntensity * 0.28;
+          if (bloomPass) {
+            const nightTone = skyTone === 'cool' || skyTone === 'dusk';
+            bloomPass.strength = nightTone ? 0.27 : skyTone === 'sunset' ? 0.23 : 0.19;
+            bloomPass.threshold = 0.92;
+          }
         },
       });
 

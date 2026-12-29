@@ -8,6 +8,8 @@ import {
   createFloodLedTexture,
   createFloodlightMast,
   createHaloSpriteTexture,
+  createInstancedArcColumns,
+  createInstancedArcRailings,
   createInstancedCrowdFromBands,
   createInstancedGrassTufts,
   createMastSharedAssets,
@@ -19,7 +21,10 @@ import {
   createSectorStripGeometry,
   createSharedStadiumPbrMaps,
   createSightscreenAssembly,
+  createSkylineInstanced,
   createVenueBoardTexture,
+  type ArcColumnBand,
+  type ArcRailingBand,
   type CrowdBand,
 } from './components';
 import {
@@ -69,7 +74,8 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
       '#E2E8F0',
       '#84CC16',
       '#F8FAFC',
-      ctx.maxAniso
+      ctx.maxAniso,
+      false
     )
   );
   const crowdTex = tracker.trackTex(
@@ -194,6 +200,8 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   ];
 
   const crowdBands: CrowdBand[] = [];
+  const railBands: ArcRailingBand[] = [];
+  const colBands: ArcColumnBand[] = [];
 
   for (const st of modernStands) {
     const g = new THREE.Group();
@@ -328,6 +336,53 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
       );
     }
 
+    railBands.push(
+      { thetaStart: st.start + 0.02, thetaLen: st.len - 0.04, radius: 65.2, y: 1.25, height: 0.72, postSpacingRad: 0.16 },
+      { thetaStart: st.start + 0.02, thetaLen: st.len - 0.04, radius: 73.75, y: 8.84, height: 0.76, postSpacingRad: 0.16 }
+    );
+    if (isThree) {
+      railBands.push({
+        thetaStart: st.start + 0.02,
+        thetaLen: st.len - 0.04,
+        radius: 79.45,
+        y: 14.24,
+        height: 0.78,
+        postSpacingRad: 0.16,
+      });
+    }
+    if (st.roofType === 'curved') {
+      colBands.push({
+        thetaStart: st.start + 0.05,
+        thetaLen: st.len - 0.1,
+        radius: 85.9,
+        yBottom: 0,
+        yTop: 18.4,
+        count: 6,
+        colRadius: 0.42,
+      });
+    } else {
+      colBands.push(
+        {
+          thetaStart: st.start + 0.05,
+          thetaLen: st.len - 0.1,
+          radius: 80.5,
+          yBottom: 0,
+          yTop: 16.0,
+          count: 6,
+          colRadius: 0.36,
+        },
+        {
+          thetaStart: st.start + 0.08,
+          thetaLen: st.len - 0.16,
+          radius: 74.8,
+          yBottom: 13.0,
+          yTop: 16.4,
+          count: 5,
+          colRadius: 0.22,
+        }
+      );
+    }
+
     group.add(g);
 
     crowdBands.push({
@@ -340,6 +395,11 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
       ],
     });
   }
+
+  group.add(
+    createInstancedArcRailings(tracker, creamMat, railBands),
+    createInstancedArcColumns(tracker, concreteMat, colBands)
+  );
 
   // Low traditional green landscaped garden banks in the gaps behind bowler end
   for (const gapAngle of [-0.52, 0.0, 0.44]) {
@@ -372,14 +432,18 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
 
   // Instanced arched Victorian window recesses across both gallery floors (14 → 1 draw call)
   const winMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: '#1E293B',
       normalMap: glassPbr.normalMap,
       normalScale: new THREE.Vector2(0.16, 0.16),
       roughnessMap: glassPbr.roughnessMap,
       roughness: 1.0,
       metalness: 0.2,
-      envMapIntensity: 0.72,
+      clearcoat: 0.86,
+      clearcoatRoughness: 0.07,
+      ior: 1.52,
+      reflectivity: 0.92,
+      envMapIntensity: 0.94,
     })
   );
   const winGeo = tracker.trackGeo(new THREE.BoxGeometry(2.0, 3.0, 0.35));
@@ -402,13 +466,79 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   winInst.computeBoundingSphere();
   pavGroup.add(winInst);
 
-  // Steep pitched slate roof + central heritage gable
+  // Instanced cream window lintels & central mullions across both gallery floors
+  const lintelGeo = tracker.trackGeo(new THREE.BoxGeometry(2.35, 0.32, 0.28));
+  const mulGeo = tracker.trackGeo(new THREE.BoxGeometry(0.14, 2.8, 0.12));
+  const lintelsInst = tracker.trackInst(new THREE.InstancedMesh(lintelGeo, creamMat, winXs.length * 2));
+  const mulsInst = tracker.trackInst(new THREE.InstancedMesh(mulGeo, creamMat, winXs.length * 2));
+  let trimIdx = 0;
+  for (const wx of winXs) {
+    pavDummy.position.set(wx, 9.92, 4.98);
+    pavDummy.rotation.set(0, 0, 0);
+    pavDummy.scale.set(1, 1, 1);
+    pavDummy.updateMatrix();
+    lintelsInst.setMatrixAt(trimIdx, pavDummy.matrix);
+    pavDummy.position.set(wx, 8.3, 5.14);
+    pavDummy.updateMatrix();
+    mulsInst.setMatrixAt(trimIdx++, pavDummy.matrix);
+
+    pavDummy.position.set(wx, 14.42, 4.98);
+    pavDummy.updateMatrix();
+    lintelsInst.setMatrixAt(trimIdx, pavDummy.matrix);
+    pavDummy.position.set(wx, 12.8, 5.14);
+    pavDummy.updateMatrix();
+    mulsInst.setMatrixAt(trimIdx++, pavDummy.matrix);
+  }
+  lintelsInst.instanceMatrix.needsUpdate = true;
+  lintelsInst.computeBoundingBox();
+  lintelsInst.computeBoundingSphere();
+  mulsInst.instanceMatrix.needsUpdate = true;
+  mulsInst.computeBoundingBox();
+  mulsInst.computeBoundingSphere();
+
+  // Balcony front balustrade rails, stanchions & ground colonnade pillars
+  const balRailGeo = tracker.trackGeo(new THREE.BoxGeometry(31.2, 0.12, 0.12));
+  const balRailsInst = tracker.trackInst(new THREE.InstancedMesh(balRailGeo, creamMat, 2));
+  pavDummy.position.set(0, 7.62, 5.78);
+  pavDummy.updateMatrix();
+  balRailsInst.setMatrixAt(0, pavDummy.matrix);
+  pavDummy.position.set(0, 11.98, 5.68);
+  pavDummy.updateMatrix();
+  balRailsInst.setMatrixAt(1, pavDummy.matrix);
+  balRailsInst.instanceMatrix.needsUpdate = true;
+  balRailsInst.computeBoundingBox();
+  balRailsInst.computeBoundingSphere();
+
+  const colonnadeXs = [-13.5, -8.1, -2.7, 2.7, 8.1, 13.5];
+  const colPillarGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 4.5, 8));
+  const colPillarsInst = tracker.trackInst(
+    new THREE.InstancedMesh(colPillarGeo, creamMat, colonnadeXs.length)
+  );
+  for (let i = 0; i < colonnadeXs.length; i++) {
+    pavDummy.position.set(colonnadeXs[i], 3.45, 5.55);
+    pavDummy.updateMatrix();
+    colPillarsInst.setMatrixAt(i, pavDummy.matrix);
+  }
+  colPillarsInst.instanceMatrix.needsUpdate = true;
+  colPillarsInst.computeBoundingBox();
+  colPillarsInst.computeBoundingSphere();
+
+  // Brick corner pilasters framing the pavilion facade
+  const pilasterGeo = tracker.trackGeo(new THREE.BoxGeometry(0.95, 14.2, 0.45));
+  const pilasterL = new THREE.Mesh(pilasterGeo, brickMat);
+  pilasterL.position.set(-14.8, 8.2, 4.92);
+  const pilasterR = new THREE.Mesh(pilasterGeo, brickMat);
+  pilasterR.position.set(14.8, 8.2, 4.92);
+
+  // Steep pitched slate roof + ridge cap beam + central heritage gable
   const roofMesh = new THREE.Mesh(
     tracker.trackGeo(new THREE.CylinderGeometry(0.4, 19.6, 5.2, 4, 1).rotateY(Math.PI / 4)),
     slateMat
   );
   roofMesh.scale.set(1.16, 1, 0.42);
   roofMesh.position.y = 18.0;
+  const ridgeCap = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(26.0, 0.45, 0.85)), creamMat);
+  ridgeCap.position.set(0, 20.48, 0);
 
   // Instanced twin corner domed clock turrets & slender spires
   const turretGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.35, 1.65, 8.2, 10));
@@ -416,13 +546,16 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   const domeGeo = tracker.trackGeo(new THREE.SphereGeometry(1.5, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55));
   const spireGeo = tracker.trackGeo(new THREE.ConeGeometry(0.26, 3.2, 6));
   const clockFaceMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: '#FEF3C7',
       emissive: '#FDE68A',
-      emissiveIntensity: 0.48,
-      roughness: 0.28,
+      emissiveIntensity: ctx.isNightLike ? 0.5 : 0.26,
+      roughness: 0.24,
       metalness: 0.05,
-      envMapIntensity: 0.55,
+      clearcoat: 0.82,
+      clearcoatRoughness: 0.08,
+      ior: 1.5,
+      envMapIntensity: 0.72,
     })
   );
   const clockGeo = tracker.trackGeo(new THREE.CircleGeometry(0.65, 12));
@@ -464,7 +597,23 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   const centerFace = new THREE.Mesh(clockGeo, clockFaceMat);
   centerFace.position.set(0, 17.6, 4.65);
 
-  pavGroup.add(pavBase, pavBody, lowerBalcony, upperBalcony, cornice, roofMesh, centerClock, centerFace);
+  pavGroup.add(
+    pavBase,
+    pavBody,
+    lowerBalcony,
+    upperBalcony,
+    cornice,
+    lintelsInst,
+    mulsInst,
+    balRailsInst,
+    colPillarsInst,
+    pilasterL,
+    pilasterR,
+    roofMesh,
+    ridgeCap,
+    centerClock,
+    centerFace
+  );
   group.add(pavGroup);
 
   // === ICONIC LANDMARK 2: J.P. Morgan Media Centre Pod (bowler-end right) ===
@@ -473,14 +622,17 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   mediaGroup.lookAt(0, 0, 0);
 
   const podMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: '#F8FAFC',
       normalMap: sharedPbr.steel.normalMap,
       normalScale: new THREE.Vector2(0.18, 0.18),
       roughnessMap: sharedPbr.steel.roughnessMap,
       roughness: 0.96,
-      metalness: 0.32,
-      envMapIntensity: 0.74,
+      metalness: 0.34,
+      clearcoat: 0.44,
+      clearcoatRoughness: 0.22,
+      reflectivity: 0.86,
+      envMapIntensity: 0.82,
     })
   );
   const podGlassMat = tracker.trackMat(
@@ -511,12 +663,28 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   capR.position.set(9.2, 13.8, 0);
   capR.scale.set(0.82, 0.92, 1.18);
 
-  // Raked wrap-around panoramic commentary window facing the pitch
-  const podWindow = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(17.5, 3.6, 0.8)), podGlassMat);
-  podWindow.position.set(0, 13.9, 4.42);
+  // Raked wrap-around panoramic commentary window seated cleanly forward of hull + bezel & vertical mullions
+  const podWindow = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(17.5, 3.6, 0.72)), podGlassMat);
+  podWindow.position.set(0, 13.9, 4.72);
   podWindow.rotation.x = -0.18;
+  const podBezel = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(18.0, 3.92, 0.46)), creamMat);
+  podBezel.position.set(0, 13.9, 4.56);
+  podBezel.rotation.x = -0.18;
+  const podMulGeo = tracker.trackGeo(new THREE.BoxGeometry(0.16, 3.65, 0.16));
+  const podMulXs = [-6.2, -3.1, 0, 3.1, 6.2];
+  const podMulsInst = tracker.trackInst(new THREE.InstancedMesh(podMulGeo, podMat, podMulXs.length));
+  for (let i = 0; i < podMulXs.length; i++) {
+    pavDummy.position.set(podMulXs[i], 13.9, 5.06);
+    pavDummy.rotation.set(-0.18, 0, 0);
+    pavDummy.scale.set(1, 1, 1);
+    pavDummy.updateMatrix();
+    podMulsInst.setMatrixAt(i, pavDummy.matrix);
+  }
+  podMulsInst.instanceMatrix.needsUpdate = true;
+  podMulsInst.computeBoundingBox();
+  podMulsInst.computeBoundingSphere();
 
-  // Sleek concrete-clad lift towers & angled legs
+  // Sleek concrete-clad lift towers, angled legs, base collar rings & upper hull saddles
   const legGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.82, 1.18, 12.2, 10));
   const legL = new THREE.Mesh(legGeo, concreteMat);
   legL.position.set(-6.8, 6.1, -0.6);
@@ -524,10 +692,34 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   const legR = new THREE.Mesh(legGeo, concreteMat);
   legR.position.set(6.8, 6.1, -0.6);
   legR.rotation.z = 0.08;
+  const legCollarGeo = tracker.trackGeo(new THREE.CylinderGeometry(1.32, 1.44, 0.5, 10));
+  const legCollarL = new THREE.Mesh(legCollarGeo, creamMat);
+  legCollarL.position.set(-7.1, 2.35, -0.6);
+  const legCollarR = new THREE.Mesh(legCollarGeo, creamMat);
+  legCollarR.position.set(7.1, 2.35, -0.6);
+  const saddleGeo = tracker.trackGeo(new THREE.BoxGeometry(2.6, 1.4, 3.2));
+  const saddleL = new THREE.Mesh(saddleGeo, concreteMat);
+  saddleL.position.set(-6.35, 10.6, -0.45);
+  const saddleR = new THREE.Mesh(saddleGeo, concreteMat);
+  saddleR.position.set(6.35, 10.6, -0.45);
   const plinthBox = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(16.0, 2.2, 6.2)), creamMat);
   plinthBox.position.set(0, 1.1, -0.8);
 
-  mediaGroup.add(podHull, capL, capR, podWindow, legL, legR, plinthBox);
+  mediaGroup.add(
+    podHull,
+    capL,
+    capR,
+    podBezel,
+    podWindow,
+    podMulsInst,
+    legL,
+    legR,
+    legCollarL,
+    legCollarR,
+    saddleL,
+    saddleR,
+    plinthBox
+  );
   group.add(mediaGroup);
 
   // Instanced GPU-animated crowd strictly inside Compton/Edrich/Grand/Mound stands
@@ -536,16 +728,19 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
     ctx.crowdCount,
     ['#F8FAFC', '#1E3A5F', '#E2E8F0', '#166534', '#991B1B', '#CBD5E1'],
     tracker,
-    4044
+    4044,
+    undefined,
+    ctx.homeTeamHex,
+    ctx.awayTeamHex
   );
   group.add(crowd.mesh);
 
-  // St John's Wood mature broadleaf oak tree grove surrounding the open heritage ground
+  // St John's Wood mature broadleaf oak tree grove + Georgian/Victorian brick terraces beyond
   const oakPlacements: Array<{ x: number; z: number; scale: number }> = [];
-  for (let i = 0; i < 38; i++) {
-    const a = (i / 38) * Math.PI * 2;
-    const dist = 94 + ((i * 29) % 18);
-    const sc = 0.85 + ((i * 17) % 10) * 0.05;
+  for (let i = 0; i < 44; i++) {
+    const a = (i / 44) * Math.PI * 2;
+    const dist = 94 + ((i * 29) % 20);
+    const sc = 0.85 + ((i * 17) % 10) * 0.052;
     oakPlacements.push({ x: Math.sin(a) * dist, z: -Math.cos(a) * dist, scale: sc });
   }
   // Extra visible oaks peeking directly through the bowler-end Nursery gap between Pavilion & Media Centre
@@ -556,7 +751,28 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
     { x: -46, z: -78, scale: 1.15 },
     { x: 46, z: -78, scale: 1.2 }
   );
-  group.add(createOakTreesInstanced(tracker, oakPlacements));
+  group.add(
+    createOakTreesInstanced(
+      tracker,
+      oakPlacements,
+      ['#2D5B25', '#3B6F2F', '#244A1F', '#4A7B35', '#336228']
+    )
+  );
+  group.add(
+    createSkylineInstanced(
+      tracker,
+      '#6E4F40',
+      '#FDE7BA',
+      36,
+      122,
+      9,
+      17,
+      Math.PI * 1.85,
+      409,
+      0.08,
+      { maxBaseJitter: 20, heightBias: 'terrace', hazeTargetHex: '#94A9BD', hazeStrength: 0.36 }
+    )
+  );
 
   // Instanced lush grass tufts on the heritage Nursery garden banks & outer apron verge
   group.add(

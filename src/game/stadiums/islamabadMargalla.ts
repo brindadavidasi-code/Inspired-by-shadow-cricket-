@@ -8,8 +8,11 @@ import {
   createFloodlightMast,
   createGlassFacadeTexture,
   createHaloSpriteTexture,
+  createInstancedArcColumns,
+  createInstancedArcRailings,
   createInstancedCrowdFromBands,
   createInstancedGrassTufts,
+  createLayeredMistArc,
   createLedRibbonTexture,
   createMastSharedAssets,
   createMembraneTexture,
@@ -22,6 +25,8 @@ import {
   createSharedStadiumPbrMaps,
   createSightscreenAssembly,
   createVenueBoardTexture,
+  type ArcColumnBand,
+  type ArcRailingBand,
   type CrowdBand,
 } from './components';
 import {
@@ -102,7 +107,7 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   tracker.trackTex(turfPbr.normalMap);
   tracker.trackTex(turfPbr.roughnessMap);
   const ribbonTex = tracker.trackTex(
-    createLedRibbonTexture('#10B981', '#78FF06', 'MARGALLA RIDGE · ISLAMABAD', '#051914', 6)
+    createLedRibbonTexture('#10B981', '#78FF06', 'MARGALLA RIDGE · ISLAMABAD', '#051914', 6, ctx.maxAniso)
   );
 
   // Shared materials
@@ -126,7 +131,7 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
     })
   );
   const marbleMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       map: marbleSet.map,
       side: THREE.DoubleSide,
       normalMap: marbleSet.normalMap,
@@ -134,7 +139,11 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
       roughnessMap: marbleSet.roughnessMap,
       roughness: 1.0,
       metalness: 0.04,
-      envMapIntensity: 0.56,
+      clearcoat: 0.26,
+      clearcoatRoughness: 0.26,
+      ior: 1.48,
+      reflectivity: 0.62,
+      envMapIntensity: 0.62,
     })
   );
   const emeraldMetalMat = tracker.trackMat(
@@ -238,6 +247,10 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
 
   const ribGeo = tracker.trackGeo(new THREE.TorusGeometry(11.5, 0.42, 6, 16, Math.PI * 0.85));
   const ribMatrices: Array<{ x: number; y: number; z: number; ry: number }> = [];
+  const encRailBands: ArcRailingBand[] = [
+    { thetaStart: northStart + 0.02, thetaLen: northLen - 0.04, radius: 64.65, y: 1.35, height: 0.65, postSpacingRad: 0.18 },
+  ];
+  const encColBands: ArcColumnBand[] = [];
 
   for (const enc of enclosures) {
     const g = new THREE.Group();
@@ -344,6 +357,20 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
       });
     }
 
+    encRailBands.push(
+      { thetaStart: enc.start + 0.02, thetaLen: enc.len - 0.04, radius: 64.85, y: 1.4, height: 0.72, postSpacingRad: 0.16 },
+      { thetaStart: enc.start + 0.02, thetaLen: enc.len - 0.04, radius: 74.55, y: 8.56 * hS, height: 0.8, postSpacingRad: 0.16 }
+    );
+    encColBands.push({
+      thetaStart: enc.start + 0.02,
+      thetaLen: enc.len - 0.04,
+      radius: 84.18,
+      yBottom: 0,
+      yTop: 18.2 * hS,
+      count: enc.waves + 1,
+      colRadius: 0.38,
+    });
+
     group.add(g);
 
     crowdBands.push({
@@ -357,6 +384,11 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
       ],
     });
   }
+
+  group.add(
+    createInstancedArcRailings(tracker, emeraldMetalMat, encRailBands),
+    createInstancedArcColumns(tracker, emeraldMetalMat, encColBands)
+  );
 
   // Single InstancedMesh for all 10 sculpted emerald-steel roof ribs across 3 enclosures
   if (ribMatrices.length > 0) {
@@ -383,7 +415,18 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
     tracker.trackGeo(
       createSectorStripGeometry(2.18, 1.92, 16, [[74.1, 7.0 * 1.16], [74.1, 8.45 * 1.16]], 1, 1)
     ),
-    tracker.trackMat(new THREE.MeshBasicMaterial({ map: ribbonTex, side: THREE.BackSide }))
+    tracker.trackMat(
+      new THREE.MeshStandardMaterial({
+        map: ribbonTex,
+        emissive: '#FFFFFF',
+        emissiveMap: ribbonTex,
+        emissiveIntensity: ctx.isNightLike ? 0.4 : 0.16,
+        roughness: 0.34,
+        metalness: 0.08,
+        envMapIntensity: 0.56,
+        side: THREE.BackSide,
+      })
+    )
   );
   group.add(ribbonMesh);
 
@@ -423,16 +466,25 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   crownRoof.scale.set(1.55, 0.62, 0.72);
 
   const finialGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.32, 0.6, 16.5, 8));
+  const collarGeo = tracker.trackGeo(new THREE.CylinderGeometry(0.68, 0.72, 0.35, 10));
   const tipGeo = tracker.trackGeo(new THREE.ConeGeometry(0.45, 2.2, 8));
   const finsInst = tracker.trackInst(new THREE.InstancedMesh(finialGeo, marbleMat, 2));
+  const collarsInst = tracker.trackInst(new THREE.InstancedMesh(collarGeo, emeraldMetalMat, 4));
   const tipsInst = tracker.trackInst(new THREE.InstancedMesh(tipGeo, emeraldMetalMat, 2));
   const finXs = [-11.5, 11.5];
+  let collarIdx = 0;
   for (let i = 0; i < finXs.length; i++) {
     pavDummy.position.set(finXs[i], 8.25, 3.6);
     pavDummy.rotation.set(0, 0, 0);
     pavDummy.scale.set(1, 1, 1);
     pavDummy.updateMatrix();
     finsInst.setMatrixAt(i, pavDummy.matrix);
+    pavDummy.position.set(finXs[i], 12.4, 3.6);
+    pavDummy.updateMatrix();
+    collarsInst.setMatrixAt(collarIdx++, pavDummy.matrix);
+    pavDummy.position.set(finXs[i], 15.8, 3.6);
+    pavDummy.updateMatrix();
+    collarsInst.setMatrixAt(collarIdx++, pavDummy.matrix);
     pavDummy.position.set(finXs[i], 17.5, 3.6);
     pavDummy.updateMatrix();
     tipsInst.setMatrixAt(i, pavDummy.matrix);
@@ -440,16 +492,29 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   finsInst.instanceMatrix.needsUpdate = true;
   finsInst.computeBoundingBox();
   finsInst.computeBoundingSphere();
+  collarsInst.instanceMatrix.needsUpdate = true;
+  collarsInst.computeBoundingBox();
+  collarsInst.computeBoundingSphere();
   tipsInst.instanceMatrix.needsUpdate = true;
   tipsInst.computeBoundingBox();
   tipsInst.computeBoundingSphere();
-  pavGroup.add(finsInst, tipsInst, pavHall, atrium, crownRoof);
+
+  const pavPlinth = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(25.6, 0.9, 10.8)), marbleMat);
+  pavPlinth.position.set(0, 0.45, 0.1);
+  const pavCornice = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(25.2, 0.72, 10.2)), marbleMat);
+  pavCornice.position.set(0, 12.15, 0);
+  const pavBalRail = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(21.2, 0.1, 0.1)), emeraldMetalMat);
+  pavBalRail.position.set(0, 6.25, 5.02);
+
+  pavGroup.add(finsInst, collarsInst, tipsInst, pavHall, pavPlinth, pavCornice, pavBalRail, atrium, crownRoof);
   group.add(pavGroup);
 
   // Contemporary Emerald Ridge Hospitality Suite Pod balancing the bowler-end right flank
   const rightPod = new THREE.Group();
   rightPod.position.set(28.0, 0, -68.5);
   rightPod.lookAt(0, 0, 0);
+  const podPlinth = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(21.4, 0.45, 9.2)), marbleMat);
+  podPlinth.position.set(0, 0.225, 0.2);
   const podBase = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(20, 7.6, 7.5)), marbleMat);
   podBase.position.y = 3.8;
   const podGlass = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(18.6, 4.6, 0.6)), glassAtriumMat);
@@ -457,7 +522,34 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   const podWing = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(23.5, 0.9, 10.5)), emeraldMetalMat);
   podWing.position.set(0, 8.0, 1.0);
   podWing.rotation.z = -0.06;
-  rightPod.add(podBase, podGlass, podWing);
+  const podRail = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(21.0, 0.1, 0.1)), emeraldMetalMat);
+  podRail.position.set(0, 1.15, 4.65);
+
+  const podMulGeo = tracker.trackGeo(new THREE.BoxGeometry(0.2, 4.65, 0.25));
+  const podMulXs = [-6.2, -2.05, 2.05, 6.2];
+  const podMulsInst = tracker.trackInst(new THREE.InstancedMesh(podMulGeo, emeraldMetalMat, podMulXs.length));
+  for (let i = 0; i < podMulXs.length; i++) {
+    pavDummy.position.set(podMulXs[i], 5.2, 4.14);
+    pavDummy.updateMatrix();
+    podMulsInst.setMatrixAt(i, pavDummy.matrix);
+  }
+  podMulsInst.instanceMatrix.needsUpdate = true;
+  podMulsInst.computeBoundingBox();
+  podMulsInst.computeBoundingSphere();
+
+  const podColGeo = tracker.trackGeo(new THREE.BoxGeometry(0.42, 7.6, 0.42));
+  const podColsInst = tracker.trackInst(new THREE.InstancedMesh(podColGeo, emeraldMetalMat, 2));
+  pavDummy.position.set(-9.6, 4.2, 4.25);
+  pavDummy.updateMatrix();
+  podColsInst.setMatrixAt(0, pavDummy.matrix);
+  pavDummy.position.set(9.6, 3.7, 4.25);
+  pavDummy.updateMatrix();
+  podColsInst.setMatrixAt(1, pavDummy.matrix);
+  podColsInst.instanceMatrix.needsUpdate = true;
+  podColsInst.computeBoundingBox();
+  podColsInst.computeBoundingSphere();
+
+  rightPod.add(podPlinth, podBase, podGlass, podMulsInst, podColsInst, podRail, podWing);
   group.add(rightPod);
 
   // Instanced GPU-animated crowd strictly on terrace & split crescent enclosures
@@ -466,29 +558,39 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
     ctx.crowdCount,
     ['#10B981', '#78FF06', '#E2E8F0', '#059669', '#FACC15', '#CBD5E1'],
     tracker,
-    7272
+    7272,
+    undefined,
+    ctx.homeTeamHex,
+    ctx.awayTeamHex
   );
   group.add(crowd.mesh);
 
-  // Multi-layered rolling Margalla Hills dusk backdrop (dominates open north horizon -Z!)
+  // Multi-layered rolling Margalla Hills & distant Pir Sohawa dusk backdrop (dominates open north horizon -Z!)
   group.add(
-    createMountainArc(tracker, 146, '#183034', '#2F645B', 44, 40, Math.PI * 1.18, false, 808, 0)
+    createMountainArc(tracker, 164, '#203940', '#477576', 52, 42, Math.PI * 1.24, false, 707, -0.06)
   );
   group.add(
-    createMountainArc(tracker, 118, '#14292A', '#1E463F', 24, 34, Math.PI * 1.32, false, 909, 0.14)
+    createMountainArc(tracker, 142, '#183034', '#2F645B', 40, 42, Math.PI * 1.18, false, 808, 0)
+  );
+  group.add(
+    createMountainArc(tracker, 116, '#132829', '#1E463F', 22, 36, Math.PI * 1.30, false, 909, 0.12)
+  );
+  // Subtle foothill valley separation haze between near pines and main limestone range
+  group.add(
+    createLayeredMistArc(tracker, 129, 15.5, 9.0, Math.PI * 1.18, '#B9DED8', 0.15, 0.06, 0.009)
   );
 
-  // Instanced Himalayan pine / cedar trees along foothills & outer concourse perimeter
+  // Instanced Himalayan pine / cedar trees climbing naturally into the foothill slopes
   const pinePlacements: Array<{ x: number; z: number; scale: number; y?: number }> = [];
-  for (let i = 0; i < 42; i++) {
-    const a = -1.25 + (i / 41) * 2.5;
-    const dist = 86 + ((i * 23) % 18);
-    const sc = 0.8 + ((i * 13) % 9) * 0.07;
+  for (let i = 0; i < 54; i++) {
+    const a = -1.28 + (i / 53) * 2.56;
+    const dist = 85 + ((i * 23) % 21);
+    const sc = 0.78 + ((i * 13) % 10) * 0.065;
     pinePlacements.push({
       x: Math.sin(a) * dist,
       z: -Math.cos(a) * dist,
       scale: sc,
-      y: dist > 96 ? 1.8 : 0,
+      y: dist > 96 ? (dist - 94) * 0.34 : 0,
     });
   }
   group.add(createPineTreesInstanced(tracker, pinePlacements));
