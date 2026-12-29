@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import { createBrushedSteelPbrMaps, createConcretePbrMaps } from '../graphicsQuality';
+import {
+  createBrushedSteelPbrMaps,
+  createConcretePbrMaps,
+  type PbrDetailMapPair,
+} from '../graphicsQuality';
 import type { CrowdUniformHandle } from './types';
 
 /**
@@ -122,16 +126,62 @@ export function disposeInstancedMeshes(group: THREE.Object3D): void {
  * across [thetaStart, thetaStart + thetaLen], with inward-facing normals and crisp UVs.
  * theta = 0 lies at -Z (bowler end), +PI/2 at +X, -PI/2 at -X, PI at +Z (striker end).
  */
+/**
+ * Linear-space baked vertex-color ambient occlusion presets for stadium seating bowls,
+ * tier gaps, concourse fascias, shells, skybox recesses, and tensile roofs.
+ * Subtle cool sky-bounce tinting inside deepest pockets avoids muddy or crushed blacks.
+ */
+export const BOWL_AO = {
+  lowerTier: [0.58, 0.88, 0.98, 0.72] as number[],
+  midTier: [0.54, 0.90, 0.70] as number[],
+  upperTier: [0.50, 0.76, 0.46] as number[],
+  openTier: [0.62, 0.92, 1.0, 0.84] as number[],
+  berm: [0.64, 0.88, 0.98, 1.0, 0.90, 0.62] as number[],
+  fascia: [0.50, 0.92] as number[],
+  skybox: [0.54, 0.86] as number[],
+  shell: [0.62, 0.82, 0.86, 0.96, 1.0, 0.64] as number[],
+  roof: [0.74, 0.94, 1.0, 0.80] as number[],
+};
+
+function sampleAoStop(stops: number[], frac: number): number {
+  if (stops.length === 0) return 1;
+  if (stops.length === 1) return stops[0];
+  const scaled = Math.max(0, Math.min(1, frac)) * (stops.length - 1);
+  const i0 = Math.floor(scaled);
+  const i1 = Math.min(stops.length - 1, i0 + 1);
+  const t = scaled - i0;
+  return stops[i0] + (stops[i1] - stops[i0]) * t;
+}
+
+function writeCoolAoColor(out: number[], ao: number): void {
+  const shade = 1 - Math.max(0, Math.min(1, ao));
+  // Shift occluded crevices gently cool (outdoor sky-bounce), keeping sunlit surfaces neutral white
+  out.push(
+    ao * (1 - shade * 0.08),
+    ao * (1 - shade * 0.03),
+    Math.min(1, ao * (1 + shade * 0.06))
+  );
+}
+
+/**
+ * Builds an angular-sector stepped surface by revolving a 2D (radius, y) polyline
+ * across [thetaStart, thetaStart + thetaLen], with inward-facing normals, crisp UVs,
+ * and optional baked vertex-color ambient occlusion for tier gaps & overhangs.
+ * theta = 0 lies at -Z (bowler end), +PI/2 at +X, -PI/2 at -X, PI at +Z (striker end).
+ */
 export function createSectorStripGeometry(
   thetaStart: number,
   thetaLen: number,
   radialSegs: number,
   profile: Array<[number, number]>,
   uvRepeatU = 1,
-  uvRepeatV = 1
+  uvRepeatV = 1,
+  aoStops?: number[],
+  edgeCreaseAo = 0
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
   const ringCount = radialSegs + 1;
@@ -139,12 +189,19 @@ export function createSectorStripGeometry(
 
   for (let p = 0; p < profCount; p++) {
     const [r, y] = profile[p];
-    const v = (p / Math.max(1, profCount - 1)) * uvRepeatV;
+    const pFrac = p / Math.max(1, profCount - 1);
+    const v = pFrac * uvRepeatV;
+    const baseAo = aoStops ? sampleAoStop(aoStops, pFrac) : 1;
     for (let s = 0; s < ringCount; s++) {
       const frac = s / radialSegs;
       const theta = thetaStart + frac * thetaLen;
       positions.push(Math.sin(theta) * r, y, -Math.cos(theta) * r);
       uvs.push(frac * uvRepeatU, v);
+      if (aoStops) {
+        const edgeDist = Math.abs(frac * 2 - 1);
+        const crease = edgeCreaseAo > 0 ? 1 - edgeCreaseAo * Math.pow(edgeDist, 6) : 1;
+        writeCoolAoColor(colors, baseAo * crease);
+      }
     }
   }
 
@@ -161,6 +218,9 @@ export function createSectorStripGeometry(
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  if (aoStops) {
+    geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  }
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -168,7 +228,7 @@ export function createSectorStripGeometry(
 
 /**
  * Builds a scalloped tensile roof sector with sinusoidal inner-edge peaks & dips
- * (authentic PTFE membrane / fabric wave silhouette).
+ * (authentic PTFE membrane / fabric wave silhouette) and baked vertex-color wave/edge AO.
  */
 export function createScallopedCanopyGeometry(
   thetaStart: number,
@@ -184,6 +244,7 @@ export function createScallopedCanopyGeometry(
 ): THREE.BufferGeometry {
   const positions: number[] = [];
   const uvs: number[] = [];
+  const colors: number[] = [];
   const indices: number[] = [];
 
   const rSteps = 3; // inner, mid-curve, outer
@@ -191,6 +252,8 @@ export function createScallopedCanopyGeometry(
 
   for (let p = 0; p < rSteps; p++) {
     const tR = p / (rSteps - 1);
+    // Subtle overhang underside darkening on inner lip, bright sunlit crown, grounded outer edge
+    const radialAo = tR < 0.25 ? 0.72 : tR < 0.75 ? 1.0 : 0.88;
     for (let s = 0; s < ringCount; s++) {
       const frac = s / radialSegs;
       const theta = thetaStart + frac * thetaLen;
@@ -200,6 +263,9 @@ export function createScallopedCanopyGeometry(
       const yMod = yInner + (yOuter - yInner) * tR + yArch + (1 - tR * 0.55) * wave * waveAmpY;
       positions.push(Math.sin(theta) * rMod, yMod, -Math.cos(theta) * rMod);
       uvs.push(frac * Math.max(1, waveCount * 0.5), tR);
+      // Shaded fabric valleys vs. sunlit tensile crests
+      const waveAo = 0.90 + wave * 0.10;
+      writeCoolAoColor(colors, Math.min(1, radialAo * waveAo));
     }
   }
 
@@ -216,6 +282,7 @@ export function createScallopedCanopyGeometry(
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   geo.setIndex(indices);
   geo.computeVertexNormals();
   return geo;
@@ -685,12 +752,36 @@ export function createCrowdAtlasTexture(
   return tex;
 }
 
+export interface SharedStadiumPbrMaps {
+  concrete: PbrDetailMapPair;
+  steel: PbrDetailMapPair;
+}
+
+/**
+ * Allocates shared concrete and brushed-steel PBR detail maps once per stadium so
+ * bowls, pavilions, trusses, dugouts, sightscreens, and all floodlight masts reuse
+ * the same GPU textures without redundant VRAM copies.
+ */
+export function createSharedStadiumPbrMaps(
+  tracker: ResourceTracker,
+  maxAniso: number
+): SharedStadiumPbrMaps {
+  const safeAniso = Math.min(4, Math.max(1, maxAniso));
+  const concrete = createConcretePbrMaps(safeAniso, 3, 2);
+  const steel = createBrushedSteelPbrMaps(safeAniso, 1, 4);
+  tracker.trackTex(concrete.normalMap);
+  tracker.trackTex(concrete.roughnessMap);
+  tracker.trackTex(steel.normalMap);
+  tracker.trackTex(steel.roughnessMap);
+  return { concrete, steel };
+}
+
 export function createBrickTexture(maxAniso: number, baseHex = '#8C3126'): THREE.CanvasTexture {
   const c = document.createElement('canvas');
   c.width = 256;
   c.height = 256;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#C9BFA9'; // mortar
+  ctx.fillStyle = '#C4B9A2'; // weathered lime mortar
   ctx.fillRect(0, 0, 256, 256);
 
   const base = new THREE.Color(baseHex);
@@ -699,15 +790,31 @@ export function createBrickTexture(maxAniso: number, baseHex = '#8C3126'): THREE
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
+
+  // Subtle sandy mortar mottling before laying bricks
+  for (let i = 0; i < 900; i++) {
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,248,236,0.12)' : 'rgba(92,82,66,0.14)';
+    ctx.fillRect(rand() * 256, rand() * 256, 2, 2);
+  }
+
   const bh = 16;
   const bw = 32;
   for (let y = 0; y < 256; y += bh) {
     const off = (Math.floor(y / bh) % 2) * (bw * 0.5);
     for (let x = -bw; x < 256 + bw; x += bw) {
-      const shade = 0.85 + rand() * 0.3;
+      const shade = 0.78 + rand() * 0.34;
+      const warmShift = (rand() - 0.5) * 0.08;
       const col = base.clone().multiplyScalar(shade);
+      col.r = Math.min(1, Math.max(0, col.r + warmShift));
+      col.b = Math.min(1, Math.max(0, col.b - warmShift * 0.5));
       ctx.fillStyle = `#${col.getHexString()}`;
-      ctx.fillRect(x + off + 1, y + 1, bw - 2, bh - 2);
+      ctx.fillRect(x + off + 1.5, y + 1.5, bw - 3, bh - 3);
+
+      // Subtle top kiln edge highlight + bottom recess shadow inside each brick
+      ctx.fillStyle = 'rgba(255,236,214,0.09)';
+      ctx.fillRect(x + off + 2, y + 1.5, bw - 4, 2);
+      ctx.fillStyle = 'rgba(28,14,10,0.12)';
+      ctx.fillRect(x + off + 2, y + bh - 3, bw - 4, 1.5);
     }
   }
   const tex = new THREE.CanvasTexture(c);
@@ -727,7 +834,24 @@ export function createMembraneTexture(maxAniso: number, tintHex = '#F4F7FB', sea
   const ctx = c.getContext('2d')!;
   ctx.fillStyle = tintHex;
   ctx.fillRect(0, 0, 256, 256);
-  // Subtle PTFE cable ribs & panels
+
+  // Soft tensioned panel luminance gradient between radial cables
+  for (let x = 0; x < 256; x += 64) {
+    const g = ctx.createLinearGradient(x, 0, x + 64, 0);
+    g.addColorStop(0, 'rgba(148,163,184,0.12)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.09)');
+    g.addColorStop(1, 'rgba(148,163,184,0.12)');
+    ctx.fillStyle = g;
+    ctx.fillRect(x, 0, 64, 256);
+  }
+
+  // Fine woven architectural PTFE micro-texture
+  ctx.fillStyle = 'rgba(100,116,139,0.035)';
+  for (let y = 0; y < 256; y += 4) {
+    ctx.fillRect(0, y, 256, 1);
+  }
+
+  // PTFE cable ribs & welded cross seams
   ctx.strokeStyle = seamHex;
   ctx.lineWidth = 3;
   for (let x = 0; x <= 256; x += 64) {
@@ -737,7 +861,7 @@ export function createMembraneTexture(maxAniso: number, tintHex = '#F4F7FB', sea
     ctx.stroke();
   }
   ctx.lineWidth = 1.5;
-  ctx.globalAlpha = 0.45;
+  ctx.globalAlpha = 0.5;
   for (let y = 32; y < 256; y += 32) {
     ctx.beginPath();
     ctx.moveTo(0, y);
@@ -762,7 +886,14 @@ export function createGlassFacadeTexture(maxAniso: number, baseHex = '#0D1F38', 
   ctx.fillStyle = baseHex;
   ctx.fillRect(0, 0, 512, 128);
 
-  //Mullions & warm/cool backlit luxury box interior strips
+  // Subtle vertical sky-reflection gradient across panes + crisp aluminum mullions
+  const skyPaneGrad = ctx.createLinearGradient(0, 14, 0, 112);
+  skyPaneGrad.addColorStop(0, 'rgba(186,230,253,0.16)');
+  skyPaneGrad.addColorStop(0.45, 'rgba(56,189,248,0.05)');
+  skyPaneGrad.addColorStop(1, 'rgba(15,23,42,0.22)');
+  ctx.fillStyle = skyPaneGrad;
+  ctx.fillRect(0, 14, 512, 98);
+
   let seed = 6613;
   const rand = () => {
     seed = (seed * 16807) % 2147483647;
@@ -770,16 +901,16 @@ export function createGlassFacadeTexture(maxAniso: number, baseHex = '#0D1F38', 
   };
   for (let x = 0; x < 512; x += 32) {
     const lit = rand();
-    if (lit > 0.32) {
-      ctx.fillStyle = lit > 0.68 ? 'rgba(255,232,188,0.34)' : litHex;
-      ctx.globalAlpha = lit > 0.68 ? 0.55 : 0.24;
-      ctx.fillRect(x + 3, 18, 26, 90);
+    if (lit > 0.34) {
+      ctx.fillStyle = lit > 0.68 ? 'rgba(255,232,188,0.32)' : litHex;
+      ctx.globalAlpha = lit > 0.68 ? 0.48 : 0.22;
+      ctx.fillRect(x + 4, 20, 24, 86);
       ctx.globalAlpha = 1;
     }
-    ctx.fillStyle = 'rgba(226,232,240,0.22)';
-    ctx.fillRect(x, 0, 2, 128);
+    ctx.fillStyle = 'rgba(203,213,225,0.34)';
+    ctx.fillRect(x, 0, 3, 128);
   }
-  ctx.fillStyle = 'rgba(15,23,42,0.55)';
+  ctx.fillStyle = 'rgba(15,23,42,0.68)';
   ctx.fillRect(0, 0, 512, 14);
   ctx.fillRect(0, 112, 512, 16);
 
@@ -959,7 +1090,8 @@ export function createSightscreenAssembly(
   maxAniso: number,
   frameHex: string,
   headerHex: string,
-  classicTimber = false
+  classicTimber = false,
+  sharedSteelPbr?: PbrDetailMapPair
 ): THREE.Group {
   const sightTex = tracker.trackTex(createSightscreenTexture(maxAniso, classicTimber ? '#F7F5EE' : '#EFF3F8'));
   const g = new THREE.Group();
@@ -968,15 +1100,23 @@ export function createSightscreenAssembly(
   const frameMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: frameHex,
-      roughness: classicTimber ? 0.72 : 0.42,
-      metalness: classicTimber ? 0.08 : 0.52,
+      normalMap: sharedSteelPbr?.normalMap ?? null,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughnessMap: sharedSteelPbr?.roughnessMap ?? null,
+      roughness: sharedSteelPbr ? (classicTimber ? 1.0 : 0.96) : (classicTimber ? 0.72 : 0.42),
+      metalness: classicTimber ? 0.06 : 0.48,
+      envMapIntensity: classicTimber ? 0.35 : 0.68,
     })
   );
   const headerMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: headerHex, roughness: 0.45, metalness: 0.25 })
+    new THREE.MeshStandardMaterial({
+      color: headerHex,
+      roughness: 0.45,
+      metalness: classicTimber ? 0.06 : 0.24,
+    })
   );
   const faceMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ map: sightTex, roughness: 0.74, metalness: 0.02 })
+    new THREE.MeshStandardMaterial({ map: sightTex, roughness: 0.78, metalness: 0.02 })
   );
 
   const base = new THREE.Mesh(tracker.trackGeo(new THREE.BoxGeometry(12.2, 0.36, 1.4)), frameMat);
@@ -1398,14 +1538,22 @@ export function createMastSharedAssets(
   ledTex: THREE.Texture,
   haloOpacity: number,
   towerHex = '#64748B',
-  headHex = '#1E293B'
+  headHex = '#1E293B',
+  sharedConcretePbr?: PbrDetailMapPair,
+  sharedSteelPbr?: PbrDetailMapPair
 ): MastSharedAssets {
-  const mastConcretePbr = createConcretePbrMaps(2, 2, 1);
-  const mastSteelPbr = createBrushedSteelPbrMaps(2, 1, 5);
-  tracker.trackTex(mastConcretePbr.normalMap);
-  tracker.trackTex(mastConcretePbr.roughnessMap);
-  tracker.trackTex(mastSteelPbr.normalMap);
-  tracker.trackTex(mastSteelPbr.roughnessMap);
+  const mastConcretePbr = sharedConcretePbr ?? (() => {
+    const p = createConcretePbrMaps(2, 2, 1);
+    tracker.trackTex(p.normalMap);
+    tracker.trackTex(p.roughnessMap);
+    return p;
+  })();
+  const mastSteelPbr = sharedSteelPbr ?? (() => {
+    const p = createBrushedSteelPbrMaps(2, 1, 5);
+    tracker.trackTex(p.normalMap);
+    tracker.trackTex(p.roughnessMap);
+    return p;
+  })();
 
   const concreteMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
@@ -1413,8 +1561,8 @@ export function createMastSharedAssets(
       normalMap: mastConcretePbr.normalMap,
       normalScale: new THREE.Vector2(0.45, 0.45),
       roughnessMap: mastConcretePbr.roughnessMap,
-      roughness: 0.90,
-      metalness: 0.06,
+      roughness: 1.0,
+      metalness: 0.04,
     })
   );
   const steelMat = tracker.trackMat(
@@ -1423,9 +1571,9 @@ export function createMastSharedAssets(
       normalMap: mastSteelPbr.normalMap,
       normalScale: new THREE.Vector2(0.28, 0.28),
       roughnessMap: mastSteelPbr.roughnessMap,
-      metalness: 0.72,
-      roughness: 0.42,
-      envMapIntensity: 0.85,
+      metalness: 0.64,
+      roughness: 1.0,
+      envMapIntensity: 0.78,
     })
   );
   const darkMat = tracker.trackMat(
@@ -1434,9 +1582,9 @@ export function createMastSharedAssets(
       normalMap: mastSteelPbr.normalMap,
       normalScale: new THREE.Vector2(0.22, 0.22),
       roughnessMap: mastSteelPbr.roughnessMap,
-      metalness: 0.62,
-      roughness: 0.48,
-      envMapIntensity: 0.65,
+      metalness: 0.54,
+      roughness: 1.0,
+      envMapIntensity: 0.62,
     })
   );
   const panelMat = tracker.trackMat(
@@ -1655,33 +1803,43 @@ export function createFieldDugoutsAndBroadcast(
   tracker: ResourceTracker,
   maxAniso: number,
   homeTeamHex = '#1D4ED8',
-  awayTeamHex = '#EAB308'
+  awayTeamHex = '#EAB308',
+  sharedPbr?: SharedStadiumPbrMaps
 ): THREE.Group {
   const root = new THREE.Group();
   root.name = 'dugouts_and_broadcast_instanced';
-  const concretePbr = createConcretePbrMaps(Math.min(4, maxAniso), 4, 2);
-  const steelPbr = createBrushedSteelPbrMaps(Math.min(4, maxAniso), 2, 2);
-  tracker.trackTex(concretePbr.normalMap);
-  tracker.trackTex(concretePbr.roughnessMap);
-  tracker.trackTex(steelPbr.normalMap);
-  tracker.trackTex(steelPbr.roughnessMap);
+  const concretePbr = sharedPbr?.concrete ?? (() => {
+    const p = createConcretePbrMaps(Math.min(4, maxAniso), 4, 2);
+    tracker.trackTex(p.normalMap);
+    tracker.trackTex(p.roughnessMap);
+    return p;
+  })();
+  const steelPbr = sharedPbr?.steel ?? (() => {
+    const p = createBrushedSteelPbrMaps(Math.min(4, maxAniso), 2, 2);
+    tracker.trackTex(p.normalMap);
+    tracker.trackTex(p.roughnessMap);
+    return p;
+  })();
 
   const deckMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#1E293B',
       normalMap: concretePbr.normalMap,
+      normalScale: new THREE.Vector2(0.4, 0.4),
       roughnessMap: concretePbr.roughnessMap,
-      roughness: 0.88,
-      metalness: 0.08,
+      roughness: 1.0,
+      metalness: 0.04,
     })
   );
   const frameMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#475569',
       normalMap: steelPbr.normalMap,
+      normalScale: new THREE.Vector2(0.26, 0.26),
       roughnessMap: steelPbr.roughnessMap,
-      roughness: 0.36,
-      metalness: 0.72,
+      roughness: 1.0,
+      metalness: 0.64,
+      envMapIntensity: 0.78,
     })
   );
   const canopyMat = tracker.trackMat(
@@ -1796,7 +1954,16 @@ export function createFieldDugoutsAndBroadcast(
     new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.34, metalness: 0.25 })
   );
   const lensGlassMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#0B1324', roughness: 0.10, metalness: 0.85 })
+    new THREE.MeshPhysicalMaterial({
+      color: '#0B1324',
+      roughness: 0.08,
+      metalness: 0.14,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+      ior: 1.52,
+      reflectivity: 0.94,
+      envMapIntensity: 0.96,
+    })
   );
   const tallyMat = tracker.trackMat(new THREE.MeshBasicMaterial({ color: '#EF4444' }));
 

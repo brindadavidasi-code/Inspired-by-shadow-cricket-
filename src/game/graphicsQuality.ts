@@ -238,8 +238,98 @@ export interface PbrDetailMapPair {
   roughnessMap: THREE.DataTexture;
 }
 
+export interface PbrAlbedoDetailSet extends PbrDetailMapPair {
+  map: THREE.CanvasTexture;
+}
+
+function periodicHash2(ix: number, iy: number, periodX: number, periodY: number, seed: number): number {
+  const wx = ((ix % periodX) + periodX) % periodX;
+  const wy = ((iy % periodY) + periodY) % periodY;
+  let n = (wx * 374761393 + wy * 668265263 + seed * 1442695041) | 0;
+  n = (n ^ (n >>> 13)) * 1274126177;
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967295;
+}
+
+function periodicValueNoise(
+  u: number,
+  v: number,
+  freqX: number,
+  freqY: number,
+  seed: number
+): number {
+  const px = u * freqX;
+  const py = v * freqY;
+  const x0 = Math.floor(px);
+  const y0 = Math.floor(py);
+  const fx = px - x0;
+  const fy = py - y0;
+  const sx = fx * fx * (3 - 2 * fx);
+  const sy = fy * fy * (3 - 2 * fy);
+  const a = periodicHash2(x0, y0, freqX, freqY, seed);
+  const b = periodicHash2(x0 + 1, y0, freqX, freqY, seed);
+  const c = periodicHash2(x0, y0 + 1, freqX, freqY, seed);
+  const d = periodicHash2(x0 + 1, y0 + 1, freqX, freqY, seed);
+  return (a + (b - a) * sx) * (1 - sy) + (c + (d - c) * sx) * sy;
+}
+
+export function periodicFbm(
+  u: number,
+  v: number,
+  baseFreqX: number,
+  baseFreqY: number,
+  octaves: number,
+  seed: number
+): number {
+  let sum = 0;
+  let amp = 0.5;
+  let norm = 0;
+  let fx = baseFreqX;
+  let fy = baseFreqY;
+  for (let o = 0; o < octaves; o++) {
+    sum += amp * periodicValueNoise(u, v, fx, fy, seed + o * 97);
+    norm += amp;
+    amp *= 0.5;
+    fx *= 2;
+    fy *= 2;
+  }
+  return sum / Math.max(1e-6, norm);
+}
+
 /**
- * Weathered architectural concrete normal & roughness maps (tileable power-of-2).
+ * Converts a scalar heightfield [0..1] into a seamless tileable tangent-space normal map.
+ * Uses periodic wrap around edges so tiled geometry never shows seam discontinuities.
+ */
+export function heightFieldToNormalRgba(
+  heights: Float32Array,
+  width: number,
+  height: number,
+  strength: number
+): Uint8Array {
+  const nData = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) {
+    const yUp = (y + 1) % height;
+    const yDn = (y - 1 + height) % height;
+    for (let x = 0; x < width; x++) {
+      const xR = (x + 1) % width;
+      const xL = (x - 1 + width) % width;
+      const dX = (heights[y * width + xR] - heights[y * width + xL]) * strength;
+      const dY = (heights[yUp * width + x] - heights[yDn * width + x]) * strength;
+      const nx = -dX;
+      const ny = -dY;
+      const nz = 1.0;
+      const invLen = 1 / Math.sqrt(nx * nx + ny * ny + nz * nz);
+      const idx = (y * width + x) * 4;
+      nData[idx] = Math.max(0, Math.min(255, Math.round((nx * invLen * 0.5 + 0.5) * 255)));
+      nData[idx + 1] = Math.max(0, Math.min(255, Math.round((ny * invLen * 0.5 + 0.5) * 255)));
+      nData[idx + 2] = Math.max(0, Math.min(255, Math.round((nz * invLen * 0.5 + 0.5) * 255)));
+      nData[idx + 3] = 255;
+    }
+  }
+  return nData;
+}
+
+/**
+ * Seamless weathered architectural concrete normal & roughness maps (128x128 tileable).
  */
 export function createConcretePbrMaps(
   maxAniso: number,
@@ -247,26 +337,33 @@ export function createConcretePbrMaps(
   repeatY = 2
 ): PbrDetailMapPair {
   const size = 128;
-  const nData = new Uint8Array(size * size * 4);
+  const heights = new Float32Array(size * size);
   const rData = new Uint8Array(size * size * 4);
-  const rand = makeSeededRand(3119);
 
   for (let y = 0; y < size; y++) {
+    const v = y / size;
+    const seamY = y % 64 < 2;
     for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const seamX = x % 64 < 2;
+      const isSeam = seamX || seamY;
+
+      const macro = periodicFbm(u, v, 4, 4, 3, 3119);
+      const fine = periodicValueNoise(u, v, 32, 32, 3191);
+      // Tie-rod form holes centered inside each 64x64 formwork panel
+      const px = (x % 64) - 32;
+      const py = (y % 64) - 32;
+      const distTie = Math.sqrt((Math.abs(px) - 18) ** 2 + (Math.abs(py) - 18) ** 2);
+      const tieRecess = distTie < 2.2 ? (2.2 - distTie) * 0.16 : 0;
+
+      const h = macro * 0.42 + fine * 0.24 - (isSeam ? 0.34 : 0) - tieRecess;
+      heights[y * size + x] = h;
+
+      const rVal = Math.max(
+        186,
+        Math.min(248, Math.round(212 + (macro - 0.5) * 32 + (fine - 0.5) * 20 + (isSeam ? 22 : 0)))
+      );
       const idx = (y * size + x) * 4;
-      const macro = Math.sin(x * 0.14 + Math.cos(y * 0.11) * 1.4) * 0.14;
-      const seam = x % 64 < 2 || y % 64 < 2 ? -0.32 : 0;
-      const grain = (rand() - 0.5) * 0.42;
-      const nx = Math.max(-1, Math.min(1, macro + seam * 0.6 + grain));
-      const ny = Math.max(-1, Math.min(1, macro * 0.7 + seam * 0.6 + (rand() - 0.5) * 0.42));
-      const nz = Math.sqrt(Math.max(0.35, 1 - nx * nx * 0.35 - ny * ny * 0.35));
-
-      nData[idx] = Math.round((nx * 0.5 + 0.5) * 255);
-      nData[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      nData[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-      nData[idx + 3] = 255;
-
-      const rVal = Math.max(185, Math.min(248, Math.round(218 + (seam < 0 ? 18 : 0) + (rand() - 0.5) * 28)));
       rData[idx] = rVal;
       rData[idx + 1] = rVal;
       rData[idx + 2] = rVal;
@@ -275,13 +372,13 @@ export function createConcretePbrMaps(
   }
 
   return {
-    normalMap: finalizeDataMap(nData, size, size, repeatX, repeatY, maxAniso),
+    normalMap: finalizeDataMap(heightFieldToNormalRgba(heights, size, size, 1.8), size, size, repeatX, repeatY, maxAniso),
     roughnessMap: finalizeDataMap(rData, size, size, repeatX, repeatY, maxAniso),
   };
 }
 
 /**
- * Brushed structural steel normal & roughness maps for floodlight masts and roof trusses.
+ * Seamless brushed structural steel normal & roughness maps (128x128 tileable).
  */
 export function createBrushedSteelPbrMaps(
   maxAniso: number,
@@ -289,30 +386,27 @@ export function createBrushedSteelPbrMaps(
   repeatY = 4
 ): PbrDetailMapPair {
   const size = 128;
-  const nData = new Uint8Array(size * size * 4);
+  const heights = new Float32Array(size * size);
   const rData = new Uint8Array(size * size * 4);
   const rand = makeSeededRand(7919);
 
   const rowBias = new Float32Array(size);
   for (let y = 0; y < size; y++) {
-    rowBias[y] = (rand() - 0.5) * 0.32;
+    rowBias[y] = (rand() - 0.5) * 0.35;
   }
 
   for (let y = 0; y < size; y++) {
-    const seamY = y % 64 < 2 ? 0.36 : 0;
+    const v = y / size;
+    const seamY = y % 64 < 2;
     for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const brush = rowBias[y] + (periodicValueNoise(u, v, 8, 64, 7937) - 0.5) * 0.28;
+      const h = 0.5 + brush * 0.22 - (seamY ? 0.28 : 0);
+      heights[y * size + x] = h;
+
+      // Satin brushed structural steel (0.28..0.46), slightly matte at weld/flange seams
+      const rVal = Math.max(72, Math.min(164, Math.round(92 + brush * 46 + (seamY ? 42 : 0))));
       const idx = (y * size + x) * 4;
-      const streak = rowBias[y] + (rand() - 0.5) * 0.14;
-      const nx = Math.max(-1, Math.min(1, streak * 0.35));
-      const ny = Math.max(-1, Math.min(1, streak * 0.9 + seamY));
-      const nz = Math.sqrt(Math.max(0.45, 1 - nx * nx * 0.3 - ny * ny * 0.3));
-
-      nData[idx] = Math.round((nx * 0.5 + 0.5) * 255);
-      nData[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      nData[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-      nData[idx + 3] = 255;
-
-      const rVal = Math.max(72, Math.min(156, Math.round(98 + streak * 42 + (seamY > 0 ? 34 : 0))));
       rData[idx] = rVal;
       rData[idx + 1] = rVal;
       rData[idx + 2] = rVal;
@@ -321,7 +415,450 @@ export function createBrushedSteelPbrMaps(
   }
 
   return {
-    normalMap: finalizeDataMap(nData, size, size, repeatX, repeatY, maxAniso),
+    normalMap: finalizeDataMap(heightFieldToNormalRgba(heights, size, size, 1.45), size, size, repeatX, repeatY, maxAniso),
+    roughnessMap: finalizeDataMap(rData, size, size, repeatX, repeatY, maxAniso),
+  };
+}
+
+/**
+ * Seamless running-bond terracotta brick normal & roughness maps (256x256),
+ * matched 1:1 to createBrickTexture's 16px-tall x 32px-wide courses.
+ */
+export function createBrickPbrMaps(
+  maxAniso: number,
+  repeatX = 3,
+  repeatY = 2
+): PbrDetailMapPair {
+  const size = 256;
+  const bh = 16;
+  const bw = 32;
+  const heights = new Float32Array(size * size);
+  const rData = new Uint8Array(size * size * 4);
+
+  for (let y = 0; y < size; y++) {
+    // Match CanvasTexture flipY orientation (canvas y = 0 is top -> DataTexture v = 1)
+    const cy = size - 1 - y;
+    const row = Math.floor(cy / bh);
+    const localY = cy % bh;
+    const off = (row % 2) * (bw * 0.5);
+    const v = y / size;
+
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const sx = (x + off) % bw;
+      const col = Math.floor(((x + off) % size) / bw);
+
+      const distEdgeX = Math.min(sx, bw - 1 - sx);
+      const distEdgeY = Math.min(localY, bh - 1 - localY);
+      const edgeDist = Math.min(distEdgeX, distEdgeY);
+      const isMortar = edgeDist < 1.3;
+      const bevel = Math.min(1, edgeDist / 2.6);
+
+      const brickSeed = periodicHash2(col, row, 8, 16, 4111);
+      const kilnNoise = periodicFbm(u, v, 16, 16, 3, 4153);
+      const fineSand = periodicValueNoise(u, v, 64, 64, 4177);
+
+      const brickHeight = 0.62 + brickSeed * 0.14 + kilnNoise * 0.18 + fineSand * 0.08;
+      const mortarHeight = 0.12 + fineSand * 0.10;
+      heights[y * size + x] = isMortar ? mortarHeight : mortarHeight + bevel * (brickHeight - mortarHeight);
+
+      // Fired clay bricks: ~0.68..0.85 roughness; sandy mortar joints: ~0.92..0.98
+      const rVal = isMortar
+        ? Math.round(234 + fineSand * 18)
+        : Math.max(172, Math.min(228, Math.round(186 + brickSeed * 20 + (fineSand - 0.5) * 24)));
+      const idx = (y * size + x) * 4;
+      rData[idx] = rVal;
+      rData[idx + 1] = rVal;
+      rData[idx + 2] = rVal;
+      rData[idx + 3] = 255;
+    }
+  }
+
+  return {
+    normalMap: finalizeDataMap(heightFieldToNormalRgba(heights, size, size, 2.35), size, size, repeatX, repeatY, maxAniso),
+    roughnessMap: finalizeDataMap(rData, size, size, repeatX, repeatY, maxAniso),
+  };
+}
+
+/**
+ * Seamless PTFE / tensile fabric membrane normal & roughness maps (256x256),
+ * matching createMembraneTexture's radial cable ribs (every 64px) and cross seams (every 32px).
+ */
+export function createMembranePbrMaps(
+  maxAniso: number,
+  repeatX = 1,
+  repeatY = 1
+): PbrDetailMapPair {
+  const size = 256;
+  const heights = new Float32Array(size * size);
+  const rData = new Uint8Array(size * size * 4);
+
+  for (let y = 0; y < size; y++) {
+    const cy = size - 1 - y;
+    const v = y / size;
+    const dySeam = Math.min(cy % 32, 32 - (cy % 32));
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const dxCable = Math.min(x % 64, 64 - (x % 64));
+
+      // Gentle catenary pillowing between radial tension ribs + raised weld seams
+      const pillow = Math.sin((x % 64) / 64 * Math.PI) * -0.18;
+      const cableRib = dxCable < 3.5 ? Math.cos((dxCable / 3.5) * Math.PI * 0.5) * 0.34 : 0;
+      const panelSeam = dySeam < 2.2 ? Math.cos((dySeam / 2.2) * Math.PI * 0.5) * 0.14 : 0;
+      const weave = (Math.sin((x / size) * Math.PI * 128) * Math.cos((y / size) * Math.PI * 128)) * 0.035;
+
+      heights[y * size + x] = 0.5 + pillow + cableRib + panelSeam + weave;
+
+      // Satin PTFE coating (0.34..0.46), slightly matte stitched cable seams (0.58..0.68)
+      const isSeam = dxCable < 2.5 || dySeam < 1.5;
+      const grain = periodicValueNoise(u, v, 24, 24, 6103);
+      const rVal = isSeam
+        ? Math.round(148 + grain * 26)
+        : Math.max(84, Math.min(130, Math.round(96 + grain * 24)));
+      const idx = (y * size + x) * 4;
+      rData[idx] = rVal;
+      rData[idx + 1] = rVal;
+      rData[idx + 2] = rVal;
+      rData[idx + 3] = 255;
+    }
+  }
+
+  return {
+    normalMap: finalizeDataMap(heightFieldToNormalRgba(heights, size, size, 1.85), size, size, repeatX, repeatY, maxAniso),
+    roughnessMap: finalizeDataMap(rData, size, size, repeatX, repeatY, maxAniso),
+  };
+}
+
+/**
+ * Seamless architectural glass curtain-wall normal & roughness maps (256x128),
+ * matched to createGlassFacadeTexture's 16-panel cadence so aluminum mullions stay matte-satin
+ * while glass bays catch clean PMREM sky/floodlight reflections with subtle pane bow.
+ */
+export function createGlassFacadePbrMaps(
+  maxAniso: number,
+  repeatX = 8,
+  repeatY = 1
+): PbrDetailMapPair {
+  const w = 256;
+  const h = 128;
+  const heights = new Float32Array(w * h);
+  const rData = new Uint8Array(w * h * 4);
+
+  for (let y = 0; y < h; y++) {
+    const cy = h - 1 - y;
+    const isTransom = cy < 14 || cy >= 112;
+    for (let x = 0; x < w; x++) {
+      const lx = x % 16;
+      const panelIdx = Math.floor(x / 16);
+      const isMullion = lx < 2;
+
+      if (isMullion || isTransom) {
+        heights[y * w + x] = 0.88;
+        const rVal = isTransom ? 132 : 112; // ~0.44..0.52 satin anodized aluminum
+        const idx = (y * w + x) * 4;
+        rData[idx] = rVal;
+        rData[idx + 1] = rVal;
+        rData[idx + 2] = rVal;
+        rData[idx + 3] = 255;
+      } else {
+        // Subtle thermal pillowing per glazed pane for realistic outdoor skyline reflections
+        const uPane = (lx - 2) / 14;
+        const vPane = (cy - 14) / 98;
+        const bow = Math.sin(uPane * Math.PI) * Math.sin(vPane * Math.PI);
+        const tilt = ((panelIdx * 37) % 11 - 5) * 0.008;
+        heights[y * w + x] = 0.35 + bow * 0.08 + uPane * tilt;
+
+        const paneNoise = periodicValueNoise(x / w, y / h, 16, 8, 6613);
+        const rVal = Math.max(18, Math.min(46, Math.round(24 + paneNoise * 16))); // 0.09..0.18 low-roughness glass
+        const idx = (y * w + x) * 4;
+        rData[idx] = rVal;
+        rData[idx + 1] = rVal;
+        rData[idx + 2] = rVal;
+        rData[idx + 3] = 255;
+      }
+    }
+  }
+
+  return {
+    normalMap: finalizeDataMap(heightFieldToNormalRgba(heights, w, h, 1.35), w, h, repeatX, repeatY, maxAniso),
+    roughnessMap: finalizeDataMap(rData, w, h, repeatX, repeatY, maxAniso),
+  };
+}
+
+/**
+ * Seamless coursed slate shingle normal & roughness maps (128x128) for heritage roofs.
+ */
+export function createSlateRoofPbrMaps(
+  maxAniso: number,
+  repeatX = 4,
+  repeatY = 3
+): PbrDetailMapPair {
+  const size = 128;
+  const courseH = 16;
+  const tileW = 32;
+  const heights = new Float32Array(size * size);
+  const rData = new Uint8Array(size * size * 4);
+
+  for (let y = 0; y < size; y++) {
+    const row = Math.floor(y / courseH);
+    const localY = y % courseH;
+    const off = (row % 2) * (tileW * 0.5);
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const sx = (x + off) % tileW;
+      const col = Math.floor(((x + off) % size) / tileW);
+      const tileVar = periodicHash2(col, row, 4, 8, 9103);
+      const cleave = periodicFbm(u, v, 8, 16, 3, 9127);
+
+      const slit = sx < 1.4;
+      const overlap = localY / courseH;
+      heights[y * size + x] = (slit ? 0.15 : 0.45 + overlap * 0.36 + tileVar * 0.08) + cleave * 0.12;
+
+      const rVal = slit || localY < 2
+        ? 214
+        : Math.max(122, Math.min(184, Math.round(142 + cleave * 34 + (tileVar - 0.5) * 20)));
+      const idx = (y * size + x) * 4;
+      rData[idx] = rVal;
+      rData[idx + 1] = rVal;
+      rData[idx + 2] = rVal;
+      rData[idx + 3] = 255;
+    }
+  }
+
+  return {
+    normalMap: finalizeDataMap(heightFieldToNormalRgba(heights, size, size, 1.9), size, size, repeatX, repeatY, maxAniso),
+    roughnessMap: finalizeDataMap(rData, size, size, repeatX, repeatY, maxAniso),
+  };
+}
+
+/**
+ * Seamless stained architectural timber plank PBR set (256x128 albedo + normal + roughness)
+ * for Newlands Oaks Pavilion balconies and heritage timber fascias.
+ */
+export function createTimberPbrSet(
+  maxAniso: number,
+  baseHex = '#784826',
+  repeatX = 3,
+  repeatY = 2
+): PbrAlbedoDetailSet {
+  const w = 256;
+  const h = 128;
+  const plankH = 32;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(w, h);
+  const px = img.data;
+
+  const baseCol = new THREE.Color(baseHex);
+  const rBase = Math.round(baseCol.r * 255);
+  const gBase = Math.round(baseCol.g * 255);
+  const bBase = Math.round(baseCol.b * 255);
+
+  const heights = new Float32Array(w * h);
+  const rData = new Uint8Array(w * h * 4);
+
+  for (let y = 0; y < h; y++) {
+    const cy = h - 1 - y;
+    const plank = Math.floor(cy / plankH);
+    const localY = cy % plankH;
+    const v = y / h;
+    const isJoint = localY < 2 || localY >= plankH - 1;
+    const plankShift = (periodicHash2(plank, 0, 4, 1, 5209) - 0.5) * 0.22;
+
+    for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const warp = periodicFbm(u, v, 2, 16, 3, 5231) * 1.4;
+      const ring = Math.sin((v * 24 + warp + plank * 0.7) * Math.PI * 2) * 0.5 + 0.5;
+      const fiber = periodicValueNoise(u, v, 8, 64, 5261);
+
+      const hVal = isJoint ? 0.14 : 0.58 + ring * 0.18 + fiber * 0.12;
+      heights[y * w + x] = hVal;
+
+      const idx = (y * w + x) * 4;
+      const rVal = isJoint
+        ? 226
+        : Math.max(132, Math.min(204, Math.round(156 + (1 - ring) * 28 + (fiber - 0.5) * 18)));
+      rData[idx] = rVal;
+      rData[idx + 1] = rVal;
+      rData[idx + 2] = rVal;
+      rData[idx + 3] = 255;
+
+      const cIdx = (cy * w + x) * 4;
+      const tone = isJoint ? 0.42 : 0.84 + plankShift + ring * 0.20 + (fiber - 0.5) * 0.10;
+      px[cIdx] = Math.max(0, Math.min(255, Math.round(rBase * tone)));
+      px[cIdx + 1] = Math.max(0, Math.min(255, Math.round(gBase * tone * 0.98)));
+      px[cIdx + 2] = Math.max(0, Math.min(255, Math.round(bBase * tone * 0.94)));
+      px[cIdx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeatX, repeatY);
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.anisotropy = Math.max(1, maxAniso);
+  map.needsUpdate = true;
+
+  return {
+    map,
+    normalMap: finalizeDataMap(heightFieldToNormalRgba(heights, w, h, 1.7), w, h, repeatX, repeatY, maxAniso),
+    roughnessMap: finalizeDataMap(rData, w, h, repeatX, repeatY, maxAniso),
+  };
+}
+
+/**
+ * Seamless honed ashlar marble PBR set (256x256 albedo + normal + roughness)
+ * with subtle sage-grey mineral veining and carved block joints for Islamabad Margalla.
+ */
+export function createMarblePbrSet(
+  maxAniso: number,
+  baseHex = '#EAECE8',
+  veinHex = '#8FA29B',
+  repeatX = 3,
+  repeatY = 2
+): PbrAlbedoDetailSet {
+  const size = 256;
+  const blockH = 64;
+  const blockW = 128;
+  const c = document.createElement('canvas');
+  c.width = size;
+  c.height = size;
+  const ctx = c.getContext('2d')!;
+  const img = ctx.createImageData(size, size);
+  const px = img.data;
+
+  const baseCol = new THREE.Color(baseHex);
+  const veinCol = new THREE.Color(veinHex);
+  const warmAccent = new THREE.Color('#D8D3C6');
+
+  const heights = new Float32Array(size * size);
+  const rData = new Uint8Array(size * size * 4);
+
+  for (let y = 0; y < size; y++) {
+    const cy = size - 1 - y;
+    const row = Math.floor(cy / blockH);
+    const localY = cy % blockH;
+    const off = (row % 2) * (blockW * 0.5);
+    const v = y / size;
+
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const sx = (x + off) % blockW;
+      const col = Math.floor(((x + off) % size) / blockW);
+      const distX = Math.min(sx, blockW - 1 - sx);
+      const distY = Math.min(localY, blockH - 1 - localY);
+      const edge = Math.min(distX, distY);
+      const isJoint = edge < 1.4;
+      const bevel = Math.min(1, edge / 3.2);
+
+      // Periodic turbulent mineral veining across honed limestone/marble slabs
+      const blockTone = (periodicHash2(col, row, 2, 4, 8311) - 0.5) * 0.045;
+      const turb = periodicFbm(u + blockTone, v, 3, 3, 4, 8353);
+      const veinWave = Math.abs(Math.sin((u * 2.0 + v * 3.0 + turb * 2.6) * Math.PI));
+      const veinStrength = Math.pow(Math.max(0, 1 - veinWave * 2.4), 2.2) * 0.52;
+      const warmCloud = periodicFbm(u, v, 4, 4, 2, 8387);
+
+      heights[y * size + x] = isJoint
+        ? 0.16
+        : 0.24 + bevel * (0.64 + turb * 0.12 - veinStrength * 0.06);
+
+      // Honed stone faces stay smooth satin (0.28..0.44); carved block joints stay matte (0.80)
+      const rVal = isJoint
+        ? 206
+        : Math.max(70, Math.min(126, Math.round(86 + turb * 22 + veinStrength * 28)));
+      const idx = (y * size + x) * 4;
+      rData[idx] = rVal;
+      rData[idx + 1] = rVal;
+      rData[idx + 2] = rVal;
+      rData[idx + 3] = 255;
+
+      const cIdx = (cy * size + x) * 4;
+      let r = baseCol.r * (1 + blockTone);
+      let g = baseCol.g * (1 + blockTone);
+      let b = baseCol.b * (1 + blockTone);
+
+      const warmBlend = (warmCloud - 0.45) * 0.22;
+      if (warmBlend > 0) {
+        r += (warmAccent.r - r) * warmBlend;
+        g += (warmAccent.g - g) * warmBlend;
+        b += (warmAccent.b - b) * warmBlend;
+      }
+
+      r += (veinCol.r - r) * veinStrength;
+      g += (veinCol.g - g) * veinStrength;
+      b += (veinCol.b - b) * veinStrength;
+
+      if (isJoint) {
+        r *= 0.72;
+        g *= 0.73;
+        b *= 0.72;
+      }
+
+      px[cIdx] = Math.max(0, Math.min(255, Math.round(r * 255)));
+      px[cIdx + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
+      px[cIdx + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
+      px[cIdx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  const map = new THREE.CanvasTexture(c);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  map.wrapT = THREE.RepeatWrapping;
+  map.repeat.set(repeatX, repeatY);
+  map.generateMipmaps = true;
+  map.minFilter = THREE.LinearMipmapLinearFilter;
+  map.magFilter = THREE.LinearFilter;
+  map.anisotropy = Math.max(1, maxAniso);
+  map.needsUpdate = true;
+
+  return {
+    map,
+    normalMap: finalizeDataMap(heightFieldToNormalRgba(heights, size, size, 1.55), size, size, repeatX, repeatY, maxAniso),
+    roughnessMap: finalizeDataMap(rData, size, size, repeatX, repeatY, maxAniso),
+  };
+}
+
+/**
+ * Lightweight 128x128 seamless organic turf normal & roughness pair for grass berms/terraces.
+ */
+export function createTurfMicroPbrMaps(
+  maxAniso: number,
+  repeatX = 12,
+  repeatY = 8
+): PbrDetailMapPair {
+  const size = 128;
+  const heights = new Float32Array(size * size);
+  const rData = new Uint8Array(size * size * 4);
+
+  for (let y = 0; y < size; y++) {
+    const v = y / size;
+    for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const clump = periodicFbm(u, v, 6, 6, 3, 2741);
+      const blades = periodicValueNoise(u, v, 32, 32, 2777);
+      heights[y * size + x] = clump * 0.55 + blades * 0.45;
+
+      const rVal = Math.max(198, Math.min(248, Math.round(224 + (0.5 - blades) * 34)));
+      const idx = (y * size + x) * 4;
+      rData[idx] = rVal;
+      rData[idx + 1] = rVal;
+      rData[idx + 2] = rVal;
+      rData[idx + 3] = 255;
+    }
+  }
+
+  return {
+    normalMap: finalizeDataMap(heightFieldToNormalRgba(heights, size, size, 1.45), size, size, repeatX, repeatY, maxAniso),
     roughnessMap: finalizeDataMap(rData, size, size, repeatX, repeatY, maxAniso),
   };
 }

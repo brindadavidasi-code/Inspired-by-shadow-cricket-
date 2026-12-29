@@ -15,11 +15,19 @@ import {
   createMountainArc,
   createOakTreesInstanced,
   createResourceTracker,
+  BOWL_AO,
   createSectorStripGeometry,
+  createSharedStadiumPbrMaps,
   createSightscreenAssembly,
   createVenueBoardTexture,
   type CrowdBand,
 } from './components';
+import {
+  createGlassFacadePbrMaps,
+  createSlateRoofPbrMaps,
+  createTimberPbrSet,
+  createTurfMicroPbrMaps,
+} from '../graphicsQuality';
 import type { BuiltStadiumArchitecture, StadiumBuildContext } from './types';
 
 /**
@@ -44,10 +52,12 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
   const beamMeshes: THREE.Mesh[] = [];
   const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
 
+  const sharedPbr = createSharedStadiumPbrMaps(tracker, ctx.maxAniso);
+
   // Cape green & Protea gold boundary cushions
   group.add(
     createBoundaryPerimeter(tracker, ctx.ropeRadius, '#0F5132', '#F59E0B', 48, '#F8FAFC', true),
-    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex)
+    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex, sharedPbr)
   );
 
   // Venue-specific textures
@@ -74,6 +84,19 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
     )
   );
   const oakGlassTex = tracker.trackTex(createGlassFacadeTexture(ctx.maxAniso, '#222832', '#F59E0B'));
+  const turfPbr = createTurfMicroPbrMaps(Math.min(4, ctx.maxAniso), 12, 8);
+  tracker.trackTex(turfPbr.normalMap);
+  tracker.trackTex(turfPbr.roughnessMap);
+  const slatePbr = createSlateRoofPbrMaps(Math.min(4, ctx.maxAniso), 4, 3);
+  tracker.trackTex(slatePbr.normalMap);
+  tracker.trackTex(slatePbr.roughnessMap);
+  const timberSet = createTimberPbrSet(Math.min(4, ctx.maxAniso), '#784826', 3, 2);
+  tracker.trackTex(timberSet.map);
+  tracker.trackTex(timberSet.normalMap);
+  tracker.trackTex(timberSet.roughnessMap);
+  const glassPbr = createGlassFacadePbrMaps(Math.min(4, ctx.maxAniso), 8, 1);
+  tracker.trackTex(glassPbr.normalMap);
+  tracker.trackTex(glassPbr.roughnessMap);
   const ribbonTex = tracker.trackTex(
     createLedRibbonTexture('#F59E0B', '#10B981', 'NEWLANDS · CAPE TOWN', '#1C1612', 5)
   );
@@ -95,30 +118,67 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
       side: THREE.DoubleSide,
       roughness: 0.92,
       envMapIntensity: 0.16,
+      vertexColors: true,
     })
   );
   const bermGrassMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#346E30',
       side: THREE.DoubleSide,
-      roughness: 0.96,
+      normalMap: turfPbr.normalMap,
+      normalScale: new THREE.Vector2(0.48, 0.48),
+      roughnessMap: turfPbr.roughnessMap,
+      roughness: 1.0,
       metalness: 0,
+      vertexColors: true,
     })
   );
   const plasterMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#EAE1D2', side: THREE.DoubleSide, roughness: 0.78 })
+    new THREE.MeshStandardMaterial({
+      color: '#EAE1D2',
+      side: THREE.DoubleSide,
+      normalMap: sharedPbr.concrete.normalMap,
+      normalScale: new THREE.Vector2(0.26, 0.26),
+      roughnessMap: sharedPbr.concrete.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.02,
+    })
   );
   const slateRoofMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#333C42', side: THREE.DoubleSide, roughness: 0.56, metalness: 0.22 })
+    new THREE.MeshStandardMaterial({
+      color: '#333C42',
+      side: THREE.DoubleSide,
+      normalMap: slatePbr.normalMap,
+      normalScale: new THREE.Vector2(0.48, 0.48),
+      roughnessMap: slatePbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.14,
+    })
   );
   const timberMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#784826', roughness: 0.78 })
+    new THREE.MeshStandardMaterial({
+      map: timberSet.map,
+      normalMap: timberSet.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: timberSet.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.02,
+      envMapIntensity: 0.36,
+    })
   );
   const oakGlassMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       map: oakGlassTex,
-      roughness: 0.2,
-      metalness: 0.62,
+      normalMap: glassPbr.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: glassPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.16,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      ior: 1.52,
+      reflectivity: 0.9,
+      envMapIntensity: 0.94,
       emissive: '#B45309',
       emissiveIntensity: ctx.isNightLike ? 0.25 : 0.06,
     })
@@ -149,7 +209,9 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
           16,
           [[64.6, 1.1], [69.0, 2.5], [74.5, 4.1], [80.5, 5.2], [87.0, 5.2], [90.0, 0]],
           1,
-          1
+          1,
+          BOWL_AO.berm,
+          0.10
         )
       ),
       bermGrassMat
@@ -174,7 +236,9 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
           12,
           [[64.8, 1.25], [68.4, 3.9], [72.0, 6.6], [75.2, 8.9]],
           1.4,
-          0.9
+          0.9,
+          BOWL_AO.lowerTier,
+          0.16
         )
       ),
       seatingMat
@@ -193,7 +257,9 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
           12,
           [[75.6, 10.15], [79.0, 12.8], [82.6, 15.6]],
           1.4,
-          0.8
+          0.8,
+          BOWL_AO.upperTier,
+          0.16
         )
       ),
       seatingMat
@@ -244,7 +310,9 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
           14,
           [[64.8, 1.25], [68.8, 4.1], [72.6, 7.0], [76.2, 9.6]],
           1.8,
-          0.9
+          0.9,
+          BOWL_AO.lowerTier,
+          0.16
         )
       ),
       seatingMat
@@ -263,7 +331,9 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
           14,
           [[76.8, 10.95], [80.6, 13.8], [84.2, 16.4]],
           1.8,
-          0.8
+          0.8,
+          BOWL_AO.upperTier,
+          0.16
         )
       ),
       seatingMat
@@ -321,7 +391,9 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
           10,
           [[64.8, 1.25], [68.0, 3.5], [71.4, 5.8]],
           1.2,
-          0.75
+          0.75,
+          BOWL_AO.openTier,
+          0.14
         )
       ),
       seatingMat
@@ -428,7 +500,9 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
 
   // Classic Cape sightscreen
   if (ctx.includeSightscreen) {
-    group.add(createSightscreenAssembly(tracker, ctx.maxAniso, '#28382B', '#F5EFE2', true));
+    group.add(
+      createSightscreenAssembly(tracker, ctx.maxAniso, '#28382B', '#F5EFE2', true, sharedPbr.steel)
+    );
   }
 
   // 4 Warm Classic Twin-Leg Steel Lattice Pylons framing (NOT bisecting) Table Mountain!
@@ -443,7 +517,9 @@ export function buildCapetownNewlands(ctx: StadiumBuildContext): BuiltStadiumArc
     floodLedTex,
     ctx.floodHaloOpacity,
     '#6E7275',
-    '#2B3034'
+    '#2B3034',
+    sharedPbr.concrete,
+    sharedPbr.steel
   );
   const towerPositions: Array<[number, number]> = [
     [-68, -60], // wide left so central Table Mountain plateau stays clear!

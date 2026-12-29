@@ -15,11 +15,19 @@ import {
   createOakTreesInstanced,
   createResourceTracker,
   createScallopedCanopyGeometry,
+  BOWL_AO,
   createSectorStripGeometry,
+  createSharedStadiumPbrMaps,
   createSightscreenAssembly,
   createVenueBoardTexture,
   type CrowdBand,
 } from './components';
+import {
+  createBrickPbrMaps,
+  createGlassFacadePbrMaps,
+  createMembranePbrMaps,
+  createSlateRoofPbrMaps,
+} from '../graphicsQuality';
 import type { BuiltStadiumArchitecture, StadiumBuildContext } from './types';
 
 /**
@@ -44,10 +52,12 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   const beamMeshes: THREE.Mesh[] = [];
   const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
 
+  const sharedPbr = createSharedStadiumPbrMaps(tracker, ctx.maxAniso);
+
   // Classic restrained dark-green & white rope perimeter
   group.add(
     createBoundaryPerimeter(tracker, ctx.ropeRadius, '#166534', '#F8FAFC', 44, '#F8FAFC', false),
-    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex)
+    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex, sharedPbr)
   );
 
   // Venue-specific textures
@@ -75,6 +85,18 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   );
   const brickTex = tracker.trackTex(createBrickTexture(ctx.maxAniso, '#8C3126'));
   const marqueeTex = tracker.trackTex(createMembraneTexture(ctx.maxAniso, '#FAF9F5', '#D6D3CD'));
+  const brickPbr = createBrickPbrMaps(Math.min(4, ctx.maxAniso), 3, 2);
+  tracker.trackTex(brickPbr.normalMap);
+  tracker.trackTex(brickPbr.roughnessMap);
+  const marqueePbr = createMembranePbrMaps(Math.min(4, ctx.maxAniso), 1, 1);
+  tracker.trackTex(marqueePbr.normalMap);
+  tracker.trackTex(marqueePbr.roughnessMap);
+  const slatePbr = createSlateRoofPbrMaps(Math.min(4, ctx.maxAniso), 4, 3);
+  tracker.trackTex(slatePbr.normalMap);
+  tracker.trackTex(slatePbr.roughnessMap);
+  const glassPbr = createGlassFacadePbrMaps(Math.min(4, ctx.maxAniso), 2, 1);
+  tracker.trackTex(glassPbr.normalMap);
+  tracker.trackTex(glassPbr.roughnessMap);
 
   // Shared materials
   const boardMat = tracker.trackMat(
@@ -90,27 +112,61 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
       side: THREE.DoubleSide,
       roughness: 0.92,
       envMapIntensity: 0.16,
+      vertexColors: true,
     })
   );
   const brickMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ map: brickTex, roughness: 0.82 })
+    new THREE.MeshStandardMaterial({
+      map: brickTex,
+      normalMap: brickPbr.normalMap,
+      normalScale: new THREE.Vector2(0.55, 0.55),
+      roughnessMap: brickPbr.roughnessMap,
+      roughness: 1.0,
+      envMapIntensity: 0.32,
+    })
   );
   const creamMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#F5EFE2', roughness: 0.56 })
+    new THREE.MeshStandardMaterial({
+      color: '#F5EFE2',
+      normalMap: sharedPbr.concrete.normalMap,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      roughnessMap: sharedPbr.concrete.roughnessMap,
+      roughness: 0.78,
+      metalness: 0.02,
+    })
   );
   const slateMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#2F3B47', roughness: 0.62, metalness: 0.18 })
+    new THREE.MeshStandardMaterial({
+      color: '#2F3B47',
+      normalMap: slatePbr.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: slatePbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.12,
+    })
   );
   const concreteMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#D6D3D1', side: THREE.DoubleSide, roughness: 0.8 })
+    new THREE.MeshStandardMaterial({
+      color: '#D6D3D1',
+      side: THREE.DoubleSide,
+      normalMap: sharedPbr.concrete.normalMap,
+      normalScale: new THREE.Vector2(0.38, 0.38),
+      roughnessMap: sharedPbr.concrete.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.02,
+    })
   );
   const marqueeMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       map: marqueeTex,
       side: THREE.DoubleSide,
-      roughness: 0.45,
+      normalMap: marqueePbr.normalMap,
+      normalScale: new THREE.Vector2(0.34, 0.34),
+      roughnessMap: marqueePbr.roughnessMap,
+      roughness: 1.0,
       metalness: 0.04,
       envMapIntensity: 0.35,
+      vertexColors: true,
     })
   );
   const greenHedgeMat = tracker.trackMat(
@@ -147,7 +203,9 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
     const lowerProfile: Array<[number, number]> = [[65.2, 1.2], [68.2, 3.6], [71.2, 5.8], [73.6, 7.6]];
     g.add(
       new THREE.Mesh(
-        tracker.trackGeo(createSectorStripGeometry(st.start, st.len, 10, lowerProfile, 1.2, 0.85)),
+        tracker.trackGeo(
+          createSectorStripGeometry(st.start, st.len, 10, lowerProfile, 1.2, 0.85, BOWL_AO.lowerTier, 0.16)
+        ),
         seatingMat
       )
     );
@@ -164,7 +222,18 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
     const midProfile: Array<[number, number]> = [[73.8, 8.85], [76.5, 11.1], [79.2, 13.2]];
     g.add(
       new THREE.Mesh(
-        tracker.trackGeo(createSectorStripGeometry(st.start, st.len, 10, midProfile, 1.1, 0.65)),
+        tracker.trackGeo(
+          createSectorStripGeometry(
+            st.start,
+            st.len,
+            10,
+            midProfile,
+            1.1,
+            0.65,
+            isThree ? BOWL_AO.midTier : BOWL_AO.upperTier,
+            0.16
+          )
+        ),
         seatingMat
       )
     );
@@ -182,7 +251,16 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
       g.add(
         new THREE.Mesh(
           tracker.trackGeo(
-            createSectorStripGeometry(st.start, st.len, 10, [[79.5, 14.25], [82.4, 16.5], [85.2, 18.6]], 1.3, 0.65)
+            createSectorStripGeometry(
+              st.start,
+              st.len,
+              10,
+              [[79.5, 14.25], [82.4, 16.5], [85.2, 18.6]],
+              1.3,
+              0.65,
+              BOWL_AO.upperTier,
+              0.16
+            )
           ),
           seatingMat
         )
@@ -294,7 +372,15 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
 
   // Instanced arched Victorian window recesses across both gallery floors (14 → 1 draw call)
   const winMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#1E293B', roughness: 0.2, metalness: 0.6 })
+    new THREE.MeshStandardMaterial({
+      color: '#1E293B',
+      normalMap: glassPbr.normalMap,
+      normalScale: new THREE.Vector2(0.16, 0.16),
+      roughnessMap: glassPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.2,
+      envMapIntensity: 0.72,
+    })
   );
   const winGeo = tracker.trackGeo(new THREE.BoxGeometry(2.0, 3.0, 0.35));
   const winXs = [-12, -8, -4, 0, 4, 8, 12];
@@ -389,17 +475,26 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
   const podMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#F8FAFC',
-      roughness: 0.2,
-      metalness: 0.28,
-      envMapIntensity: 0.72,
+      normalMap: sharedPbr.steel.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: sharedPbr.steel.roughnessMap,
+      roughness: 0.96,
+      metalness: 0.32,
+      envMapIntensity: 0.74,
     })
   );
   const podGlassMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       color: '#0E243D',
+      normalMap: glassPbr.normalMap,
+      normalScale: new THREE.Vector2(0.1, 0.1),
       roughness: 0.12,
-      metalness: 0.85,
-      envMapIntensity: 0.9,
+      metalness: 0.16,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.06,
+      ior: 1.52,
+      reflectivity: 0.94,
+      envMapIntensity: 1.0,
     })
   );
   // Sculptural semi-monocoque aluminum shell elevated on angled twin pylons
@@ -480,7 +575,9 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
 
   // Traditional painted white timber sightscreen
   if (ctx.includeSightscreen) {
-    group.add(createSightscreenAssembly(tracker, ctx.maxAniso, '#143A24', '#F8FAFC', true));
+    group.add(
+      createSightscreenAssembly(tracker, ctx.maxAniso, '#143A24', '#F8FAFC', true, sharedPbr.steel)
+    );
   }
 
   // 4 Iconic Sleek Curved Swan-Neck Retractable-Style Lord's Floodlight Masts
@@ -495,7 +592,9 @@ export function buildLondonLords(ctx: StadiumBuildContext): BuiltStadiumArchitec
     floodLedTex,
     ctx.floodHaloOpacity,
     '#E2E8F0',
-    '#334155'
+    '#334155',
+    sharedPbr.concrete,
+    sharedPbr.steel
   );
   const towerPositions: Array<[number, number]> = [
     [-54, -76],

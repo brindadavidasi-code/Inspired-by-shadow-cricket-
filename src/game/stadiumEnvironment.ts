@@ -3,9 +3,10 @@ import { getStadium } from './data';
 import { FIELD_DIMENSIONS } from './field/fieldState';
 import {
   createApronTrackTexture,
-  createBrushedSteelPbrMaps,
   createConcretePbrMaps,
   createPitchSkirtTexture,
+  heightFieldToNormalRgba,
+  periodicFbm,
 } from './graphicsQuality';
 import {
   buildStadiumArchitecture,
@@ -53,20 +54,20 @@ export function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
         fog: '#8E7F8C',
         fogDensity: 0.0040,
         sunColor: '#FFE6BF',
-        sunIntensity: 3.05,
+        sunIntensity: 3.55,
         sunPos: [28, 34, -24],
         hemiSky: '#9DC8F6',
-        hemiGround: '#4A5D36',
-        hemiIntensity: 1.22,
+        hemiGround: '#3E4F2C',
+        hemiIntensity: 0.74,
         rimColor: '#9CC9FF',
-        rimIntensity: 0.80,
+        rimIntensity: 0.58,
         rimPos: [-32, 22, 28],
         floodlightIntensity: 0.62,
         floodlightColor: '#FFF4DC',
         floodHaloOpacity: 0.34,
-        exposure: 1.05,
-        ambientBoost: 0.24,
-        envIntensity: 0.56,
+        exposure: 1.02,
+        ambientBoost: 0.08,
+        envIntensity: 0.52,
       };
     case 'day':
       return {
@@ -76,20 +77,20 @@ export function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
         fog: '#C2DCF2',
         fogDensity: 0.0033,
         sunColor: '#FFFDF6',
-        sunIntensity: 3.15,
+        sunIntensity: 3.75,
         sunPos: [24, 44, -20],
-        hemiSky: '#C4E4FF',
-        hemiGround: '#426B36',
-        hemiIntensity: 1.26,
+        hemiSky: '#B8DEFF',
+        hemiGround: '#385C2E',
+        hemiIntensity: 0.78,
         rimColor: '#CBE6FF',
-        rimIntensity: 0.72,
+        rimIntensity: 0.52,
         rimPos: [-28, 24, 30],
         floodlightIntensity: 0.22,
         floodlightColor: '#F8FBFF',
         floodHaloOpacity: 0.12,
-        exposure: 1.03,
-        ambientBoost: 0.20,
-        envIntensity: 0.50,
+        exposure: 1.00,
+        ambientBoost: 0.06,
+        envIntensity: 0.46,
       };
     case 'cool':
       return {
@@ -99,20 +100,20 @@ export function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
         fog: '#14294A',
         fogDensity: 0.0044,
         sunColor: '#EEF6FF',
-        sunIntensity: 2.35,
+        sunIntensity: 2.85,
         sunPos: [18, 40, -18],
-        hemiSky: '#6CA2EC',
-        hemiGround: '#244A2C',
-        hemiIntensity: 1.12,
+        hemiSky: '#5C92DC',
+        hemiGround: '#1E3C24',
+        hemiIntensity: 0.62,
         rimColor: '#60B8FF',
-        rimIntensity: 0.92,
+        rimIntensity: 0.72,
         rimPos: [-34, 24, 26],
         floodlightIntensity: 0.95,
         floodlightColor: '#EAF6FF',
         floodHaloOpacity: 0.50,
-        exposure: 1.16,
-        ambientBoost: 0.30,
-        envIntensity: 0.72,
+        exposure: 1.10,
+        ambientBoost: 0.10,
+        envIntensity: 0.62,
       };
     case 'sunset':
       return {
@@ -122,20 +123,20 @@ export function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
         fog: '#BA7E64',
         fogDensity: 0.0042,
         sunColor: '#FFD19A',
-        sunIntensity: 2.95,
+        sunIntensity: 3.45,
         sunPos: [36, 26, -24],
-        hemiSky: '#A690CE',
-        hemiGround: '#4A562F',
-        hemiIntensity: 1.16,
+        hemiSky: '#9882C2',
+        hemiGround: '#3E4927',
+        hemiIntensity: 0.68,
         rimColor: '#98B4F5',
-        rimIntensity: 0.75,
+        rimIntensity: 0.56,
         rimPos: [-30, 20, 30],
         floodlightIntensity: 0.55,
         floodlightColor: '#FFE8C2',
         floodHaloOpacity: 0.36,
-        exposure: 1.08,
-        ambientBoost: 0.25,
-        envIntensity: 0.56,
+        exposure: 1.04,
+        ambientBoost: 0.08,
+        envIntensity: 0.50,
       };
     case 'cloudy':
       return {
@@ -145,20 +146,20 @@ export function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
         fog: '#9FB3C7',
         fogDensity: 0.0046,
         sunColor: '#F3F7FD',
-        sunIntensity: 1.92,
+        sunIntensity: 2.45,
         sunPos: [20, 44, -18],
-        hemiSky: '#C8DDF4',
-        hemiGround: '#3A5E36',
-        hemiIntensity: 1.48,
+        hemiSky: '#BDD4EC',
+        hemiGround: '#32522E',
+        hemiIntensity: 0.98,
         rimColor: '#B8D4EE',
-        rimIntensity: 0.68,
+        rimIntensity: 0.46,
         rimPos: [-28, 22, 28],
         floodlightIntensity: 0.38,
         floodlightColor: '#F4F8FF',
         floodHaloOpacity: 0.22,
-        exposure: 1.04,
-        ambientBoost: 0.26,
-        envIntensity: 0.62,
+        exposure: 1.01,
+        ambientBoost: 0.08,
+        envIntensity: 0.54,
       };
     case 'dusk':
     default:
@@ -169,20 +170,20 @@ export function getTonePalette(tone: StadiumDef['ambientTone']): TonePalette {
         fog: '#294976',
         fogDensity: 0.0042,
         sunColor: '#F6FAFF',
-        sunIntensity: 2.55,
+        sunIntensity: 2.95,
         sunPos: [22, 38, -20],
-        hemiSky: '#7BB6F5',
-        hemiGround: '#2A5532',
-        hemiIntensity: 1.18,
+        hemiSky: '#6AA4E6',
+        hemiGround: '#22452A',
+        hemiIntensity: 0.66,
         rimColor: '#72B9FF',
-        rimIntensity: 0.85,
+        rimIntensity: 0.64,
         rimPos: [-32, 24, 28],
         floodlightIntensity: 0.75,
         floodlightColor: '#F0F8FF',
         floodHaloOpacity: 0.44,
-        exposure: 1.12,
-        ambientBoost: 0.28,
-        envIntensity: 0.64,
+        exposure: 1.07,
+        ambientBoost: 0.08,
+        envIntensity: 0.56,
       };
   }
 }
@@ -464,43 +465,33 @@ export function createVenueEnvironmentTexture(
 }
 
 /**
- * Generates shared linear normal + roughness detail maps for outfield turf.
- * Tiled across the 136m ground for natural grass blade sheen without high-res albedo bloat.
+ * Generates shared seamless linear normal + roughness detail maps for outfield turf.
+ * Uses periodic multi-octave blade + clump heightfield normals so the 136m field tiles seamlessly.
  */
 function createGrassDetailMaps(maxAniso: number): {
   normalMap: THREE.DataTexture;
   roughnessMap: THREE.DataTexture;
 } {
   const size = 256;
-  const nData = new Uint8Array(size * size * 4);
+  const heights = new Float32Array(size * size);
   const rData = new Uint8Array(size * size * 4);
 
-  let seed = 7319;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
   for (let y = 0; y < size; y++) {
+    const v = y / size;
     for (let x = 0; x < size; x++) {
+      const u = x / size;
+      const clump = periodicFbm(u, v, 4, 4, 3, 7319);
+      const bladeDirA = periodicFbm(u * 1.0 + v * 0.25, v * 2.0, 16, 16, 2, 7351);
+      const bladeDirB = periodicFbm(u * 2.0, v * 1.0 - u * 0.25, 16, 16, 2, 7393);
+      const fineBlade = periodicFbm(u, v, 32, 32, 2, 7417);
+
+      const h = clump * 0.36 + bladeDirA * 0.26 + bladeDirB * 0.22 + fineBlade * 0.26;
+      heights[y * size + x] = h;
+
+      // Dewy sunlit blade crests (~0.72) vs. matte shaded turf thatch (~0.94)
+      const tipSheen = Math.max(0, fineBlade - 0.45) * 1.4;
+      const rVal = Math.max(182, Math.min(244, Math.round(230 - tipSheen * 46 - (clump - 0.5) * 20)));
       const idx = (y * size + x) * 4;
-      // Multi-angle organic grass blade streak texture + fine turf clumps
-      const clumping = Math.sin(x * 0.09 + Math.cos(y * 0.07) * 1.6) * 0.22;
-      const bladeA = Math.sin(x * 0.68 + y * 0.22) * 0.28;
-      const bladeB = Math.cos(y * 0.74 - x * 0.19) * 0.26;
-      const micro = (rand() - 0.5) * 0.92;
-      const nx = Math.max(-1, Math.min(1, clumping + bladeA + micro * 0.58));
-      const ny = Math.max(-1, Math.min(1, clumping * 0.7 + bladeB + micro * 0.58));
-      const nz = Math.sqrt(Math.max(0.28, 1 - nx * nx * 0.36 - ny * ny * 0.36));
-
-      nData[idx] = Math.round((nx * 0.5 + 0.5) * 255);
-      nData[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      nData[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-      nData[idx + 3] = 255;
-
-      // Dewy sunlit blade tip variation: roughness 0.70..0.96
-      const tipSheen = Math.max(0, (bladeA + bladeB) * 0.5);
-      const rVal = Math.max(176, Math.min(248, Math.round(226 - tipSheen * 34 + (rand() - 0.5) * 28)));
       rData[idx] = rVal;
       rData[idx + 1] = rVal;
       rData[idx + 2] = rVal;
@@ -508,10 +499,16 @@ function createGrassDetailMaps(maxAniso: number): {
     }
   }
 
-  const normalMap = new THREE.DataTexture(nData, size, size, THREE.RGBAFormat);
+  const normalMap = new THREE.DataTexture(
+    heightFieldToNormalRgba(heights, size, size, 1.95),
+    size,
+    size,
+    THREE.RGBAFormat
+  );
+  normalMap.colorSpace = THREE.NoColorSpace;
   normalMap.wrapS = THREE.RepeatWrapping;
   normalMap.wrapT = THREE.RepeatWrapping;
-  normalMap.repeat.set(30, 30);
+  normalMap.repeat.set(32, 32);
   normalMap.generateMipmaps = true;
   normalMap.minFilter = THREE.LinearMipmapLinearFilter;
   normalMap.magFilter = THREE.LinearFilter;
@@ -519,9 +516,10 @@ function createGrassDetailMaps(maxAniso: number): {
   normalMap.needsUpdate = true;
 
   const roughnessMap = new THREE.DataTexture(rData, size, size, THREE.RGBAFormat);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
   roughnessMap.wrapS = THREE.RepeatWrapping;
   roughnessMap.wrapT = THREE.RepeatWrapping;
-  roughnessMap.repeat.set(30, 30);
+  roughnessMap.repeat.set(32, 32);
   roughnessMap.generateMipmaps = true;
   roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
   roughnessMap.magFilter = THREE.LinearFilter;
@@ -531,8 +529,106 @@ function createGrassDetailMaps(maxAniso: number): {
   return { normalMap, roughnessMap };
 }
 
+interface PitchCrackSegment {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  depth: number;
+}
+
+interface PitchFootmarkSpot {
+  u: number;
+  v: number;
+  rx: number;
+  ry: number;
+  angle: number;
+  depth: number;
+}
+
+function getSharedPitchWearFeatures(): {
+  cracks: PitchCrackSegment[];
+  footmarks: PitchFootmarkSpot[];
+  bounceMarks: PitchFootmarkSpot[];
+} {
+  let seed = 4242;
+  const rand = () => {
+    seed = (seed * 48271) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  const cracks: PitchCrackSegment[] = [];
+  for (let i = 0; i < 34; i++) {
+    let px = 0.14 + rand() * 0.72;
+    let py = 0.08 + rand() * 0.84;
+    const isCenterCrack = py > 0.22 && py < 0.78;
+    const segs = 4 + Math.floor(rand() * 3);
+    const depth = isCenterCrack ? 0.45 + rand() * 0.35 : 0.6 + rand() * 0.4;
+    for (let s = 0; s < segs; s++) {
+      const nx = Math.max(0.11, Math.min(0.89, px + (rand() - 0.5) * 0.055));
+      const ny = Math.max(0.05, Math.min(0.95, py + (0.008 + rand() * 0.018) * (rand() > 0.2 ? 1 : -1)));
+      cracks.push({ x0: px, y0: py, x1: nx, y1: ny, depth });
+      px = nx;
+      py = ny;
+    }
+  }
+
+  const footmarks: PitchFootmarkSpot[] = [];
+  const addFootCluster = (cu: number, cv: number, spreadU: number, spreadV: number, count: number, depthScale: number) => {
+    for (let i = 0; i < count; i++) {
+      footmarks.push({
+        u: cu + (rand() - 0.5) * spreadU,
+        v: cv + (rand() - 0.5) * spreadV,
+        rx: 0.016 + rand() * 0.022,
+        ry: 0.009 + rand() * 0.013,
+        angle: (rand() - 0.5) * 0.7,
+        depth: (0.45 + rand() * 0.55) * depthScale,
+      });
+    }
+  };
+  // Bowler follow-through footmarks (both ends, over & around the wicket)
+  addFootCluster(0.62, 0.145, 0.13, 0.065, 28, 1.0);
+  addFootCluster(0.38, 0.145, 0.11, 0.055, 22, 0.85);
+  addFootCluster(0.61, 0.855, 0.13, 0.065, 26, 0.95);
+  addFootCluster(0.39, 0.855, 0.11, 0.055, 20, 0.8);
+  // Striker popping-crease guard marks
+  addFootCluster(0.50, 0.88, 0.16, 0.04, 24, 0.9);
+  addFootCluster(0.50, 0.12, 0.14, 0.035, 18, 0.75);
+
+  const bounceMarks: PitchFootmarkSpot[] = [];
+  const addBounceCluster = (cu: number, cv: number, spreadU: number, spreadV: number, count: number) => {
+    for (let i = 0; i < count; i++) {
+      bounceMarks.push({
+        u: cu + (rand() - 0.5) * spreadU,
+        v: cv + (rand() - 0.5) * spreadV,
+        rx: 0.012 + rand() * 0.020,
+        ry: 0.014 + rand() * 0.022,
+        angle: (rand() - 0.5) * 1.2,
+        depth: 0.35 + rand() * 0.45,
+      });
+    }
+  };
+  // Good-length & short-of-length ball impact wear zones
+  addBounceCluster(0.50, 0.34, 0.24, 0.09, 26);
+  addBounceCluster(0.50, 0.68, 0.26, 0.10, 32);
+
+  return { cracks, footmarks, bounceMarks };
+}
+
+function distToSegmentSq(px: number, py: number, x0: number, y0: number, x1: number, y1: number): number {
+  const vx = x1 - x0;
+  const vy = y1 - y0;
+  const lenSq = vx * vx + vy * vy;
+  if (lenSq < 1e-8) return (px - x0) ** 2 + (py - y0) ** 2;
+  const t = Math.max(0, Math.min(1, ((px - x0) * vx + (py - y0) * vy) / lenSq));
+  const dx = px - (x0 + t * vx);
+  const dy = py - (y0 + t * vy);
+  return dx * dx + dy * dy;
+}
+
 /**
- * Generates shared linear normal + roughness detail maps matched to the 22-yard pitch UV.
+ * Generates shared linear normal + roughness detail maps matched 1:1 to the 22-yard pitch UV
+ * (recessed drying cracks, scuffed bowler footmarks, bounce divots, and rolled clay corridor).
  */
 function createPitchDetailMaps(maxAniso: number): {
   normalMap: THREE.DataTexture;
@@ -540,36 +636,31 @@ function createPitchDetailMaps(maxAniso: number): {
 } {
   const w = 256;
   const h = 512;
-  const nData = new Uint8Array(w * h * 4);
+  const heights = new Float32Array(w * h);
   const rData = new Uint8Array(w * h * 4);
+  const { cracks, footmarks, bounceMarks } = getSharedPitchWearFeatures();
 
-  let seed = 4909;
-  const rand = () => {
-    seed = (seed * 48271) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
+  // First pass: base clay soil loam + grass fringe relief
   for (let y = 0; y < h; y++) {
-    const nyNorm = y / h;
-    const isCreaseBand = (nyNorm > 0.08 && nyNorm < 0.22) || (nyNorm > 0.78 && nyNorm < 0.92);
+    const v = y / h;
     for (let x = 0; x < w; x++) {
+      const u = x / w;
+      const isEdgeGrass = u < 0.095 || u > 0.905;
+      const loamMacro = periodicFbm(u, v, 6, 12, 3, 4909);
+      const loamGrain = periodicFbm(u, v, 24, 48, 2, 4951);
+      const rollerLine = Math.sin(u * Math.PI * 36) * 0.025;
+
+      let heightVal = 0.56 + (loamMacro - 0.5) * 0.14 + (loamGrain - 0.5) * 0.12 + rollerLine;
+      if (isEdgeGrass) {
+        heightVal += (loamGrain - 0.5) * 0.34;
+      }
+      heights[y * w + x] = heightVal;
+
+      // Compacted central clay is smoother (~0.62..0.74), outer edges & stubble rougher (~0.92)
+      const inCorridor = u > 0.22 && u < 0.78;
+      const baseR = isEdgeGrass ? 238 : inCorridor ? 168 + loamGrain * 34 : 196 + loamGrain * 28;
+      const rVal = Math.max(146, Math.min(250, Math.round(baseR)));
       const idx = (y * w + x) * 4;
-      const nxNorm = x / w;
-      const isEdgeGrass = nxNorm < 0.09 || nxNorm > 0.91;
-      const grainStrength = isEdgeGrass ? 0.65 : isCreaseBand ? 0.48 : 0.24;
-
-      const nx = (rand() - 0.5) * grainStrength;
-      const ny = (rand() - 0.5) * grainStrength;
-      const nz = Math.sqrt(Math.max(0.4, 1 - nx * nx - ny * ny));
-
-      nData[idx] = Math.round((nx * 0.5 + 0.5) * 255);
-      nData[idx + 1] = Math.round((ny * 0.5 + 0.5) * 255);
-      nData[idx + 2] = Math.round((nz * 0.5 + 0.5) * 255);
-      nData[idx + 3] = 255;
-
-      // Rolled clay center reflects subtle sun sheen (0.72), scuffed areas & fringes stay matte (0.94)
-      const baseR = isEdgeGrass ? 242 : isCreaseBand ? 228 : 186;
-      const rVal = Math.max(150, Math.min(252, Math.round(baseR + (rand() - 0.5) * 26)));
       rData[idx] = rVal;
       rData[idx + 1] = rVal;
       rData[idx + 2] = rVal;
@@ -577,7 +668,83 @@ function createPitchDetailMaps(maxAniso: number): {
     }
   }
 
-  const normalMap = new THREE.DataTexture(nData, w, h, THREE.RGBAFormat);
+  // Stamp sunken rough footmark & bounce scuff zones directly into height + roughness buffers
+  const stampSpots = (spots: PitchFootmarkSpot[], scuffGain: number) => {
+    for (const s of spots) {
+      const cosA = Math.cos(s.angle);
+      const sinA = Math.sin(s.angle);
+      const maxRad = Math.max(s.rx, s.ry) * 1.45;
+      const xMin = Math.max(0, Math.floor((s.u - maxRad) * w));
+      const xMax = Math.min(w - 1, Math.ceil((s.u + maxRad) * w));
+      const yMinCanvas = Math.max(0, Math.floor((s.v - maxRad) * (h - 1)));
+      const yMaxCanvas = Math.min(h - 1, Math.ceil((s.v + maxRad) * (h - 1)));
+
+      for (let cy = yMinCanvas; cy <= yMaxCanvas; cy++) {
+        const dy = h - 1 - cy;
+        const vCanvas = cy / (h - 1);
+        for (let x = xMin; x <= xMax; x++) {
+          const u = x / w;
+          const dx = u - s.u;
+          const dz = vCanvas - s.v;
+          const lx = (dx * cosA + dz * sinA) / s.rx;
+          const ly = (-dx * sinA + dz * cosA) / s.ry;
+          const d2 = lx * lx + ly * ly;
+          if (d2 >= 1.35) continue;
+
+          const pIdx = dy * w + x;
+          // Recessed pit in middle, tiny displaced clay lip around rim
+          const pit = d2 < 1.0 ? (1 - d2) * 0.24 * s.depth : -Math.max(0, 1 - (d2 - 1.0) / 0.35) * 0.05 * s.depth;
+          heights[pIdx] -= pit;
+
+          if (d2 < 1.05) {
+            const rIdx = pIdx * 4;
+            const boosted = Math.min(248, Math.round(rData[rIdx] + scuffGain * (1 - Math.min(1, d2)) * s.depth));
+            rData[rIdx] = boosted;
+            rData[rIdx + 1] = boosted;
+            rData[rIdx + 2] = boosted;
+          }
+        }
+      }
+    }
+  };
+  stampSpots(footmarks, 76);
+  stampSpots(bounceMarks, 58);
+
+  // Carve deterministic soil drying cracks into height + roughness
+  const crackRadU = 0.0055;
+  const crackRadSq = crackRadU * crackRadU;
+  for (const c of cracks) {
+    const xMin = Math.max(0, Math.floor((Math.min(c.x0, c.x1) - crackRadU) * w));
+    const xMax = Math.min(w - 1, Math.ceil((Math.max(c.x0, c.x1) + crackRadU) * w));
+    const yMinC = Math.max(0, Math.floor((Math.min(c.y0, c.y1) - crackRadU) * (h - 1)));
+    const yMaxC = Math.min(h - 1, Math.ceil((Math.max(c.y0, c.y1) + crackRadU) * (h - 1)));
+
+    for (let cy = yMinC; cy <= yMaxC; cy++) {
+      const dy = h - 1 - cy;
+      const vCanvas = cy / (h - 1);
+      for (let x = xMin; x <= xMax; x++) {
+        const u = x / w;
+        const d2 = distToSegmentSq(u, vCanvas, c.x0, c.y0, c.x1, c.y1);
+        if (d2 >= crackRadSq) continue;
+        const t = 1 - Math.sqrt(d2) / crackRadU;
+        const pIdx = dy * w + x;
+        heights[pIdx] -= t * 0.36 * c.depth;
+        const rIdx = pIdx * 4;
+        const rVal = Math.min(250, Math.round(rData[rIdx] + t * 54));
+        rData[rIdx] = rVal;
+        rData[rIdx + 1] = rVal;
+        rData[rIdx + 2] = rVal;
+      }
+    }
+  }
+
+  const normalMap = new THREE.DataTexture(
+    heightFieldToNormalRgba(heights, w, h, 2.05),
+    w,
+    h,
+    THREE.RGBAFormat
+  );
+  normalMap.colorSpace = THREE.NoColorSpace;
   normalMap.generateMipmaps = true;
   normalMap.minFilter = THREE.LinearMipmapLinearFilter;
   normalMap.magFilter = THREE.LinearFilter;
@@ -585,6 +752,7 @@ function createPitchDetailMaps(maxAniso: number): {
   normalMap.needsUpdate = true;
 
   const roughnessMap = new THREE.DataTexture(rData, w, h, THREE.RGBAFormat);
+  roughnessMap.colorSpace = THREE.NoColorSpace;
   roughnessMap.generateMipmaps = true;
   roughnessMap.minFilter = THREE.LinearMipmapLinearFilter;
   roughnessMap.magFilter = THREE.LinearFilter;
@@ -671,16 +839,48 @@ export function createOutfieldTexture(
   ctx.stroke();
   ctx.restore();
 
-  // Fast ImageData micro grass speckle (replaces 6000 DOM fillRect calls)
+  // Precompute lightweight 128x128 organic FBM field for fast natural color variation (zero runtime stall)
+  const gridN = 128;
+  const fbmGrid = new Float32Array(gridN * gridN);
+  for (let gy = 0; gy < gridN; gy++) {
+    const gv = gy / gridN;
+    for (let gx = 0; gx < gridN; gx++) {
+      fbmGrid[gy * gridN + gx] = periodicFbm(gx / gridN, gv, 5, 5, 3, 5407) - 0.5;
+    }
+  }
+
+  // Combined natural turf FBM mottling + blade micro-speckle in a single ImageData pass
   const imgData = ctx.getImageData(0, 0, size, size);
   const px = imgData.data;
   let seed = 1337;
-  for (let i = 0; i < px.length; i += 4) {
-    seed = (seed * 16807) % 2147483647;
-    const delta = ((seed & 31) - 15) * 0.85;
-    px[i] = Math.max(0, Math.min(255, px[i] + delta * 0.65));
-    px[i + 1] = Math.max(0, Math.min(255, px[i + 1] + delta));
-    px[i + 2] = Math.max(0, Math.min(255, px[i + 2] + delta * 0.55));
+  const gridScale = gridN / size;
+  for (let y = 0; y < size; y++) {
+    const fy = y * gridScale;
+    const gy0 = Math.floor(fy) & 127;
+    const gy1 = (gy0 + 1) & 127;
+    const ty = fy - Math.floor(fy);
+    const rowOff0 = gy0 * gridN;
+    const rowOff1 = gy1 * gridN;
+
+    for (let x = 0; x < size; x++) {
+      const fx = x * gridScale;
+      const gx0 = Math.floor(fx) & 127;
+      const gx1 = (gx0 + 1) & 127;
+      const tx = fx - Math.floor(fx);
+
+      const n00 = fbmGrid[rowOff0 + gx0];
+      const n10 = fbmGrid[rowOff0 + gx1];
+      const n01 = fbmGrid[rowOff1 + gx0];
+      const n11 = fbmGrid[rowOff1 + gx1];
+      const organicTint = ((n00 + (n10 - n00) * tx) * (1 - ty) + (n01 + (n11 - n01) * tx) * ty) * 26;
+
+      seed = (seed * 16807) % 2147483647;
+      const micro = ((seed & 31) - 15) * 0.9;
+      const i = (y * size + x) * 4;
+      px[i] = Math.max(0, Math.min(255, px[i] + micro * 0.65 + organicTint * 0.85));
+      px[i + 1] = Math.max(0, Math.min(255, px[i + 1] + micro + organicTint * 0.55));
+      px[i + 2] = Math.max(0, Math.min(255, px[i + 2] + micro * 0.50 - organicTint * 0.35));
+    }
   }
   ctx.putImageData(imgData, 0, 0);
 
@@ -762,86 +962,107 @@ function createPitchTexture(baseHex: string, shadeHex: string, maxAniso: number)
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle rolled soil sheen down the central corridor
+  // Subtle rolled soil sheen down the central batting corridor
   const sheenGrad = ctx.createLinearGradient(w * 0.22, 0, w * 0.78, 0);
   sheenGrad.addColorStop(0, 'rgba(255,248,230,0)');
-  sheenGrad.addColorStop(0.5, 'rgba(255,248,230,0.125)');
+  sheenGrad.addColorStop(0.5, 'rgba(255,248,230,0.145)');
   sheenGrad.addColorStop(1, 'rgba(255,248,230,0)');
   ctx.fillStyle = sheenGrad;
   ctx.fillRect(w * 0.22, 0, w * 0.56, h);
+
+  // Organic compacted soil loam + fine mineral sand grain in a single ImageData pass
+  const img = ctx.getImageData(0, 0, w, h);
+  const px = img.data;
+  const loamW = 64;
+  const loamH = 128;
+  const loamGrid = new Float32Array(loamW * loamH);
+  for (let ly = 0; ly < loamH; ly++) {
+    for (let lx = 0; lx < loamW; lx++) {
+      loamGrid[ly * loamW + lx] = periodicFbm(lx / loamW, ly / loamH, 4, 8, 3, 4271) - 0.5;
+    }
+  }
+  let gSeed = 4242;
+  for (let y = 0; y < h; y++) {
+    const gy = Math.min(loamH - 1, Math.floor((y / h) * loamH));
+    for (let x = 0; x < w; x++) {
+      const gx = Math.min(loamW - 1, Math.floor((x / w) * loamW));
+      const loamShift = loamGrid[gy * loamW + gx] * 18;
+      gSeed = (gSeed * 48271) % 2147483647;
+      const grit = (((gSeed & 31) - 15) * 0.62);
+      const i = (y * w + x) * 4;
+      px[i] = Math.max(0, Math.min(255, px[i] + loamShift + grit));
+      px[i + 1] = Math.max(0, Math.min(255, px[i + 1] + loamShift * 0.92 + grit * 0.9));
+      px[i + 2] = Math.max(0, Math.min(255, px[i + 2] + loamShift * 0.78 + grit * 0.72));
+    }
+  }
+  ctx.putImageData(img, 0, 0);
 
   let seed = 4242;
   const rand = () => {
     seed = (seed * 48271) % 2147483647;
     return (seed - 1) / 2147483646;
   };
-  for (let i = 0; i < 2800; i++) {
+  for (let i = 0; i < 2400; i++) {
     const x = rand() * w;
     const y = rand() * h;
-    const rw = 2 + rand() * 8;
-    const rh = 4 + rand() * 16;
-    ctx.fillStyle = rand() > 0.44 ? 'rgba(255,244,218,0.065)' : 'rgba(86,58,34,0.085)';
+    const rw = 2 + rand() * 7;
+    const rh = 3 + rand() * 14;
+    ctx.fillStyle = rand() > 0.44 ? 'rgba(255,244,218,0.06)' : 'rgba(86,58,34,0.08)';
     ctx.fillRect(x, y, rw, rh);
   }
 
   // Subtle heavy-roller longitudinal sheen lines down the baked strip
   for (let x = w * 0.16; x < w * 0.84; x += 14) {
-    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,248,228,0.032)' : 'rgba(82,58,36,0.032)';
+    ctx.fillStyle = rand() > 0.5 ? 'rgba(255,248,228,0.036)' : 'rgba(82,58,36,0.032)';
     ctx.fillRect(x, 0, 5, h);
   }
 
   // Natural grass seam-edge feathering into square
   const edgeL = ctx.createLinearGradient(0, 0, 56, 0);
-  edgeL.addColorStop(0, 'rgba(58,104,48,0.70)');
-  edgeL.addColorStop(0.55, 'rgba(72,114,54,0.24)');
+  edgeL.addColorStop(0, 'rgba(58,104,48,0.72)');
+  edgeL.addColorStop(0.55, 'rgba(72,114,54,0.25)');
   edgeL.addColorStop(1, 'rgba(65,105,52,0)');
   ctx.fillStyle = edgeL;
   ctx.fillRect(0, 0, 56, h);
 
   const edgeR = ctx.createLinearGradient(w - 56, 0, w, 0);
   edgeR.addColorStop(0, 'rgba(65,105,52,0)');
-  edgeR.addColorStop(0.45, 'rgba(72,114,54,0.24)');
-  edgeR.addColorStop(1, 'rgba(58,104,48,0.70)');
+  edgeR.addColorStop(0.45, 'rgba(72,114,54,0.25)');
+  edgeR.addColorStop(1, 'rgba(58,104,48,0.72)');
   ctx.fillStyle = edgeR;
   ctx.fillRect(w - 56, 0, 56, h);
 
-  const drawRough = (cx: number, cy: number, rx: number, ry: number, alpha: number) => {
+  // Render aligned bowler footmark cleats, dusty landing zones, and bounce wear
+  const { cracks, footmarks, bounceMarks } = getSharedPitchWearFeatures();
+  const drawWearSpots = (spots: PitchFootmarkSpot[], fillHex: string, baseAlpha: number) => {
     ctx.save();
-    ctx.globalAlpha = alpha;
-    ctx.fillStyle = '#5B432B';
-    for (let i = 0; i < 32; i++) {
+    ctx.fillStyle = fillHex;
+    for (const s of spots) {
+      ctx.globalAlpha = baseAlpha * s.depth;
       ctx.beginPath();
-      ctx.ellipse(
-        cx + (rand() - 0.5) * rx,
-        cy + (rand() - 0.5) * ry,
-        4 + rand() * 12,
-        2 + rand() * 6,
-        rand() * Math.PI,
-        0,
-        Math.PI * 2
-      );
+      ctx.ellipse(s.u * w, s.v * h, s.rx * w, s.ry * h, s.angle, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
   };
-  drawRough(w * 0.60, h * 0.14, 74, 62, 0.30);
-  drawRough(w * 0.40, h * 0.14, 66, 56, 0.22);
-  drawRough(w * 0.50, h * 0.34, 88, 95, 0.14);
-  drawRough(w * 0.50, h * 0.68, 96, 96, 0.20);
-  drawRough(w * 0.50, h * 0.87, 94, 58, 0.28);
+  drawWearSpots(footmarks, '#573F28', 0.34);
+  drawWearSpots(bounceMarks, '#6B5136', 0.24);
 
-  ctx.strokeStyle = 'rgba(70,48,28,0.22)';
-  ctx.lineWidth = 1.6;
-  for (let i = 0; i < 24; i++) {
-    let px = 62 + rand() * (w - 124);
-    let py = 72 + rand() * (h - 144);
+  // Subtle highlight lip + dark recessed fissure along deterministic drying cracks
+  ctx.lineCap = 'round';
+  for (const seg of cracks) {
+    ctx.strokeStyle = `rgba(255,244,218,${0.12 * seg.depth})`;
+    ctx.lineWidth = 2.6;
     ctx.beginPath();
-    ctx.moveTo(px, py);
-    for (let s = 0; s < 5; s++) {
-      px += (rand() - 0.5) * 24;
-      py += 6 + rand() * 16;
-      ctx.lineTo(px, py);
-    }
+    ctx.moveTo(seg.x0 * w + 0.8, seg.y0 * h + 0.8);
+    ctx.lineTo(seg.x1 * w + 0.8, seg.y1 * h + 0.8);
+    ctx.stroke();
+
+    ctx.strokeStyle = `rgba(68,46,26,${0.32 * seg.depth})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(seg.x0 * w, seg.y0 * h);
+    ctx.lineTo(seg.x1 * w, seg.y1 * h);
     ctx.stroke();
   }
 
@@ -1228,12 +1449,12 @@ export function createStadiumEnvironment(
   trackTex(grassDetail.roughnessMap);
 
   const outfieldMat = new THREE.MeshStandardMaterial({
-    roughness: 0.98,
+    roughness: 1.0,
     metalness: 0.0,
     normalMap: grassDetail.normalMap,
-    normalScale: new THREE.Vector2(0.46, 0.46),
+    normalScale: new THREE.Vector2(0.56, 0.56),
     roughnessMap: grassDetail.roughnessMap,
-    envMapIntensity: 0.36,
+    envMapIntensity: 0.34,
   });
   const outfield = new THREE.Mesh(new THREE.CircleGeometry(FIELD_RADIUS, 72), outfieldMat);
   outfield.rotation.x = -Math.PI / 2;
@@ -1248,10 +1469,10 @@ export function createStadiumEnvironment(
   const apronMat = new THREE.MeshStandardMaterial({
     map: apronTex,
     normalMap: apronPbr.normalMap,
-    normalScale: new THREE.Vector2(0.32, 0.32),
+    normalScale: new THREE.Vector2(0.36, 0.36),
     roughnessMap: apronPbr.roughnessMap,
-    roughness: 0.90,
-    metalness: 0.06,
+    roughness: 1.0,
+    metalness: 0.04,
     polygonOffset: true,
     polygonOffsetFactor: -1,
     polygonOffsetUnits: -1,
@@ -1266,14 +1487,14 @@ export function createStadiumEnvironment(
   const pitchMat = new THREE.MeshStandardMaterial({
     roughness: 1.0,
     metalness: 0.0,
-    envMapIntensity: 0.38,
+    envMapIntensity: 0.40,
   });
   if (includePitch) {
     const pitchDetail = createPitchDetailMaps(maxAniso);
     trackTex(pitchDetail.normalMap);
     trackTex(pitchDetail.roughnessMap);
     pitchMat.normalMap = pitchDetail.normalMap;
-    pitchMat.normalScale = new THREE.Vector2(0.50, 0.50);
+    pitchMat.normalScale = new THREE.Vector2(0.58, 0.58);
     pitchMat.roughnessMap = pitchDetail.roughnessMap;
 
     const skirtTex = trackTex(createPitchSkirtTexture(maxAniso));

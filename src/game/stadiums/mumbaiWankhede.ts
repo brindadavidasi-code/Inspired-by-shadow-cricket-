@@ -15,12 +15,15 @@ import {
   createMembraneTexture,
   createResourceTracker,
   createScallopedCanopyGeometry,
+  BOWL_AO,
   createSectorStripGeometry,
+  createSharedStadiumPbrMaps,
   createSightscreenAssembly,
   createSkylineInstanced,
   createVenueBoardTexture,
   type CrowdBand,
 } from './components';
+import { createGlassFacadePbrMaps, createMembranePbrMaps } from '../graphicsQuality';
 import type { BuiltStadiumArchitecture, StadiumBuildContext } from './types';
 
 /**
@@ -42,10 +45,12 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   const beamMeshes: THREE.Mesh[] = [];
   const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
 
+  const sharedPbr = createSharedStadiumPbrMaps(tracker, ctx.maxAniso);
+
   // Boundary rope + electric-blue/gold padded triangular cushions
   group.add(
     createBoundaryPerimeter(tracker, ctx.ropeRadius, '#0EA5E9', '#FFC20F', 52, '#F1F5F9', true),
-    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex)
+    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex, sharedPbr)
   );
 
   // Venue-specific textures
@@ -76,6 +81,12 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
     createLedRibbonTexture('#0EA5E9', '#FFC20F', 'WANKHEDE STADIUM · MUMBAI', '#061226', 6)
   );
   const glassTex = tracker.trackTex(createGlassFacadeTexture(ctx.maxAniso, '#0D213F', '#38BDF8'));
+  const membranePbr = createMembranePbrMaps(Math.min(4, ctx.maxAniso), 1, 1);
+  tracker.trackTex(membranePbr.normalMap);
+  tracker.trackTex(membranePbr.roughnessMap);
+  const glassPbr = createGlassFacadePbrMaps(Math.min(4, ctx.maxAniso), 8, 1);
+  tracker.trackTex(glassPbr.normalMap);
+  tracker.trackTex(glassPbr.roughnessMap);
 
   // Shared materials
   const boardMat = tracker.trackMat(
@@ -94,32 +105,69 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
       side: THREE.DoubleSide,
       roughness: 0.9,
       envMapIntensity: 0.2,
+      vertexColors: true,
     })
   );
   const concreteMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#1A2436', side: THREE.DoubleSide, roughness: 0.85 })
+    new THREE.MeshStandardMaterial({
+      color: '#1A2436',
+      side: THREE.DoubleSide,
+      normalMap: sharedPbr.concrete.normalMap,
+      normalScale: new THREE.Vector2(0.42, 0.42),
+      roughnessMap: sharedPbr.concrete.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.03,
+    })
   );
   const fasciaMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#0A162B', side: THREE.DoubleSide, roughness: 0.52 })
+    new THREE.MeshStandardMaterial({
+      color: '#0A162B',
+      side: THREE.DoubleSide,
+      normalMap: sharedPbr.concrete.normalMap,
+      normalScale: new THREE.Vector2(0.24, 0.24),
+      roughnessMap: sharedPbr.concrete.roughnessMap,
+      roughness: 0.85,
+      vertexColors: true,
+    })
   );
   const ptfeMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       map: ptfeTex,
       color: '#FFFFFF',
       side: THREE.DoubleSide,
-      roughness: 0.38,
-      metalness: 0.08,
+      normalMap: membranePbr.normalMap,
+      normalScale: new THREE.Vector2(0.36, 0.36),
+      roughnessMap: membranePbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.06,
       envMapIntensity: 0.48,
+      vertexColors: true,
     })
   );
   const trussMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#CBD5E1', roughness: 0.36, metalness: 0.72 })
+    new THREE.MeshStandardMaterial({
+      color: '#CBD5E1',
+      normalMap: sharedPbr.steel.normalMap,
+      normalScale: new THREE.Vector2(0.26, 0.26),
+      roughnessMap: sharedPbr.steel.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.62,
+      envMapIntensity: 0.76,
+    })
   );
   const glassMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       map: glassTex,
-      roughness: 0.22,
-      metalness: 0.55,
+      normalMap: glassPbr.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: glassPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.18,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      ior: 1.52,
+      reflectivity: 0.9,
+      envMapIntensity: 0.96,
       emissive: '#1E40AF',
       emissiveIntensity: ctx.isNightLike ? 0.22 : 0.05,
     })
@@ -180,7 +228,9 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
             10,
             [[64.9, 1.55], [67.8, 3.6], [70.5, 5.6], [73.2, 7.6]],
             1.4,
-            0.9
+            0.9,
+            BOWL_AO.lowerTier,
+            0.16
           )
         ),
         seatingMat
@@ -195,7 +245,9 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
             10,
             [[75.3, 9.25], [78.0, 11.3], [80.8, 13.4]],
             1.3,
-            0.7
+            0.7,
+            BOWL_AO.midTier,
+            0.16
           )
         ),
         seatingMat
@@ -211,7 +263,9 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
               10,
               [[82.7, 14.95], [86.2, 17.95], [89.8, 21.0]],
               1.6,
-              0.85
+              0.85,
+              BOWL_AO.upperTier,
+              0.16
             )
           ),
           seatingMat
@@ -223,7 +277,15 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
     sector.add(
       new THREE.Mesh(
         tracker.trackGeo(
-          createSectorStripGeometry(st.start, st.len, 10, [[75.1, 7.6], [75.1, 9.2]], 1, 1)
+          createSectorStripGeometry(
+            st.start,
+            st.len,
+            10,
+            [[75.1, 7.6], [75.1, 9.2]],
+            1,
+            1,
+            BOWL_AO.fascia
+          )
         ),
         fasciaMat
       )
@@ -295,7 +357,16 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
   pavGlass.position.set(0, 14.4, 5.25);
   const slabYs = [9.4, 13.8, 17.8, 19.8];
   const slabGeo = tracker.trackGeo(new THREE.BoxGeometry(37.2, 0.65, 12.2));
-  const slabMat = tracker.trackMat(new THREE.MeshStandardMaterial({ color: '#E2E8F0', roughness: 0.44 }));
+  const slabMat = tracker.trackMat(
+    new THREE.MeshStandardMaterial({
+      color: '#E2E8F0',
+      normalMap: sharedPbr.concrete.normalMap,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughnessMap: sharedPbr.concrete.roughnessMap,
+      roughness: 0.82,
+      metalness: 0.02,
+    })
+  );
   const slabsInst = tracker.trackInst(new THREE.InstancedMesh(slabGeo, slabMat, slabYs.length));
   const pavDummy = new THREE.Object3D();
   for (let i = 0; i < slabYs.length; i++) {
@@ -405,7 +476,9 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
 
   // Sightscreen
   if (ctx.includeSightscreen) {
-    group.add(createSightscreenAssembly(tracker, ctx.maxAniso, '#0F172A', '#1E3A8A', false));
+    group.add(
+      createSightscreenAssembly(tracker, ctx.maxAniso, '#0F172A', '#1E3A8A', false, sharedPbr.steel)
+    );
   }
 
   // 4 Tall Slender Coastal High-Mast Floodlights (72m-inspired tall proportions)
@@ -420,7 +493,9 @@ export function buildMumbaiWankhede(ctx: StadiumBuildContext): BuiltStadiumArchi
     floodLedTex,
     ctx.floodHaloOpacity,
     '#94A3B8',
-    '#1E293B'
+    '#1E293B',
+    sharedPbr.concrete,
+    sharedPbr.steel
   );
   const towerPositions: Array<[number, number]> = [
     [-64, -71],

@@ -1402,10 +1402,10 @@ export function createCricket3DScene(
   }
 
   // Lights (Hemisphere + Full-pitch Sun Directional + Floodlight Rim + Opposing Bounce Fill)
-  const hemiLight = new THREE.HemisphereLight('#A8D4FF', '#3E5D34', 1.15);
+  const hemiLight = new THREE.HemisphereLight('#A8D4FF', '#354F2C', 0.78);
   scene.add(hemiLight);
 
-  const sunLight = new THREE.DirectionalLight('#FFF4DE', 2.9);
+  const sunLight = new THREE.DirectionalLight('#FFF4DE', 3.55);
   sunLight.position.set(24, 42, -18);
   sunLight.target.position.set(0, 0, -2);
   scene.add(sunLight.target);
@@ -1424,11 +1424,11 @@ export function createCricket3DScene(
   sunLight.castShadow = !isSoftwareGl && activeProfile.shadowMapSize > 0;
   scene.add(sunLight);
 
-  const rimLight = new THREE.DirectionalLight('#9CC9FF', 0.78);
+  const rimLight = new THREE.DirectionalLight('#9CC9FF', 0.54);
   rimLight.position.set(-32, 22, 28);
   scene.add(rimLight);
 
-  const bounceFillLight = new THREE.DirectionalLight('#CBD5E1', 0.34);
+  const bounceFillLight = new THREE.DirectionalLight('#CBD5E1', 0.14);
   bounceFillLight.position.set(24, 18, 26);
   scene.add(bounceFillLight);
 
@@ -1497,7 +1497,7 @@ export function createCricket3DScene(
         onEnvironmentChange: (pal, skyTone) => {
           applyVenueHdrEnvironment(pal, skyTone);
           bounceFillLight.color.set(pal.floodlightColor);
-          bounceFillLight.intensity = 0.16 + pal.floodlightIntensity * 0.38;
+          bounceFillLight.intensity = 0.06 + pal.floodlightIntensity * 0.28;
         },
       });
 

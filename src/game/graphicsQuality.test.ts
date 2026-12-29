@@ -1,10 +1,21 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import * as THREE from 'three';
 import { DEFAULT_SETTINGS, loadSettings, saveSettings } from './data';
 import {
   createAdaptiveFpsMonitor,
+  createBrickPbrMaps,
+  createBrushedSteelPbrMaps,
+  createConcretePbrMaps,
+  createGlassFacadePbrMaps,
+  createMarblePbrSet,
+  createMembranePbrMaps,
+  createSlateRoofPbrMaps,
+  createTimberPbrSet,
+  createTurfMicroPbrMaps,
   resolveGraphicsQualityProfile,
   stepDownQualityTier,
+  type PbrDetailMapPair,
 } from './graphicsQuality';
 import { getTonePalette } from './stadiumEnvironment';
 
@@ -123,12 +134,82 @@ test('DEFAULT_SETTINGS and loadSettings support graphicsQuality with auto defaul
 test('getTonePalette returns natural daylight, dusk, night, sunset, and cloudy palettes', () => {
   for (const tone of ['warm', 'day', 'cool', 'sunset', 'dusk', 'cloudy'] as const) {
     const pal = getTonePalette(tone);
-    assert.ok(pal.sunIntensity > 1.5 && pal.sunIntensity < 4.0);
-    assert.ok(pal.hemiIntensity > 0.8 && pal.hemiIntensity < 2.0);
+    assert.ok(pal.sunIntensity > 2.0 && pal.sunIntensity < 4.2);
+    assert.ok(pal.hemiIntensity >= 0.55 && pal.hemiIntensity <= 1.2);
+    assert.ok(pal.sunIntensity > pal.hemiIntensity * 2.0);
     assert.ok(pal.fogDensity > 0 && pal.fogDensity < 0.01);
     assert.ok(pal.envIntensity > 0 && pal.envIntensity <= 1.0);
   }
   const cloudy = getTonePalette('cloudy');
   const sunny = getTonePalette('day');
   assert.ok(cloudy.sunIntensity < sunny.sunIntensity);
+});
+
+test('Priority 2A PBR texture generators enforce compact power-of-2 sizes, linear data space, and valid physical ranges', () => {
+  const prevDoc = (globalThis as unknown as { document?: unknown }).document;
+  (globalThis as unknown as { document: unknown }).document = {
+    createElement: () => {
+      const c = {
+        width: 256,
+        height: 256,
+        getContext: () => ({
+          createImageData: (w: number, h: number) => ({
+            width: w,
+            height: h,
+            data: new Uint8ClampedArray(w * h * 4),
+          }),
+          putImageData: () => {},
+        }),
+      };
+      return c;
+    },
+  };
+
+  try {
+    const sets: Array<{ name: string; maxDim: number; set: PbrDetailMapPair & { map?: THREE.Texture } }> = [
+      { name: 'concrete', maxDim: 128, set: createConcretePbrMaps(4, 3, 2) },
+      { name: 'steel', maxDim: 128, set: createBrushedSteelPbrMaps(4, 1, 4) },
+      { name: 'brick', maxDim: 256, set: createBrickPbrMaps(4, 3, 2) },
+      { name: 'membrane', maxDim: 256, set: createMembranePbrMaps(4, 1, 1) },
+      { name: 'glass', maxDim: 256, set: createGlassFacadePbrMaps(4, 8, 1) },
+      { name: 'slate', maxDim: 128, set: createSlateRoofPbrMaps(4, 4, 3) },
+      { name: 'timber', maxDim: 256, set: createTimberPbrSet(4) },
+      { name: 'marble', maxDim: 256, set: createMarblePbrSet(4) },
+      { name: 'turfMicro', maxDim: 128, set: createTurfMicroPbrMaps(4, 12, 8) },
+    ];
+
+    for (const { name, maxDim, set } of sets) {
+      assert.equal(set.normalMap.colorSpace, THREE.NoColorSpace, `${name} normalMap linear`);
+      assert.equal(set.roughnessMap.colorSpace, THREE.NoColorSpace, `${name} roughnessMap linear`);
+      assert.equal(set.normalMap.wrapS, THREE.RepeatWrapping);
+      assert.equal(set.normalMap.wrapT, THREE.RepeatWrapping);
+      assert.ok(set.normalMap.image.width <= maxDim && set.normalMap.image.height <= maxDim, `${name} mobile cap`);
+
+      const nData = set.normalMap.image.data as Uint8Array;
+      for (let i = 2; i < nData.length; i += 4) {
+        assert.ok(nData[i] > 128, `${name} normal Z points outward`);
+      }
+      const rData = set.roughnessMap.image.data as Uint8Array;
+      let minR = 255;
+      let maxR = 0;
+      for (let i = 0; i < rData.length; i += 4) {
+        if (rData[i] < minR) minR = rData[i];
+        if (rData[i] > maxR) maxR = rData[i];
+      }
+      assert.ok(maxR > minR, `${name} has realistic roughness variation`);
+
+      if (set.map) {
+        assert.equal(set.map.colorSpace, THREE.SRGBColorSpace, `${name} albedo sRGB`);
+        set.map.dispose();
+      }
+      set.normalMap.dispose();
+      set.roughnessMap.dispose();
+    }
+  } finally {
+    if (prevDoc !== undefined) {
+      (globalThis as unknown as { document: unknown }).document = prevDoc;
+    } else {
+      delete (globalThis as unknown as { document?: unknown }).document;
+    }
+  }
 });

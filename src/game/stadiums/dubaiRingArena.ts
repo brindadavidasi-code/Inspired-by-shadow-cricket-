@@ -10,13 +10,16 @@ import {
   createInstancedGrassTufts,
   createLedRibbonTexture,
   createResourceTracker,
+  BOWL_AO,
   createSectorStripGeometry,
+  createSharedStadiumPbrMaps,
   createSightscreenAssembly,
   createSkylineInstanced,
   createVenueBoardTexture,
   createVolumetricBeamMaterial,
   type CrowdBand,
 } from './components';
+import { createGlassFacadePbrMaps, createMembranePbrMaps } from '../graphicsQuality';
 import type { BuiltStadiumArchitecture, StadiumBuildContext } from './types';
 
 /**
@@ -38,10 +41,12 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
   const beamMeshes: THREE.Mesh[] = [];
   const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
 
+  const sharedPbr = createSharedStadiumPbrMaps(tracker, ctx.maxAniso);
+
   // Sleek dark-navy & cyan-lime boundary cushions
   group.add(
     createBoundaryPerimeter(tracker, ctx.ropeRadius, '#38BDF8', '#78FF06', 56, '#E2E8F0', true),
-    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex)
+    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex, sharedPbr)
   );
 
   // Venue-specific textures
@@ -70,6 +75,12 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
   const skyboxGlassTex = tracker.trackTex(
     createGlassFacadeTexture(ctx.maxAniso, '#0A192F', '#38BDF8')
   );
+  const glassPbr = createGlassFacadePbrMaps(Math.min(4, ctx.maxAniso), 8, 1);
+  tracker.trackTex(glassPbr.normalMap);
+  tracker.trackTex(glassPbr.roughnessMap);
+  const roofPanelPbr = createMembranePbrMaps(Math.min(4, ctx.maxAniso), 2, 1);
+  tracker.trackTex(roofPanelPbr.normalMap);
+  tracker.trackTex(roofPanelPbr.roughnessMap);
   const ribbonTex = tracker.trackTex(
     createLedRibbonTexture('#38BDF8', '#78FF06', 'RING OF FIRE · DUBAI', '#050C18', 8)
   );
@@ -91,40 +102,62 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
       side: THREE.DoubleSide,
       roughness: 0.88,
       envMapIntensity: 0.25,
+      vertexColors: true,
     })
   );
   const shellMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#111E33',
       side: THREE.DoubleSide,
-      roughness: 0.62,
-      metalness: 0.28,
+      normalMap: sharedPbr.concrete.normalMap,
+      normalScale: new THREE.Vector2(0.36, 0.36),
+      roughnessMap: sharedPbr.concrete.roughnessMap,
+      roughness: 0.88,
+      metalness: 0.14,
+      vertexColors: true,
     })
   );
   const skyboxMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       map: skyboxGlassTex,
       side: THREE.DoubleSide,
-      roughness: 0.18,
-      metalness: 0.72,
+      normalMap: glassPbr.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: glassPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.2,
+      clearcoat: 0.88,
+      clearcoatRoughness: 0.07,
+      ior: 1.52,
+      reflectivity: 0.92,
+      envMapIntensity: 0.98,
       emissive: '#1E3A5F',
       emissiveIntensity: ctx.isNightLike ? 0.35 : 0.08,
+      vertexColors: true,
     })
   );
   const roofSilverMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#D5E0EC',
       side: THREE.DoubleSide,
-      roughness: 0.32,
-      metalness: 0.58,
-      envMapIntensity: 0.75,
+      normalMap: roofPanelPbr.normalMap,
+      normalScale: new THREE.Vector2(0.28, 0.28),
+      roughnessMap: roofPanelPbr.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.44,
+      envMapIntensity: 0.74,
+      vertexColors: true,
     })
   );
   const finMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#94A3B8',
-      roughness: 0.42,
-      metalness: 0.55,
+      normalMap: sharedPbr.concrete.normalMap,
+      normalScale: new THREE.Vector2(0.32, 0.32),
+      roughnessMap: sharedPbr.concrete.roughnessMap,
+      roughness: 0.86,
+      metalness: 0.32,
+      envMapIntensity: 0.62,
     })
   );
 
@@ -154,11 +187,11 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
     const sector = new THREE.Group();
     sector.add(
       new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 10, boardProfile, 1, 1)), boardMat),
-      new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 10, lowerTierProfile, 1.3, 0.9)), seatingMat),
-      new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 10, skyboxProfile, 1.5, 1)), skyboxMat),
-      new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 10, upperTierProfile, 1.5, 0.85)), seatingMat),
-      new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 10, outerShellProfile, 1, 1)), shellMat),
-      new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 12, roofProfile, 1, 1)), roofSilverMat)
+      new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 10, lowerTierProfile, 1.3, 0.9, BOWL_AO.lowerTier)), seatingMat),
+      new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 10, skyboxProfile, 1.5, 1, BOWL_AO.skybox)), skyboxMat),
+      new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 10, upperTierProfile, 1.5, 0.85, BOWL_AO.upperTier)), seatingMat),
+      new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 10, outerShellProfile, 1, 1, BOWL_AO.shell)), shellMat),
+      new THREE.Mesh(tracker.trackGeo(createSectorStripGeometry(t0, sectorTheta, 12, roofProfile, 1, 1, BOWL_AO.roof)), roofSilverMat)
     );
     group.add(sector);
   }
@@ -324,7 +357,9 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
 
   // Sleek dark-navy modern sightscreen
   if (ctx.includeSightscreen) {
-    group.add(createSightscreenAssembly(tracker, ctx.maxAniso, '#091529', '#0EA5E9', false));
+    group.add(
+      createSightscreenAssembly(tracker, ctx.maxAniso, '#091529', '#0EA5E9', false, sharedPbr.steel)
+    );
   }
 
   // Distant Dubai glass skyscraper skyline + iconic slender stepped spire landmark
@@ -346,7 +381,15 @@ export function buildDubaiRingArena(ctx: StadiumBuildContext): BuiltStadiumArchi
   const spireGroup = new THREE.Group();
   spireGroup.position.set(34, 0, -148);
   const spireMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#1A2D4A', roughness: 0.3, metalness: 0.65 })
+    new THREE.MeshStandardMaterial({
+      color: '#1A2D4A',
+      normalMap: sharedPbr.steel.normalMap,
+      normalScale: new THREE.Vector2(0.22, 0.22),
+      roughnessMap: sharedPbr.steel.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.42,
+      envMapIntensity: 0.76,
+    })
   );
   const spireTiers = [
     { w: 12, h: 24, y: 12 },

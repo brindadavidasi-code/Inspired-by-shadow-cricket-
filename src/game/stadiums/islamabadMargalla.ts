@@ -17,11 +17,19 @@ import {
   createPineTreesInstanced,
   createResourceTracker,
   createScallopedCanopyGeometry,
+  BOWL_AO,
   createSectorStripGeometry,
+  createSharedStadiumPbrMaps,
   createSightscreenAssembly,
   createVenueBoardTexture,
   type CrowdBand,
 } from './components';
+import {
+  createGlassFacadePbrMaps,
+  createMarblePbrSet,
+  createMembranePbrMaps,
+  createTurfMicroPbrMaps,
+} from '../graphicsQuality';
 import type { BuiltStadiumArchitecture, StadiumBuildContext } from './types';
 
 /**
@@ -45,10 +53,12 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   const beamMeshes: THREE.Mesh[] = [];
   const floodGlowMaterials: THREE.MeshBasicMaterial[] = [];
 
+  const sharedPbr = createSharedStadiumPbrMaps(tracker, ctx.maxAniso);
+
   // Emerald green & electric lime boundary cushions
   group.add(
     createBoundaryPerimeter(tracker, ctx.ropeRadius, '#10B981', '#78FF06', 50, '#F1F5F9', true),
-    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex)
+    createFieldDugoutsAndBroadcast(tracker, ctx.maxAniso, ctx.homeTeamHex, ctx.awayTeamHex, sharedPbr)
   );
 
   // Venue-specific textures
@@ -78,6 +88,19 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
   const marbleGlassTex = tracker.trackTex(
     createGlassFacadeTexture(ctx.maxAniso, '#0A2E25', '#10B981')
   );
+  const marbleSet = createMarblePbrSet(Math.min(4, ctx.maxAniso), '#EAECE8', '#8FA29B', 3, 2);
+  tracker.trackTex(marbleSet.map);
+  tracker.trackTex(marbleSet.normalMap);
+  tracker.trackTex(marbleSet.roughnessMap);
+  const sailPbr = createMembranePbrMaps(Math.min(4, ctx.maxAniso), 1, 1);
+  tracker.trackTex(sailPbr.normalMap);
+  tracker.trackTex(sailPbr.roughnessMap);
+  const glassPbr = createGlassFacadePbrMaps(Math.min(4, ctx.maxAniso), 8, 1);
+  tracker.trackTex(glassPbr.normalMap);
+  tracker.trackTex(glassPbr.roughnessMap);
+  const turfPbr = createTurfMicroPbrMaps(Math.min(4, ctx.maxAniso), 12, 8);
+  tracker.trackTex(turfPbr.normalMap);
+  tracker.trackTex(turfPbr.roughnessMap);
   const ribbonTex = tracker.trackTex(
     createLedRibbonTexture('#10B981', '#78FF06', 'MARGALLA RIDGE · ISLAMABAD', '#051914', 6)
   );
@@ -99,17 +122,31 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
       side: THREE.DoubleSide,
       roughness: 0.9,
       envMapIntensity: 0.2,
+      vertexColors: true,
     })
   );
   const marbleMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#E8ECE9', side: THREE.DoubleSide, roughness: 0.54 })
+    new THREE.MeshStandardMaterial({
+      map: marbleSet.map,
+      side: THREE.DoubleSide,
+      normalMap: marbleSet.normalMap,
+      normalScale: new THREE.Vector2(0.36, 0.36),
+      roughnessMap: marbleSet.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.04,
+      envMapIntensity: 0.56,
+    })
   );
   const emeraldMetalMat = tracker.trackMat(
     new THREE.MeshStandardMaterial({
       color: '#0D5C46',
       side: THREE.DoubleSide,
-      roughness: 0.38,
-      metalness: 0.42,
+      normalMap: sharedPbr.steel.normalMap,
+      normalScale: new THREE.Vector2(0.26, 0.26),
+      roughnessMap: sharedPbr.steel.roughnessMap,
+      roughness: 0.92,
+      metalness: 0.44,
+      envMapIntensity: 0.72,
     })
   );
   const sailMat = tracker.trackMat(
@@ -117,22 +154,42 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
       map: sailTex,
       color: '#FFFFFF',
       side: THREE.DoubleSide,
-      roughness: 0.38,
-      metalness: 0.1,
+      normalMap: sailPbr.normalMap,
+      normalScale: new THREE.Vector2(0.36, 0.36),
+      roughnessMap: sailPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.08,
       envMapIntensity: 0.5,
+      vertexColors: true,
     })
   );
   const glassAtriumMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({
+    new THREE.MeshPhysicalMaterial({
       map: marbleGlassTex,
-      roughness: 0.16,
-      metalness: 0.68,
+      normalMap: glassPbr.normalMap,
+      normalScale: new THREE.Vector2(0.18, 0.18),
+      roughnessMap: glassPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0.18,
+      clearcoat: 0.88,
+      clearcoatRoughness: 0.07,
+      ior: 1.52,
+      reflectivity: 0.92,
+      envMapIntensity: 0.96,
       emissive: '#059669',
       emissiveIntensity: ctx.isNightLike ? 0.34 : 0.08,
     })
   );
   const terraceGrassMat = tracker.trackMat(
-    new THREE.MeshStandardMaterial({ color: '#1F5233', side: THREE.DoubleSide, roughness: 0.95 })
+    new THREE.MeshStandardMaterial({
+      color: '#1F5233',
+      side: THREE.DoubleSide,
+      normalMap: turfPbr.normalMap,
+      normalScale: new THREE.Vector2(0.45, 0.45),
+      roughnessMap: turfPbr.roughnessMap,
+      roughness: 1.0,
+      metalness: 0,
+    })
   );
 
   // Low perimeter boards around entire oval
@@ -196,7 +253,9 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
             12,
             [[64.8, 1.4], [68.6, 4.2 * hS], [72.4, 7.0 * hS]],
             1.3,
-            0.85
+            0.85,
+            BOWL_AO.lowerTier,
+            0.16
           )
         ),
         seatingMat
@@ -228,7 +287,9 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
             12,
             [[74.5, 8.55 * hS], [78.4, 11.7 * hS], [82.6, 15.0 * hS]],
             1.4,
-            0.85
+            0.85,
+            BOWL_AO.upperTier,
+            0.16
           )
         ),
         seatingMat
@@ -447,7 +508,9 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
 
   // Modern emerald-framed sightscreen
   if (ctx.includeSightscreen) {
-    group.add(createSightscreenAssembly(tracker, ctx.maxAniso, '#06231C', '#10B981', false));
+    group.add(
+      createSightscreenAssembly(tracker, ctx.maxAniso, '#06231C', '#10B981', false, sharedPbr.steel)
+    );
   }
 
   // === 6 Tall Modern Hexagonal LED Floodlight Masts (PCB / Rawalpindi LED Upgrade Silhouette!) ===
@@ -462,7 +525,9 @@ export function buildIslamabadMargalla(ctx: StadiumBuildContext): BuiltStadiumAr
     floodLedTex,
     ctx.floodHaloOpacity,
     '#94A3B8',
-    '#0A241E'
+    '#0A241E',
+    sharedPbr.concrete,
+    sharedPbr.steel
   );
   const towerPositions: Array<[number, number]> = [
     [-58, -68],
