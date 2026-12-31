@@ -35,7 +35,7 @@ export function PracticeSetupView({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="ng-glass-strong ng-sheet-in w-full max-w-md max-h-[calc(var(--app-height,100dvh)-1.5rem)] flex flex-col rounded-3xl overflow-hidden border border-[#F5C542]/40"
+        className="ng-glass-strong ng-sheet-in w-full max-w-md safe-sheet-max flex flex-col rounded-3xl overflow-hidden border border-[#F5C542]/40"
       >
         {/* Header */}
         <div className="px-5 py-4 bg-gradient-to-r from-[#0F203D] to-[#081226] border-b border-white/10 flex items-center justify-between gap-3 shrink-0">

@@ -268,7 +268,7 @@ export function ResultsView({
   );
 
   return (
-    <div className="min-h-[var(--app-height,100dvh)] bg-[#060E1F] text-white px-safe sm:px-8 pt-safe pb-safe max-w-5xl mx-auto">
+    <div className="min-h-[var(--app-height,100dvh)] bg-[#060E1F] text-white px-safe-lg pt-safe pb-safe max-w-5xl mx-auto">
       {/* BROADCAST RESULT HERO CARD */}
       <div className="rounded-3xl border border-[#F5C542]/35 bg-[#081226] overflow-hidden shadow-[0_20px_50px_rgba(0,0,0,0.65)] ng-fade-up">
         <div className="relative h-44 sm:h-52">

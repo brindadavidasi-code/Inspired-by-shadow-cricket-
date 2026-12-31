@@ -520,8 +520,8 @@ export function HomeHero3D({
         notifyReady();
       }
 
-      if (reducedMotion) {
-        return; // Single crisp frame when reduced motion is requested
+      if (reducedMotion || (typeof document !== 'undefined' && document.hidden)) {
+        return; // Single crisp frame when reduced motion is requested, or pause while backgrounded
       }
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -529,6 +529,29 @@ export function HomeHero3D({
         rafId = requestAnimationFrame(tick);
       }
     };
+
+    const handleVisibilityChange = () => {
+      if (disposed || reducedMotion || typeof document === 'undefined') return;
+      if (document.hidden) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (fenceTimer) {
+          clearTimeout(fenceTimer);
+          fenceTimer = null;
+        }
+        if (pauseTimer) {
+          clearTimeout(pauseTimer);
+          pauseTimer = null;
+        }
+      } else if (!rafId) {
+        rafId = requestAnimationFrame(tick);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
 
     const handleContextLost = (e: Event) => {
       e.preventDefault();
@@ -546,6 +569,9 @@ export function HomeHero3D({
       sceneRef.current = null;
       cameraRef.current = null;
       window.removeEventListener('resize', onResize);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
       if (rafId) cancelAnimationFrame(rafId);
       if (fenceTimer) clearTimeout(fenceTimer);

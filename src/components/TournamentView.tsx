@@ -585,13 +585,13 @@ export function TournamentView({
   return (
     <div className="min-h-[var(--app-height,100dvh)] bg-gradient-to-b from-[#081533] via-[#060E21] to-[#040914] text-slate-100 pb-safe">
       {/* Broadcast Top Header + 5-Tab Bar */}
-      <header className="sticky top-0 z-30 bg-[#071128]/95 backdrop-blur-md border-b border-white/10 pt-safe">
-        <div className="max-w-md mx-auto px-2 min-h-[54px] py-1.5 flex items-center gap-2">
+      <header className="sticky top-0 z-30 bg-[#071128]/95 backdrop-blur-md border-b border-white/10 pt-safe px-safe">
+        <div className="max-w-md mx-auto min-h-[54px] py-1.5 flex items-center gap-2">
           <button
             type="button"
             aria-label="Back to Menu"
             {...fastTap(onBackToMenu)}
-            className="min-w-[40px] min-h-[40px] inline-flex items-center justify-center text-white hover:text-[#FFC20F] cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] inline-flex items-center justify-center text-white hover:text-[#FFC20F] cursor-pointer shrink-0"
           >
             <ChevronLeft className="w-6 h-6 stroke-[2.5]" />
           </button>
@@ -615,7 +615,7 @@ export function TournamentView({
                 key={tab.id}
                 type="button"
                 {...fastTap(() => setActiveTab(tab.id))}
-                className={`min-h-[42px] py-2 px-0.5 flex items-center justify-center gap-0.5 text-[11px] sm:text-xs font-semibold tracking-tight transition-colors relative cursor-pointer ${
+                className={`min-h-[44px] py-2 px-0.5 flex items-center justify-center gap-0.5 text-[11px] sm:text-xs font-semibold tracking-tight transition-colors relative cursor-pointer ${
                   isActive
                     ? 'text-[#FFC20F]'
                     : tab.locked
@@ -634,7 +634,7 @@ export function TournamentView({
         </nav>
       </header>
 
-      <main className="max-w-md mx-auto px-3.5 py-4">
+      <main className="max-w-md mx-auto px-safe py-4">
         {activeTab === 'overview' && renderOverview()}
         {activeTab === 'fixtures' && (
           <TournamentFixturesView

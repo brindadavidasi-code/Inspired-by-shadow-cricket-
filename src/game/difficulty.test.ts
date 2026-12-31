@@ -156,3 +156,20 @@ test('AI batting scales sensibly across Easy, Medium, Hard, and Expert', () => {
   assert.ok(rpos[0] < rpos[2], `Easy AI RPO (${rpos[0].toFixed(2)}) < Hard AI RPO (${rpos[2].toFixed(2)})`);
   assert.ok(rpos[1] < rpos[3], `Medium AI RPO (${rpos[1].toFixed(2)}) < Expert AI RPO (${rpos[3].toFixed(2)})`);
 });
+
+test('All four difficulty tiers preserve mobile-fair timing, flight speed, and clean-shot reward', () => {
+  for (const d of DIFFICULTY_ORDER) {
+    const t = DIFFICULTY_TUNING[d];
+    // At 60fps on mobile touchscreens, even Expert must give >= 40ms (~2.4 frames) for perfect timing
+    assert.ok(t.perfectWinMs >= 40, `${d} perfectWinMs ${t.perfectWinMs}ms should be >= 40ms`);
+    // Ball flight must remain readable across all tiers
+    assert.ok(t.flightDurationScale >= 0.9, `${d} flightDurationScale ${t.flightDurationScale} should be >= 0.9`);
+    // A perfectly timed shot in a good zone should never be disproportionately caught out
+    assert.ok(t.catchPerfectGoodZone <= 0.1, `${d} catchPerfectGoodZone ${t.catchPerfectGoodZone} should be <= 0.1`);
+  }
+  assert.ok(DIFFICULTY_TUNING.easy.perfectWinMs >= 110, 'Easy should be genuinely forgiving');
+  assert.ok(DIFFICULTY_TUNING.easy.botDefenseChance > DIFFICULTY_TUNING.medium.botDefenseChance);
+  assert.ok(DIFFICULTY_TUNING.medium.botDefenseChance > DIFFICULTY_TUNING.hard.botDefenseChance);
+  assert.ok(DIFFICULTY_TUNING.hard.botDefenseChance > DIFFICULTY_TUNING.expert.botDefenseChance);
+});
+

@@ -418,7 +418,7 @@ export function CalibrationOverlay({
 
   return (
     <div className="fixed inset-0 z-50 bg-[#070C16]/96 backdrop-blur-md flex items-center justify-center pt-safe pb-safe px-safe overflow-y-auto">
-      <div className="w-full max-w-3xl max-h-[calc(var(--app-height,100dvh)-1.5rem)] flex flex-col rounded-2xl border border-white/12 bg-[#0D1628] overflow-y-auto shadow-2xl">
+      <div className="w-full max-w-3xl safe-sheet-max flex flex-col rounded-2xl border border-white/12 bg-[#0D1628] overflow-y-auto shadow-2xl">
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 sm:px-5 py-3.5 border-b border-white/10 shrink-0">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -436,7 +436,7 @@ export function CalibrationOverlay({
               stopStreamAndLoop();
               onFallback();
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[42px] rounded-lg border border-white/15 bg-white/5 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
+            className="inline-flex items-center gap-1.5 px-3 py-2 min-h-[44px] rounded-lg border border-white/15 bg-white/5 text-xs font-medium text-slate-200 hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap shrink-0"
           >
             <Keyboard className="w-3.5 h-3.5 shrink-0" />
             <span className="hidden sm:inline">Skip Calibration (Swipe)</span>

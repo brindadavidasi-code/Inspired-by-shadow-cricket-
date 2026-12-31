@@ -318,7 +318,7 @@ function attachKeeperGlove(
   hand.add(g);
 }
 
-function createBatGroup(
+export function createBatGroup(
   assets: SharedPlayerAssets,
   willowTex?: THREE.CanvasTexture | null
 ): THREE.Group {

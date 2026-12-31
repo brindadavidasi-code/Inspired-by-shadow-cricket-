@@ -206,6 +206,8 @@ export class SwingStateMachine {
       return null;
     }
 
+    // Capture true swing onset before updating phaseEnteredAt for CONTACT_WINDOW
+    const swingEnteredAt = this.phaseEnteredAt;
     // Enter CONTACT_WINDOW and emit single atomic swing event for this delivery
     this.phase = 'CONTACT_WINDOW';
     this.phaseEnteredAt = nowMs;
@@ -229,9 +231,10 @@ export class SwingStateMachine {
           : 'normal';
 
     // Anchor 2-frame defensive timestamps back toward true swing onset instead of waiting for frame 2
-    const eventTs = neededFrames > 1 && this.phaseEnteredAt > 0
-      ? (this.phaseEnteredAt + nowMs) * 0.5
-      : nowMs;
+    const eventTs =
+      neededFrames > 1 && swingEnteredAt > 0 && swingEnteredAt <= nowMs
+        ? (swingEnteredAt + nowMs) * 0.5
+        : nowMs;
     // Zero artificial forward lag: contact occurs right at the live strike frame
     const leadTimeMs = isExplosiveSwing ? -10 : isDefensivePush ? 10 : 0;
     const estimatedContactAt = eventTs + leadTimeMs;

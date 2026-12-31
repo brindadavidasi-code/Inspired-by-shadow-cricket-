@@ -271,7 +271,7 @@ export function CinematicPresentation({
   return (
     <div className="absolute inset-0 z-30 flex flex-col justify-between overflow-hidden select-none pointer-events-none">
       {/* Minimal Top Broadcast Bar */}
-      <div className="pointer-events-auto relative bg-[#040914]/78 border-b border-white/10 px-safe py-2 flex items-center justify-between gap-2 shrink-0">
+      <div className="pointer-events-auto relative bg-[#040914]/78 border-b border-white/10 pt-safe px-safe pb-2 flex items-center justify-between gap-2 shrink-0">
         <div className="flex items-center gap-2 min-w-0">
           <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse shrink-0" />
           <span className="text-[10px] font-mono-num font-bold uppercase tracking-[0.14em] text-[#F5C542] truncate">
@@ -289,10 +289,10 @@ export function CinematicPresentation({
             <button
               type="button"
               {...fastTap(onSkipCue, { immediate: true })}
-              className="inline-flex items-center gap-1 px-2.5 min-h-[32px] rounded-lg bg-[#F5C542] text-[#060E1F] text-[10px] font-extrabold uppercase tracking-wider hover:brightness-105 cursor-pointer"
+              className="inline-flex items-center gap-1.5 px-3 min-h-[40px] rounded-lg bg-[#F5C542] text-[#060E1F] text-[11px] font-extrabold uppercase tracking-wider hover:brightness-105 cursor-pointer"
             >
               Skip
-              <SkipForward className="w-3 h-3" />
+              <SkipForward className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
@@ -300,7 +300,7 @@ export function CinematicPresentation({
 
       {/* Main Stage — keep the center of the 3D scene completely unobstructed */}
       <div
-        className={`flex-1 flex flex-col p-2.5 sm:p-4 overflow-hidden ${
+        className={`flex-1 flex flex-col px-safe py-2.5 sm:py-4 overflow-hidden ${
           cueId === 'match_win' ||
           cueId === 'fifty_celebration' ||
           cueId === 'century_celebration'
@@ -363,7 +363,7 @@ export function CinematicPresentation({
                       key={side}
                       type="button"
                       {...fastTap(() => handleCallCoin(side), { immediate: true })}
-                      className="ng-gold-cta min-h-[40px] rounded-xl font-extrabold text-xs tracking-wider uppercase cursor-pointer active:scale-[0.98]"
+                      className="ng-gold-cta min-h-[44px] rounded-xl font-extrabold text-xs tracking-wider uppercase cursor-pointer active:scale-[0.98]"
                     >
                       {side}
                     </button>
@@ -390,14 +390,14 @@ export function CinematicPresentation({
                   <button
                     type="button"
                     {...fastTap(() => handlePlayerDecision('bat'), { immediate: true })}
-                    className="ng-gold-cta min-h-[40px] rounded-xl font-extrabold text-xs tracking-wider uppercase cursor-pointer active:scale-[0.98]"
+                    className="ng-gold-cta min-h-[44px] rounded-xl font-extrabold text-xs tracking-wider uppercase cursor-pointer active:scale-[0.98]"
                   >
                     Bat First
                   </button>
                   <button
                     type="button"
                     {...fastTap(() => handlePlayerDecision('bowl'), { immediate: true })}
-                    className="min-h-[40px] rounded-xl bg-[#0B1B36] border border-sky-400/60 text-sky-200 font-extrabold text-xs tracking-wider uppercase hover:bg-sky-400/15 cursor-pointer active:scale-[0.98]"
+                    className="min-h-[44px] rounded-xl bg-[#0B1B36] border border-sky-400/60 text-sky-200 font-extrabold text-xs tracking-wider uppercase hover:bg-sky-400/15 cursor-pointer active:scale-[0.98]"
                   >
                     Bowl First
                   </button>
@@ -420,7 +420,7 @@ export function CinematicPresentation({
                 <button
                   type="button"
                   {...fastTap(onSkipCue, { immediate: true })}
-                  className="ng-gold-cta px-3 min-h-[36px] rounded-xl font-extrabold text-[11px] uppercase tracking-wider inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-[0.98]"
+                  className="ng-gold-cta px-3.5 min-h-[42px] rounded-xl font-extrabold text-[11px] uppercase tracking-wider inline-flex items-center gap-1 shrink-0 cursor-pointer active:scale-[0.98]"
                 >
                   <Check className="w-3.5 h-3.5 stroke-[3]" />
                   Next
@@ -454,7 +454,7 @@ export function CinematicPresentation({
                     <button
                       type="button"
                       {...fastTap(() => setManualSquadTab('home'), { immediate: true })}
-                      className={`px-2.5 min-h-[30px] rounded-lg text-[10px] font-extrabold uppercase tracking-wider border cursor-pointer ${
+                      className={`px-3 min-h-[38px] rounded-lg text-[10px] font-extrabold uppercase tracking-wider border cursor-pointer ${
                         activeSquadTab === 'home'
                           ? 'bg-[#F5C542] text-[#060E1F] border-[#F5C542]'
                           : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10'
@@ -465,7 +465,7 @@ export function CinematicPresentation({
                     <button
                       type="button"
                       {...fastTap(() => setManualSquadTab('away'), { immediate: true })}
-                      className={`px-2.5 min-h-[30px] rounded-lg text-[10px] font-extrabold uppercase tracking-wider border cursor-pointer ${
+                      className={`px-3 min-h-[38px] rounded-lg text-[10px] font-extrabold uppercase tracking-wider border cursor-pointer ${
                         activeSquadTab === 'away'
                           ? 'bg-[#F5C542] text-[#060E1F] border-[#F5C542]'
                           : 'bg-white/5 text-slate-300 border-white/15 hover:bg-white/10'
@@ -671,7 +671,7 @@ export function CinematicPresentation({
       </div>
 
       {/* Slim Bottom Progress Bar ONLY (no ON AIR voice ticker) */}
-      <div className="bg-[#040914]/70 px-safe py-1.5 shrink-0">
+      <div className="bg-[#040914]/70 px-safe pt-1.5 pb-safe shrink-0">
         <div className="h-1 w-full rounded-full bg-white/15 overflow-hidden">
           <div
             className="h-full bg-[#F5C542] transition-[width] duration-75 ease-linear"

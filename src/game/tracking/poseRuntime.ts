@@ -762,7 +762,9 @@ export function startPoseVideoLoop(
       watchTimer = setTimeout(() => {
         watchTimer = null;
         if (!isStillCurrent()) return;
-        if (performance.now() - lastVfcWallMs > 200) {
+        if (typeof document !== 'undefined' && document.hidden) {
+          lastVfcWallMs = performance.now();
+        } else if (performance.now() - lastVfcWallMs > 200) {
           processFrame();
           if (vfcId === null && vfcVideo.requestVideoFrameCallback) {
             vfcId = vfcVideo.requestVideoFrameCallback(onVfc);

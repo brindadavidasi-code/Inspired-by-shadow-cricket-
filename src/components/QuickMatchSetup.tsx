@@ -120,7 +120,7 @@ export function QuickMatchSetup({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="ng-glass-strong ng-sheet-in w-full max-w-lg max-h-[calc(var(--app-height,100dvh)-1rem)] flex flex-col rounded-3xl overflow-hidden border border-[#F5C542]/40"
+        className="ng-glass-strong ng-sheet-in w-full max-w-lg safe-sheet-max flex flex-col rounded-3xl overflow-hidden border border-[#F5C542]/40"
       >
         {/* Header */}
         <div className="px-4 sm:px-5 py-3.5 bg-gradient-to-r from-[#0F203E] to-[#081226] border-b border-white/10 flex items-center justify-between gap-2.5 shrink-0">
@@ -133,7 +133,7 @@ export function QuickMatchSetup({
                   setStep('teams');
                 })}
                 aria-label="Back to Team Selection"
-                className="w-10 h-10 rounded-xl bg-white/8 border border-white/12 flex items-center justify-center text-slate-200 hover:bg-white/16 cursor-pointer shrink-0"
+                className="w-11 h-11 rounded-xl bg-white/8 border border-white/12 flex items-center justify-center text-slate-200 hover:bg-white/16 cursor-pointer shrink-0"
               >
                 <ArrowLeft className="w-4 h-4" />
               </button>
@@ -152,7 +152,7 @@ export function QuickMatchSetup({
             type="button"
             {...fastTap(onClose)}
             aria-label="Close Quick Match Setup"
-            className="w-10 h-10 rounded-xl bg-white/8 border border-white/12 flex items-center justify-center text-slate-200 hover:bg-white/16 cursor-pointer shrink-0"
+            className="w-11 h-11 rounded-xl bg-white/8 border border-white/12 flex items-center justify-center text-slate-200 hover:bg-white/16 cursor-pointer shrink-0"
           >
             <X className="w-5 h-5" />
           </button>
@@ -210,7 +210,7 @@ export function QuickMatchSetup({
                       type="button"
                       {...fastTap(onDiscardSavedMatch, { stopPropagation: true })}
                       aria-label="Discard saved Quick Match"
-                      className="px-2.5 py-2 min-h-[38px] rounded-xl bg-white/6 border border-white/14 text-[10.5px] font-semibold text-slate-300 hover:text-red-300 hover:border-red-400/40 cursor-pointer"
+                      className="px-3 py-2 min-h-[42px] rounded-xl bg-white/6 border border-white/14 text-[10.5px] font-semibold text-slate-300 hover:text-red-300 hover:border-red-400/40 cursor-pointer"
                     >
                       Clear
                     </button>
@@ -218,7 +218,7 @@ export function QuickMatchSetup({
                   <button
                     type="button"
                     {...fastTap(onResumeSavedMatch, { stopPropagation: true })}
-                    className="ng-gold-cta px-3.5 py-2 min-h-[38px] rounded-xl font-extrabold text-xs uppercase cursor-pointer"
+                    className="ng-gold-cta px-3.5 py-2 min-h-[42px] rounded-xl font-extrabold text-xs uppercase cursor-pointer"
                   >
                     Resume
                   </button>
@@ -273,7 +273,7 @@ export function QuickMatchSetup({
                   })}
                   aria-label="Swap Home and Away Teams"
                   title="Swap Teams"
-                  className="w-10 h-10 rounded-full bg-[#10203E] border border-[#F5C542]/45 text-[#F5C542] flex items-center justify-center hover:bg-[#F5C542] hover:text-[#060E1F] active:scale-95 transition-all cursor-pointer shadow-lg"
+                  className="w-11 h-11 rounded-full bg-[#10203E] border border-[#F5C542]/45 text-[#F5C542] flex items-center justify-center hover:bg-[#F5C542] hover:text-[#060E1F] active:scale-95 transition-all cursor-pointer shadow-lg"
                 >
                   <ArrowLeftRight className="w-4 h-4" />
                 </button>
@@ -692,7 +692,7 @@ export function QuickMatchSetup({
                           soundEngine.playClick();
                           onUpdateSettings(buildCommentarySettingsPatch(opt.id));
                         })}
-                        className={`min-h-[38px] rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                        className={`min-h-[42px] rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
                           active
                             ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
                             : 'bg-[#071226] border-white/14 text-slate-200 hover:border-white/30'

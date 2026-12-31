@@ -15,6 +15,150 @@ class SoundEngine {
   private crowdRunning = false;
   private cheerBoost = 1.0;
   private cheerBoostTimer: number | null = null;
+  private cachedBufferCtx: AudioContext | null = null;
+  private whooshBuffer: AudioBuffer | null = null;
+  private batCrackBuffers = new Map<'perfect' | 'good' | 'edge' | 'lofted', AudioBuffer>();
+  private crowdCheerBuffers = new Map<
+    'four' | 'six' | 'wicket' | 'win',
+    { roarBuf: AudioBuffer; clapBuf: AudioBuffer }
+  >();
+  private prewarmScheduled = false;
+
+  private ensureBufferCache(ctx: AudioContext) {
+    if (this.cachedBufferCtx !== ctx) {
+      this.cachedBufferCtx = ctx;
+      this.whooshBuffer = null;
+      this.batCrackBuffers.clear();
+      this.crowdCheerBuffers.clear();
+      this.prewarmScheduled = false;
+    }
+  }
+
+  private getWhooshBuffer(ctx: AudioContext): AudioBuffer {
+    this.ensureBufferCache(ctx);
+    if (this.whooshBuffer) return this.whooshBuffer;
+    const len = Math.floor(ctx.sampleRate * 0.18);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
+    }
+    this.whooshBuffer = buf;
+    return buf;
+  }
+
+  private getBatCrackBuffer(
+    ctx: AudioContext,
+    quality: 'perfect' | 'good' | 'edge' | 'lofted'
+  ): AudioBuffer {
+    this.ensureBufferCache(ctx);
+    const cached = this.batCrackBuffers.get(quality);
+    if (cached) return cached;
+    const len = Math.floor(ctx.sampleRate * 0.06);
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const d = buf.getChannelData(0);
+    const decay = ctx.sampleRate * (quality === 'edge' ? 0.008 : 0.011);
+    for (let i = 0; i < len; i++) {
+      d[i] = (Math.random() * 2 - 1) * Math.exp(-i / decay);
+    }
+    this.batCrackBuffers.set(quality, buf);
+    return buf;
+  }
+
+  private getCrowdCheerBuffers(
+    ctx: AudioContext,
+    intensity: 'four' | 'six' | 'wicket' | 'win'
+  ): { roarBuf: AudioBuffer; clapBuf: AudioBuffer } {
+    this.ensureBufferCache(ctx);
+    const cached = this.crowdCheerBuffers.get(intensity);
+    if (cached) return cached;
+
+    const isBig = intensity === 'six' || intensity === 'win';
+    const dur = intensity === 'win' ? 4.6 : intensity === 'six' ? 3.6 : intensity === 'wicket' ? 2.9 : 2.7;
+    const len = Math.floor(ctx.sampleRate * dur);
+    const roarBuf = ctx.createBuffer(2, len, ctx.sampleRate);
+    const clapBuf = ctx.createBuffer(2, len, ctx.sampleRate);
+
+    for (let ch = 0; ch < 2; ch++) {
+      const r = roarBuf.getChannelData(ch);
+      const c = clapBuf.getChannelData(ch);
+      let b0 = 0, b1 = 0, b2 = 0;
+      let clapEnv = 0;
+      const attack = intensity === 'wicket' ? 0.06 : 0.14;
+      const tailExp = intensity === 'win' ? 0.95 : intensity === 'six' ? 1.15 : 1.25;
+      const surgeFreqA = Math.PI * (isBig ? 7.5 : 5.5);
+      const surgeFreqB = Math.PI * 13;
+      const phaseA = ch * 1.3;
+      const phaseB = ch * 2.1;
+      const clapProb = isBig ? 0.0042 : 0.0028;
+
+      for (let i = 0; i < len; i++) {
+        const t = i / len;
+        const rise = Math.pow(Math.min(1, t / attack), 0.7);
+        const fall = Math.pow(Math.max(0, 1 - t), tailExp);
+        const surge = 0.84 + 0.14 * Math.sin(t * surgeFreqA + phaseA) + 0.08 * Math.sin(t * surgeFreqB + phaseB);
+
+        const w = Math.random() * 2 - 1;
+        b0 = 0.996 * b0 + w * 0.058;
+        b1 = 0.972 * b1 + w * 0.105;
+        b2 = 0.85 * b2 + w * 0.17;
+        r[i] = (b0 + b1 + b2 + w * 0.22) * rise * fall * surge * 1.45;
+
+        if (Math.random() < clapProb) {
+          clapEnv = Math.min(1.0, clapEnv + 0.55 + Math.random() * 0.45);
+        }
+        clapEnv *= 0.9972;
+        const clapFade = Math.min(1, t / 0.12) * Math.pow(Math.max(0, 1 - t), 0.9);
+        c[i] = w * (0.28 + clapEnv * 1.35) * clapFade;
+      }
+    }
+
+    const pair = { roarBuf, clapBuf };
+    this.crowdCheerBuffers.set(intensity, pair);
+    return pair;
+  }
+
+  /**
+   * Lazily pre-synthesizes shot & crowd audio buffers during idle time so the first
+   * boundary or wicket never stalls the main thread on mid-range mobile devices.
+   */
+  public prewarmShotAudio() {
+    if (typeof window === 'undefined' || this.prewarmScheduled) return;
+    if (!this.soundEnabled && !this.crowdEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx) return;
+    this.ensureBufferCache(ctx);
+    this.prewarmScheduled = true;
+
+    const tasks: Array<() => void> = [
+      () => this.getWhooshBuffer(ctx),
+      () => this.getBatCrackBuffer(ctx, 'perfect'),
+      () => this.getBatCrackBuffer(ctx, 'good'),
+      () => this.getBatCrackBuffer(ctx, 'edge'),
+      () => this.getBatCrackBuffer(ctx, 'lofted'),
+      () => this.getCrowdCheerBuffers(ctx, 'four'),
+      () => this.getCrowdCheerBuffers(ctx, 'wicket'),
+      () => this.getCrowdCheerBuffers(ctx, 'six'),
+      () => this.getCrowdCheerBuffers(ctx, 'win'),
+    ];
+
+    const runNext = (idx: number) => {
+      if (idx >= tasks.length || this.cachedBufferCtx !== ctx) return;
+      try {
+        tasks[idx]();
+      } catch {
+        // Ignore non-fatal audio prewarm errors
+      }
+      const next = () => runNext(idx + 1);
+      if (typeof window.requestIdleCallback === 'function') {
+        window.requestIdleCallback(next, { timeout: 600 });
+      } else {
+        window.setTimeout(next, 60);
+      }
+    };
+
+    window.setTimeout(() => runNext(0), 250);
+  }
 
   private getTargetCrowdLevel(): number {
     if (!this.crowdEnabled) return 0;
@@ -423,14 +567,8 @@ class SoundEngine {
     const ctx = this.ensureContext();
     if (!ctx) return;
     const now = ctx.currentTime;
-    const len = Math.floor(ctx.sampleRate * 0.18);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      d[i] = (Math.random() * 2 - 1) * Math.sin((i / len) * Math.PI);
-    }
     const src = ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = this.getWhooshBuffer(ctx);
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(320, now);
@@ -442,6 +580,11 @@ class SoundEngine {
     src.connect(filter);
     filter.connect(gain);
     gain.connect(ctx.destination);
+    src.onended = () => {
+      src.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
     src.start(now);
   }
 
@@ -483,15 +626,9 @@ class SoundEngine {
     osc.start(now);
     osc.stop(now + 0.17);
 
-    // Sharp willow crack transient
-    const len = Math.floor(ctx.sampleRate * 0.06);
-    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
-    const d = buf.getChannelData(0);
-    for (let i = 0; i < len; i++) {
-      d[i] = (Math.random() * 2 - 1) * Math.exp(-i / (ctx.sampleRate * 0.011));
-    }
+    // Sharp willow crack transient (cached buffer, zero per-shot synthesis stall)
     const noise = ctx.createBufferSource();
-    noise.buffer = buf;
+    noise.buffer = this.getBatCrackBuffer(ctx, quality);
     const filt = ctx.createBiquadFilter();
     filt.type = 'highpass';
     filt.frequency.value = quality === 'edge' ? 1800 : 950;
@@ -501,6 +638,15 @@ class SoundEngine {
     noise.connect(filt);
     filt.connect(nGain);
     nGain.connect(ctx.destination);
+    osc.onended = () => {
+      osc.disconnect();
+      oscGain.disconnect();
+    };
+    noise.onended = () => {
+      noise.disconnect();
+      filt.disconnect();
+      nGain.disconnect();
+    };
     noise.start(now);
   }
 
@@ -533,43 +679,6 @@ class SoundEngine {
     const now = ctx.currentTime;
     const isBig = intensity === 'six' || intensity === 'win';
     const dur = intensity === 'win' ? 4.6 : intensity === 'six' ? 3.6 : intensity === 'wicket' ? 2.9 : 2.7;
-    const len = Math.floor(ctx.sampleRate * dur);
-
-    // Stereo pink-weighted vocal roar buffer with natural wave surges
-    const roarBuf = ctx.createBuffer(2, len, ctx.sampleRate);
-    // Stereo dense applause/clapping texture (short overlapping burst clusters)
-    const clapBuf = ctx.createBuffer(2, len, ctx.sampleRate);
-    for (let ch = 0; ch < 2; ch++) {
-      const r = roarBuf.getChannelData(ch);
-      const c = clapBuf.getChannelData(ch);
-      let b0 = 0, b1 = 0, b2 = 0;
-      let clapEnv = 0;
-      for (let i = 0; i < len; i++) {
-        const t = i / len;
-        const attack = intensity === 'wicket' ? 0.06 : 0.14;
-        const rise = Math.pow(Math.min(1, t / attack), 0.7);
-        const tailExp = intensity === 'win' ? 0.95 : intensity === 'six' ? 1.15 : 1.25;
-        const fall = Math.pow(Math.max(0, 1 - t), tailExp);
-        const surge =
-          0.84 +
-          0.14 * Math.sin(t * Math.PI * (isBig ? 7.5 : 5.5) + ch * 1.3) +
-          0.08 * Math.sin(t * Math.PI * 13 + ch * 2.1);
-
-        const w = Math.random() * 2 - 1;
-        b0 = 0.996 * b0 + w * 0.058;
-        b1 = 0.972 * b1 + w * 0.105;
-        b2 = 0.85 * b2 + w * 0.17;
-        r[i] = (b0 + b1 + b2 + w * 0.22) * rise * fall * surge * 1.45;
-
-        // Randomized hand-clap micro-transients layered into a stadium applause bed
-        if (Math.random() < (isBig ? 0.0042 : 0.0028)) {
-          clapEnv = Math.min(1.0, clapEnv + 0.55 + Math.random() * 0.45);
-        }
-        clapEnv *= 0.9972;
-        const clapFade = Math.min(1, t / 0.12) * Math.pow(Math.max(0, 1 - t), 0.9);
-        c[i] = w * (0.28 + clapEnv * 1.35) * clapFade;
-      }
-    }
 
     const volScale = this.crowdEnabled ? this.crowdVolume : 0.45;
     if (volScale <= 0.01) {
@@ -578,6 +687,8 @@ class SoundEngine {
       }
       return;
     }
+
+    const { roarBuf, clapBuf } = this.getCrowdCheerBuffers(ctx, intensity);
     const basePeak =
       (intensity === 'win' ? 0.88 : intensity === 'six' ? 0.76 : intensity === 'wicket' ? 0.62 : 0.56) *
       volScale;
@@ -631,6 +742,19 @@ class SoundEngine {
     clapSrc.connect(clapFilt);
     clapFilt.connect(clapGain);
     clapGain.connect(bus);
+
+    roarSrc.onended = () => {
+      roarSrc.disconnect();
+      lowRoar.disconnect();
+      lowGain.disconnect();
+      highRoar.disconnect();
+      highGain.disconnect();
+    };
+    clapSrc.onended = () => {
+      clapSrc.disconnect();
+      clapFilt.disconnect();
+      clapGain.disconnect();
+    };
 
     roarSrc.start(now);
     clapSrc.start(now);

@@ -466,11 +466,11 @@ export function MenuView({
         </header>
 
         {/* CENTER BROADCAST WORDMARK */}
-        <div className="px-4 -mt-1 sm:mt-0 flex flex-col items-center justify-center shrink-0 pointer-events-none">
+        <div className="px-safe-home -mt-1 sm:mt-0 [@media(max-height:520px)]:hidden flex flex-col items-center justify-center shrink-0 pointer-events-none">
           <div className="relative flex flex-col items-center ng-fade-up">
             <svg
               viewBox="0 0 320 112"
-              className="w-[236px] sm:w-[298px] lg:w-[336px] h-auto drop-shadow-[0_10px_28px_rgba(0,0,0,0.75)]"
+              className="w-[228px] min-[400px]:w-[250px] sm:w-[298px] lg:w-[336px] h-auto drop-shadow-[0_10px_28px_rgba(0,0,0,0.75)]"
               role="img"
               aria-label="NextGen Cricket"
             >
@@ -583,8 +583,8 @@ export function MenuView({
         </div>
 
         {/* LEFT-ALIGNED BROADCAST MENU STACK (keeps right side clear for live 3D striker) */}
-        <main className="px-safe-home flex-1 flex flex-col justify-center min-h-0 py-1 sm:py-3">
-          <div className="w-[66%] min-w-[220px] max-w-[336px] flex flex-col gap-2 sm:gap-2.5">
+        <main className="px-safe-home flex-1 flex flex-col justify-center [@media(max-height:520px)]:justify-start min-h-0 overflow-y-auto overscroll-contain py-1 sm:py-3">
+          <div className="w-[70%] min-[400px]:w-[66%] [@media(max-height:520px)]:w-full [@media(max-height:520px)]:max-w-[540px] [@media(max-height:520px)]:grid [@media(max-height:520px)]:grid-cols-2 min-w-[220px] max-w-[336px] flex flex-col gap-2 sm:gap-2.5 my-auto">
 
 
             {menuButtons.map((btn) => (
@@ -592,7 +592,7 @@ export function MenuView({
                 key={btn.id}
                 type="button"
                 {...fastTap(btn.onClick)}
-                className={`ng-menu-btn group w-full rounded-2xl border px-3 sm:px-3.5 py-2 sm:py-2.5 min-h-[54px] sm:min-h-[60px] flex items-center justify-between gap-2 text-left cursor-pointer ${btn.className}`}
+                className={`ng-menu-btn group w-full rounded-2xl border px-3 sm:px-3.5 py-2 sm:py-2.5 min-h-[52px] sm:min-h-[58px] [@media(max-height:520px)]:min-h-[48px] flex items-center justify-between gap-2 text-left cursor-pointer ${btn.className}`}
               >
                 <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 relative z-10">
                   <div
@@ -770,7 +770,7 @@ export function MenuView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="ng-glass-strong ng-sheet-in w-full max-w-md max-h-[calc(var(--app-height,100dvh)-2.5rem)] overflow-y-auto rounded-3xl p-5 border border-[#F5C542]/38"
+            className="ng-glass-strong ng-sheet-in w-full max-w-md safe-sheet-max overflow-y-auto rounded-3xl p-5 border border-[#F5C542]/38"
           >
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -863,7 +863,7 @@ export function MenuView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="ng-glass-strong ng-sheet-in w-full max-w-md max-h-[calc(var(--app-height,100dvh)-2.5rem)] overflow-y-auto rounded-3xl p-5 border border-[#F5C542]/38"
+            className="ng-glass-strong ng-sheet-in w-full max-w-md safe-sheet-max overflow-y-auto rounded-3xl p-5 border border-[#F5C542]/38"
           >
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -951,7 +951,7 @@ export function MenuView({
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="ng-glass-strong ng-sheet-in w-full max-w-lg max-h-[calc(var(--app-height,100dvh)-2.5rem)] overflow-y-auto rounded-3xl p-5 border border-[#F5C542]/38"
+            className="ng-glass-strong ng-sheet-in w-full max-w-lg safe-sheet-max overflow-y-auto rounded-3xl p-5 border border-[#F5C542]/38"
           >
             <div className="flex items-center justify-between mb-4">
               <div>
@@ -1031,12 +1031,12 @@ export function MenuView({
       {/* UNIFIED BROADCAST LOADING COVER */}
       <div
         aria-hidden={heroReady}
-        className={`fixed inset-0 z-[60] bg-[#060E1F] px-6 flex flex-col items-center justify-center text-center transition-opacity duration-300 ease-out ${
+        className={`fixed inset-0 z-[60] bg-[#060E1F] pt-safe pb-safe px-safe flex flex-col items-center justify-center text-center transition-opacity duration-300 ease-out ${
           heroReady ? 'opacity-0 pointer-events-none' : 'opacity-100'
         }`}
       >
         <img
-          src="/icons/nextgen-icon-192.png"
+          src="/icons/nextgen-icon-192.png?v=2"
           alt="NextGen Cricket"
           className="w-24 h-24 sm:w-28 sm:h-28 rounded-[24px] shadow-[0_14px_34px_rgba(0,0,0,0.65)] border border-[#F5C542]/45 mb-5 object-cover"
         />

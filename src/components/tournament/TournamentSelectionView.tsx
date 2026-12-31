@@ -162,7 +162,7 @@ export function TournamentSelectionView({
                 <button
                   type="button"
                   {...fastTap(onContinueMatch)}
-                  className="min-h-[34px] px-3 py-1 rounded-md bg-[#FFC20F] text-[#081021] font-bold text-[11px] uppercase tracking-wider inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                  className="min-h-[40px] px-3 py-1 rounded-md bg-[#FFC20F] text-[#081021] font-bold text-[11px] uppercase tracking-wider inline-flex items-center gap-1 shrink-0 cursor-pointer"
                 >
                   <Play className="w-3 h-3 fill-current" />
                   Continue
@@ -356,7 +356,7 @@ export function TournamentSelectionView({
       </main>
 
       {/* Fixed Bottom Broadcast Gold CTA */}
-      <div className="fixed bottom-0 inset-x-0 z-30 bg-gradient-to-t from-[#040914] via-[#040914]/95 to-transparent pt-3 pb-safe px-4">
+      <div className="fixed bottom-0 inset-x-0 z-30 bg-gradient-to-t from-[#040914] via-[#040914]/95 to-transparent pt-3 pb-safe px-safe">
         <div className="max-w-md mx-auto pb-2">
           <button
             type="button"

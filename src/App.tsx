@@ -1,9 +1,13 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Volume2, VolumeX, X } from 'lucide-react';
 import { MatchView } from './components/MatchView';
 import { MenuView } from './components/MenuView';
 import { ResultsView } from './components/ResultsView';
 import { TournamentView } from './components/TournamentView';
+
+const MeshyModelPreview = lazy(() =>
+  import('./components/MeshyModelPreview').then((m) => ({ default: m.MeshyModelPreview }))
+);
 import { soundEngine } from './game/audio';
 import { preloadAllPlayerModels } from './game/players/modelPreloader';
 import { fastTap } from './utils/touchUtils';
@@ -61,6 +65,9 @@ import type {
 } from './game/types';
 
 export default function App() {
+  const isMeshyPreview =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('preview') === 'meshy';
   const [screen, setScreen] = useState<ScreenState>('MENU');
   const [settings, setSettings] = useState<SettingsState>(() => loadSettings());
   const [stats, setStats] = useState<SavedStats>(() => loadStats());
@@ -446,6 +453,14 @@ export default function App() {
     );
   }
 
+  if (isMeshyPreview) {
+    return (
+      <Suspense fallback={<div className="h-[var(--app-height,100dvh)] w-full bg-slate-950 text-white grid place-items-center text-sm">Loading isolated 3D preview...</div>}>
+        <MeshyModelPreview />
+      </Suspense>
+    );
+  }
+
   // MAIN MENU — REDESIGNED 9:16 GLASSMORPHISM HOME SCREEN
   return (
     <>
@@ -492,7 +507,7 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="ng-glass-strong ng-sheet-in w-full max-w-md max-h-[calc(var(--app-height,100dvh)-2rem)] overflow-y-auto rounded-3xl border border-[#F5C542]/40 p-5 sm:p-6"
+            className="ng-glass-strong ng-sheet-in w-full max-w-md safe-sheet-max overflow-y-auto rounded-3xl border border-[#F5C542]/40 p-5 sm:p-6"
           >
             <div className="flex items-center justify-between mb-5">
               <div>
@@ -577,7 +592,7 @@ export default function App() {
                       key={d}
                       type="button"
                       {...fastTap(() => updateSettings({ difficulty: d }))}
-                      className={`min-h-[40px] px-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                      className={`min-h-[42px] px-1.5 rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
                         settings.difficulty === d
                           ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
                           : 'bg-[#071226] border-white/14 text-slate-300'
@@ -689,7 +704,7 @@ export default function App() {
                         key={q.id}
                         type="button"
                         {...fastTap(() => updateSettings({ graphicsQuality: q.id }))}
-                        className={`min-h-[38px] rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                        className={`min-h-[42px] rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
                           active
                             ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
                             : 'bg-[#071226] border-white/14 text-slate-300'
@@ -726,7 +741,7 @@ export default function App() {
                               key={opt.id}
                               type="button"
                               {...fastTap(() => updateSettings(buildCommentarySettingsPatch(opt.id)))}
-                              className={`min-h-[38px] rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
+                              className={`min-h-[42px] rounded-xl text-[11px] font-bold border cursor-pointer transition-colors ${
                                 active
                                   ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
                                   : 'bg-[#071226] border-white/14 text-slate-300'
@@ -795,7 +810,7 @@ export default function App() {
                     <button
                       type="button"
                       {...fastTap(item.toggle)}
-                      className={`w-[96px] min-h-[34px] rounded-xl text-[10px] font-bold uppercase tracking-wider border shrink-0 cursor-pointer transition-colors ${
+                      className={`w-[96px] min-h-[40px] rounded-xl text-[10px] font-bold uppercase tracking-wider border shrink-0 cursor-pointer transition-colors ${
                         item.enabled
                           ? 'bg-[#F5C542] border-[#F5C542] text-[#060E1F]'
                           : 'bg-[#071226] border-white/14 text-slate-400'

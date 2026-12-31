@@ -3318,35 +3318,58 @@ export function createCricket3DScene(
       const delX = state.delivery ? (state.opponentHandedness === 'RHB' ? state.delivery.bounceX : -state.delivery.bounceX) : 0;
       const trackSide = THREE.MathUtils.clamp(delX, -1, 1);
 
-      const footZShift = isShort ? 0.16 * step : -0.20 * step;
+      // Smooth pre-contact downswing anticipation once a swing is registered during flight
+      const preSwing =
+        state.activeShotZone !== null && state.swingAnimProgress > 0
+          ? Math.min(1, state.swingAnimProgress / 0.22)
+          : 0;
+      const preZone = state.activeShotZone;
+      const preSideBias =
+        preZone === 'front_off' || preZone === 'back_off'
+          ? -0.22
+          : preZone === 'front_leg' || preZone === 'back_leg'
+            ? 0.26
+            : 0;
+      const preBackFoot =
+        preZone === 'back_off' || preZone === 'back_middle' || preZone === 'back_leg';
+      const footZShift =
+        preSwing > 0 ? (preBackFoot ? 0.14 : -0.24) * preSwing : isShort ? 0.16 * step : -0.20 * step;
       const strideL = isShort ? 0.12 * step : -0.28 * step;
       const strideR = isShort ? -0.22 * step : 0.18 * step;
 
       strikerActor.root.position.set(-0.34 * mirror - trackSide * 0.08 * step * mirror, 0, CREASE_Z - 0.10 + footZShift);
       strikerActor.root.rotation.y = Math.PI;
-      strikerActor.skeleton.spine.rotation.x = 0.15 + coil * 0.08;
-      strikerActor.skeleton.spine.rotation.y = mirror * (-coil * 0.28 - trackSide * 0.14 * step);
-      strikerActor.skeleton.kneeL.rotation.set(0.10 + coil * 0.14 + (isShort ? 0 : 0.08 * step), 0, 0);
+      strikerActor.skeleton.spine.rotation.x = 0.15 + coil * 0.08 + preSwing * 0.05;
+      strikerActor.skeleton.spine.rotation.y = mirror * (-coil * 0.28 - trackSide * 0.14 * step + preSideBias * preSwing);
+      strikerActor.skeleton.kneeL.rotation.set(0.10 + coil * 0.14 + (isShort ? 0 : 0.08 * step) + preSwing * 0.08, 0, 0);
       strikerActor.skeleton.kneeR.rotation.set(0.10 + coil * 0.14 + (isShort ? 0.10 * step : 0), 0, 0);
 
       if (glbRest) {
         strikerActor.skeleton.thighL.rotation.set(mirror === 1 ? strideL : strideR, 0, glbRest.thighL.z);
         strikerActor.skeleton.thighR.rotation.set(mirror === 1 ? strideR : strideL, 0, glbRest.thighR.z);
-        strikerActor.skeleton.upperArmL.rotation.set(-0.48 + coil * 0.26 - step * 0.18, 0, 0.36 + mirror * 0.08);
-        strikerActor.skeleton.upperArmR.rotation.set(-0.48 + coil * 0.28 - step * 0.20, 0, -0.36 + mirror * 0.08);
-        strikerActor.skeleton.forearmL.rotation.set(-0.36 - coil * 0.32, 0, glbRest.forearmL.z + 0.08);
-        strikerActor.skeleton.forearmR.rotation.set(-0.36 - coil * 0.32, 0, glbRest.forearmR.z - 0.08);
-        strikerActor.batPivot.rotation.set(0.24 + coil * 0.56 - step * 0.22, mirror * (0.20 + coil * 0.24), mirror * (-0.06 - coil * 0.12));
+        strikerActor.skeleton.upperArmL.rotation.set(-0.48 + coil * 0.26 - step * 0.18 - preSwing * 0.24, 0, 0.36 + mirror * 0.08);
+        strikerActor.skeleton.upperArmR.rotation.set(-0.48 + coil * 0.28 - step * 0.20 - preSwing * 0.24, 0, -0.36 + mirror * 0.08);
+        strikerActor.skeleton.forearmL.rotation.set(-0.36 - coil * 0.32 - preSwing * 0.10, 0, glbRest.forearmL.z + 0.08);
+        strikerActor.skeleton.forearmR.rotation.set(-0.36 - coil * 0.32 - preSwing * 0.10, 0, glbRest.forearmR.z - 0.08);
+        strikerActor.batPivot.rotation.set(
+          THREE.MathUtils.lerp(0.24 + coil * 0.56 - step * 0.22, -0.38, preSwing),
+          mirror * (0.20 + coil * 0.24 + preSideBias * preSwing),
+          mirror * (-0.06 - coil * 0.12)
+        );
         alignGlbHandsOnBat();
       } else {
         strikerActor.skeleton.thighL.rotation.set(mirror === 1 ? strideL : strideR, 0, 0);
         strikerActor.skeleton.thighR.rotation.set(mirror === 1 ? strideR : strideL, 0, 0);
-        strikerActor.skeleton.upperArmL.rotation.set(-0.56 + coil * 0.34, 0, 0.24);
-        strikerActor.skeleton.upperArmR.rotation.set(-0.52 + coil * 0.36, 0, -0.24);
+        strikerActor.skeleton.upperArmL.rotation.set(-0.56 + coil * 0.34 - preSwing * 0.26, 0, 0.24);
+        strikerActor.skeleton.upperArmR.rotation.set(-0.52 + coil * 0.36 - preSwing * 0.26, 0, -0.24);
         strikerActor.skeleton.forearmL.rotation.set(-0.58 - coil * 0.18, 0, -0.18);
         strikerActor.skeleton.forearmR.rotation.set(-0.62 - coil * 0.18, 0, 0.16);
-        strikerActor.batPivot.rotation.set(0.18 + coil * 0.62 - step * 0.20, mirror * (0.22 + coil * 0.26), mirror * -0.18);
-        strikerActor.batPivot.position.set(0.18 * mirror, 0.94 + coil * 0.16, 0.24 - coil * 0.12);
+        strikerActor.batPivot.rotation.set(
+          THREE.MathUtils.lerp(0.18 + coil * 0.62 - step * 0.20, -0.36, preSwing),
+          mirror * (0.22 + coil * 0.26 + preSideBias * preSwing),
+          mirror * -0.18
+        );
+        strikerActor.batPivot.position.set(0.18 * mirror, 0.94 + coil * 0.16 - preSwing * 0.08, 0.24 - coil * 0.12 + preSwing * 0.14);
       }
       solveTwoHandBatGripIK(strikerActor.skeleton, strikerActor.batPivot, mirror, 0.96);
       solveGroundedFeetIK(strikerActor.skeleton, strikerActor.root, 0, 0.9, { clampOnly: true });
@@ -5692,14 +5715,15 @@ export function createCricket3DScene(
   };
 
   // Software GL pacing via bounded fenceSync (prevents browser thread stalls without hanging)
+  let loopPausedByVisibility = typeof document !== 'undefined' && document.hidden;
   const scheduleNext = () => {
-    if (disposed) return;
+    if (disposed || loopPausedByVisibility) return;
     if (isSoftwareGl && gl instanceof WebGL2RenderingContext && typeof gl.fenceSync === 'function') {
       const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
       gl.flush();
       if (!sync) {
         pauseTimer = setTimeout(() => {
-          if (!disposed) rafId = requestAnimationFrame(renderTick);
+          if (!disposed && !loopPausedByVisibility) rafId = requestAnimationFrame(renderTick);
         }, 45);
         return;
       }
@@ -5715,7 +5739,7 @@ export function createCricket3DScene(
         } else {
           gl.deleteSync(sync);
           pauseTimer = setTimeout(() => {
-            if (!disposed) rafId = requestAnimationFrame(renderTick);
+            if (!disposed && !loopPausedByVisibility) rafId = requestAnimationFrame(renderTick);
           }, 45);
         }
       };
@@ -5724,6 +5748,32 @@ export function createCricket3DScene(
       rafId = requestAnimationFrame(renderTick);
     }
   };
+
+  const handleVisibilityChange = () => {
+    if (disposed || typeof document === 'undefined') return;
+    if (document.hidden) {
+      loopPausedByVisibility = true;
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      if (fenceTimer) {
+        clearTimeout(fenceTimer);
+        fenceTimer = null;
+      }
+      if (pauseTimer) {
+        clearTimeout(pauseTimer);
+        pauseTimer = null;
+      }
+    } else if (loopPausedByVisibility) {
+      loopPausedByVisibility = false;
+      lastFrameMs = performance.now();
+      scheduleNext();
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
 
   const resize = (width: number, height: number) => {
     if (disposed || width <= 0 || height <= 0) return;
@@ -5750,6 +5800,9 @@ export function createCricket3DScene(
     if (rafId) cancelAnimationFrame(rafId);
     if (fenceTimer) clearTimeout(fenceTimer);
     if (pauseTimer) clearTimeout(pauseTimer);
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }
     renderer.domElement.removeEventListener('webglcontextlost', handleContextLost);
 
     composer?.dispose();

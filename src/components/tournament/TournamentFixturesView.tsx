@@ -86,7 +86,7 @@ export function TournamentFixturesView({
             key={opt.id}
             type="button"
             {...fastTap(() => setFilter(opt.id))}
-            className={`min-h-[34px] px-3 py-1 rounded-full text-[11px] font-bold whitespace-nowrap border transition-colors cursor-pointer ${
+            className={`min-h-[40px] px-3.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap border transition-colors cursor-pointer ${
               filter === opt.id
                 ? 'bg-gradient-to-b from-[#FFE066] via-[#FFC20F] to-[#D99B06] border-[#FFE066] text-[#081021]'
                 : 'bg-[#09142B] border-[#FFC20F]/55 text-slate-200 hover:border-[#FFC20F]'

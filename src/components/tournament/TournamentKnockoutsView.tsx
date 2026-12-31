@@ -141,7 +141,7 @@ export function TournamentKnockoutsView({
               <button
                 type="button"
                 {...fastTap(() => setScorecardFixture(fixture))}
-                className="min-h-[34px] px-2.5 py-1 rounded-lg border border-white/15 bg-white/5 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
+                className="min-h-[40px] px-3 py-1 rounded-lg border border-white/15 bg-white/5 text-slate-200 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0 cursor-pointer"
               >
                 <FileText className="w-3 h-3 text-[#FFC20F]" />
                 Card
