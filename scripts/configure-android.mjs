@@ -95,12 +95,40 @@ function copyDirRecursive(src, dest) {
   }
 }
 
+const REQUIRED_ICON_RESOURCES = [
+  'mipmap-anydpi-v26/ic_launcher.xml',
+  'mipmap-anydpi-v26/ic_launcher_round.xml',
+  'values/ic_launcher_background.xml',
+  ...['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'].flatMap((dpi) => [
+    `mipmap-${dpi}/ic_launcher.png`,
+    `mipmap-${dpi}/ic_launcher_round.png`,
+    `mipmap-${dpi}/ic_launcher_foreground.png`,
+    `mipmap-${dpi}/ic_launcher_background.png`,
+  ]),
+];
+
+function validateIconResources(baseDir, label) {
+  const invalid = [];
+  for (const rel of REQUIRED_ICON_RESOURCES) {
+    const full = path.join(baseDir, rel);
+    if (!fs.existsSync(full) || fs.statSync(full).size === 0) {
+      invalid.push(rel);
+    }
+  }
+  if (invalid.length > 0) {
+    throw new Error(
+      `Missing or empty branded Android icon resources in ${label} (${baseDir}):\n${invalid.map((f) => `  - ${f}`).join('\n')}`
+    );
+  }
+}
+
 if (fs.existsSync(resDir)) {
   if (!fs.existsSync(customResSource)) {
     throw new Error(
       `Missing branded Android icon resources at ${customResSource}. Aborting so default Capacitor icons are never shipped.`
     );
   }
+  validateIconResources(customResSource, 'resources/android/res');
   // Remove Capacitor's default vector adaptive layers, webp launcher icons & default splash PNGs
   // so our branded NextGen Cricket adaptive/legacy icons take precedence cleanly on all Android API levels
   const staleDefaultFiles = [
@@ -124,7 +152,10 @@ if (fs.existsSync(resDir)) {
     }
   }
   copyDirRecursive(customResSource, resDir);
-  console.log(`[configure-android] Installed NextGen Cricket icons from ${customResSource} -> ${resDir}`);
+  validateIconResources(resDir, 'android/app/src/main/res');
+  console.log(
+    `[configure-android] Verified & installed ${REQUIRED_ICON_RESOURCES.length} NextGen Cricket icon resources from ${customResSource} -> ${resDir}`
+  );
 }
 
 function findMainActivity(dir) {
