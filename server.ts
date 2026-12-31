@@ -2,7 +2,7 @@ import 'dotenv/config';
 import express, { type Request, type Response, type NextFunction } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoogleGenAI } from '@google/genai';
+import type { GoogleGenAI } from '@google/genai';
 import {
   DEFAULT_ANALYST_VOICE,
   DEFAULT_LEAD_VOICE,
@@ -33,8 +33,45 @@ const LLM_CALL_TIMEOUT_MS = 6_000;
 const TTS_CALL_TIMEOUT_MS = 3_500;
 const TTS_QUOTA_COOLDOWN_MS = 30 * 60_000;
 const TTS_TIMEOUT_COOLDOWN_MS = 10 * 60_000;
+const LLM_QUOTA_COOLDOWN_MS = 2 * 60_000;
+const LLM_TIMEOUT_COOLDOWN_MS = 60_000;
+
+function parseNonNegativeIntEnv(name: string, fallback: number): number {
+  const raw = process.env[name]?.trim();
+  if (!raw) return fallback;
+  const parsed = Number(raw);
+  if (!Number.isFinite(parsed) || parsed < 0) return fallback;
+  return Math.floor(parsed);
+}
+
+// Live Gemini commentary is disabled by default for offline studio production releases.
+// Set non-zero caps AND GEMINI_API_KEY only if explicitly opting back in for private testing.
+const DAILY_LLM_LIMIT = parseNonNegativeIntEnv('COMMENTARY_DAILY_LLM_LIMIT', 0);
+const DAILY_TTS_LIMIT = parseNonNegativeIntEnv('COMMENTARY_DAILY_TTS_LIMIT', 0);
+
+let dailyBucketDay = new Date().toISOString().slice(0, 10);
+let dailyLlmCount = 0;
+let dailyTtsCount = 0;
+
+function consumeDailyQuota(kind: 'llm' | 'tts'): boolean {
+  const today = new Date().toISOString().slice(0, 10);
+  if (today !== dailyBucketDay) {
+    dailyBucketDay = today;
+    dailyLlmCount = 0;
+    dailyTtsCount = 0;
+  }
+  if (kind === 'llm') {
+    if (dailyLlmCount >= DAILY_LLM_LIMIT) return false;
+    dailyLlmCount += 1;
+    return true;
+  }
+  if (dailyTtsCount >= DAILY_TTS_LIMIT) return false;
+  dailyTtsCount += 1;
+  return true;
+}
 
 let ttsBlockedUntilMs = 0;
+let llmBlockedUntilMs = 0;
 
 function isRateLimitError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
@@ -115,12 +152,7 @@ function createRateLimiter(maxRequests: number, windowMs: number) {
       lastPrune = now;
     }
 
-    const ip =
-      (typeof req.headers['x-forwarded-for'] === 'string'
-        ? req.headers['x-forwarded-for'].split(',')[0].trim()
-        : '') ||
-      req.socket.remoteAddress ||
-      'unknown';
+    const ip = req.ip || req.socket.remoteAddress || 'unknown';
 
     const existing = buckets.get(ip);
     if (!existing || now >= existing.resetAtMs) {
@@ -391,15 +423,17 @@ let geminiClient: GoogleGenAI | null = null;
 let audioAiClient: GoogleGenAI | null = null;
 let cachedGeminiKey = '';
 
-function ensureGeminiClients(): { ai: GoogleGenAI; audioAi: GoogleGenAI } | null {
+async function ensureGeminiClients(): Promise<{ ai: GoogleGenAI; audioAi: GoogleGenAI } | null> {
+  if (DAILY_LLM_LIMIT <= 0 && DAILY_TTS_LIMIT <= 0) return null;
   const apiKey = getEnvTrimmed('GEMINI_API_KEY');
   if (!apiKey) return null;
   if (!geminiClient || !audioAiClient || cachedGeminiKey !== apiKey) {
-    geminiClient = new GoogleGenAI({
+    const { GoogleGenAI: GoogleGenAICtor } = await import('@google/genai');
+    geminiClient = new GoogleGenAICtor({
       apiKey,
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
     });
-    audioAiClient = new GoogleGenAI({
+    audioAiClient = new GoogleGenAICtor({
       apiKey,
       apiVersion: 'v1beta',
       httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
@@ -514,30 +548,50 @@ async function createApp() {
   const ttsLimiter = createRateLimiter(60, 60_000);
 
   app.get('/api/commentary/health', healthLimiter, (_req: Request, res: Response) => {
-    const configured = Boolean(getEnvTrimmed('GEMINI_API_KEY'));
-    const ttsHealthy = configured && Date.now() >= ttsBlockedUntilMs;
+    const liveEnabled = DAILY_LLM_LIMIT > 0 || DAILY_TTS_LIMIT > 0;
+    const configured = liveEnabled && Boolean(getEnvTrimmed('GEMINI_API_KEY'));
+    const now = Date.now();
+    const today = new Date().toISOString().slice(0, 10);
+    const llmUsed = today === dailyBucketDay ? dailyLlmCount : 0;
+    const ttsUsed = today === dailyBucketDay ? dailyTtsCount : 0;
+    const llmHealthy = configured && DAILY_LLM_LIMIT > 0 && now >= llmBlockedUntilMs && llmUsed < DAILY_LLM_LIMIT;
+    const ttsHealthy = configured && DAILY_TTS_LIMIT > 0 && now >= ttsBlockedUntilMs && ttsUsed < DAILY_TTS_LIMIT;
     res.json({
       ok: true,
-      provider: 'gemini',
-      llmConfigured: configured,
+      provider: liveEnabled ? 'gemini' : 'offline_studio',
+      llmConfigured: llmHealthy,
       ttsConfigured: ttsHealthy,
       llmModel: COMMENTARY_LLM_MODEL,
       ttsSoloModel: COMMENTARY_TTS_SOLO_MODEL,
       ttsMultiModel: COMMENTARY_TTS_MULTI_MODEL,
-      ttsStatus: !configured ? 'unconfigured' : ttsHealthy ? 'available' : 'studio_fallback',
+      ttsStatus: !liveEnabled ? 'offline_studio' : !configured ? 'unconfigured' : ttsHealthy ? 'available' : 'studio_fallback',
     });
   });
 
   app.post('/api/commentary/generate', generateLimiter, async (req: Request, res: Response) => {
-    const clients = ensureGeminiClients();
+    if (DAILY_LLM_LIMIT <= 0) {
+      res.status(429).json({ error: 'Live cloud commentary is disabled — using offline studio commentary' });
+      return;
+    }
+    const clients = await ensureGeminiClients();
     if (!clients) {
       res.status(503).json({ error: 'Gemini commentary service not configured' });
+      return;
+    }
+
+    if (Date.now() < llmBlockedUntilMs) {
+      res.status(429).json({ error: 'Gemini commentary in cooldown — retry later' });
       return;
     }
 
     const sanitized = validateGenerateBody(req.body);
     if (!sanitized) {
       res.status(400).json({ error: 'Invalid commentary request payload' });
+      return;
+    }
+
+    if (!consumeDailyQuota('llm')) {
+      res.status(429).json({ error: 'Daily commentary cap reached — using studio commentary clips' });
       return;
     }
 
@@ -620,17 +674,28 @@ async function createApp() {
       res.setHeader('Cache-Control', 'no-store');
       res.json({ turns: validTurns });
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
       if (isRateLimitError(err)) {
+        llmBlockedUntilMs = Date.now() + LLM_QUOTA_COOLDOWN_MS;
         res.status(429).json({ error: 'Gemini commentary quota reached — retry later' });
+        return;
+      }
+      if (msg.includes('GEMINI_LLM_TIMEOUT')) {
+        llmBlockedUntilMs = Date.now() + LLM_TIMEOUT_COOLDOWN_MS;
+        res.status(429).json({ error: 'Gemini commentary timed out — switching to studio clips' });
         return;
       }
       res.status(502).json({ error: 'Commentary generation failed' });
     }
   });
 
-  // Google-native Gemini 3.8 TTS streaming PCM proxy (raw 24kHz mono 16-bit LE PCM)
+  // Google-native Gemini 3.8 TTS streaming PCM proxy (disabled by default in offline production mode)
   app.post('/api/commentary/tts', ttsLimiter, async (req: Request, res: Response) => {
-    const clients = ensureGeminiClients();
+    if (DAILY_TTS_LIMIT <= 0) {
+      res.status(429).json({ error: 'Live cloud TTS is disabled — using offline studio commentary' });
+      return;
+    }
+    const clients = await ensureGeminiClients();
     if (!clients) {
       res.status(503).json({ error: 'Gemini TTS service not configured' });
       return;
@@ -644,6 +709,11 @@ async function createApp() {
     const sanitized = validateTtsBody(req.body);
     if (!sanitized) {
       res.status(400).json({ error: 'Invalid TTS request payload' });
+      return;
+    }
+
+    if (!consumeDailyQuota('tts')) {
+      res.status(429).json({ error: 'Daily TTS cap reached — using studio commentary clips' });
       return;
     }
 
@@ -795,8 +865,9 @@ async function createApp() {
   }
 
   app.listen(PORT, '0.0.0.0', () => {
+    const modeLabel = DAILY_LLM_LIMIT > 0 || DAILY_TTS_LIMIT > 0 ? 'gemini_opt_in' : 'offline_studio';
     console.log(
-      `NextGen Cricket server listening on http://0.0.0.0:${PORT} (${IS_PROD ? 'prod' : 'dev'}, provider=gemini)`
+      `NextGen Cricket server listening on http://0.0.0.0:${PORT} (${IS_PROD ? 'prod' : 'dev'}, commentary=${modeLabel})`
     );
   });
 }

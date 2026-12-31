@@ -364,6 +364,124 @@ function writeXmlFiles() {
   fs.writeFileSync(path.join(valuesDir, 'ic_launcher_background.xml'), backgroundColorXml, 'utf8');
 }
 
+const SPLASH_SPECS = [
+  { dir: 'drawable', width: 480, height: 320 },
+  { dir: 'drawable-port-mdpi', width: 320, height: 480 },
+  { dir: 'drawable-port-hdpi', width: 480, height: 800 },
+  { dir: 'drawable-port-xhdpi', width: 720, height: 1280 },
+  { dir: 'drawable-port-xxhdpi', width: 960, height: 1600 },
+  { dir: 'drawable-port-xxxhdpi', width: 1280, height: 1920 },
+  { dir: 'drawable-land-mdpi', width: 480, height: 320 },
+  { dir: 'drawable-land-hdpi', width: 800, height: 480 },
+  { dir: 'drawable-land-xhdpi', width: 1280, height: 720 },
+  { dir: 'drawable-land-xxhdpi', width: 1600, height: 960 },
+  { dir: 'drawable-land-xxxhdpi', width: 1920, height: 1280 },
+];
+
+function buildSplashScreen(src, width, height) {
+  const out = new Uint8Array(width * height * 4);
+  const minDim = Math.min(width, height);
+  const isLandscape = width >= height;
+  // Proportional square emblem size so it stays balanced across 16:9, 18:9, 19.5:9, 20:9, portrait & landscape
+  const emblemSize = Math.round(minDim * (isLandscape ? 0.62 : 0.56));
+  const halfEmblem = emblemSize / 2;
+  const centerX = width / 2;
+  const centerY = height / 2;
+  const invHalf = 1 / halfEmblem;
+
+  // Fast bilinear sample helper for large splash canvases
+  const srcW = src.width;
+  const srcH = src.height;
+  const srcData = src.data;
+  const maxDim = Math.hypot(width / 2, height / 2);
+
+  for (let y = 0; y < height; y++) {
+    const ny = (y + 0.5) / height;
+    const dyPx = y + 0.5 - centerY;
+    const dyNorm = dyPx / height;
+    const absDy = Math.abs(dyPx);
+
+    // Subtle horizon glow band across lower-middle stadium line
+    const horizonBand = Math.exp(-Math.pow((ny - 0.62) / 0.24, 2));
+
+    for (let x = 0; x < width; x++) {
+      const nx = (x + 0.5) / width;
+      const dxPx = x + 0.5 - centerX;
+      const dxNorm = dxPx / width;
+      const absDx = Math.abs(dxPx);
+
+      // Dark navy (#010A18) edges -> deep royal stadium navy (#061B49) core + subtle electric-blue/cyan glow
+      const radial = Math.hypot(dxPx, dyPx) / maxDim;
+      const coreGlow = Math.exp(-Math.pow(radial / 0.62, 2));
+      const cyanRing = Math.exp(-Math.pow((Math.hypot(dxPx / (minDim * 0.55), dyPx / (minDim * 0.55)) - 0.58) / 0.22, 2)) * 0.32;
+      const floodLeft = Math.exp(-(Math.pow((nx - 0.14) / 0.28, 2) + Math.pow((ny - 0.22) / 0.28, 2))) * 0.22;
+      const floodRight = Math.exp(-(Math.pow((nx - 0.86) / 0.28, 2) + Math.pow((ny - 0.22) / 0.28, 2))) * 0.22;
+      const beam = floodLeft + floodRight;
+      const vignette = 1 - smoothstep(0.45, 1.05, Math.hypot(dxNorm * 1.45, dyNorm * 1.45));
+
+      let r = BG_R + coreGlow * 5 + beam * 12 + cyanRing * 8 + horizonBand * 4;
+      let g = BG_G + coreGlow * 22 + beam * 38 + cyanRing * 42 + horizonBand * 12;
+      let b = BG_B + coreGlow * 58 + beam * 76 + cyanRing * 82 + horizonBand * 26;
+
+      // Subtle golden rim warmth near top-right behind the cricket ball trajectory
+      const warmHalo = Math.exp(-(Math.pow((dxPx - minDim * 0.06) / (minDim * 0.24), 2) + Math.pow((dyPx + minDim * 0.11) / (minDim * 0.20), 2))) * 0.22;
+      r += warmHalo * 52;
+      g += warmHalo * 30;
+      b += warmHalo * 6;
+
+      r = BG_R + (r - BG_R) * (0.42 + 0.58 * vignette);
+      g = BG_G + (g - BG_G) * (0.42 + 0.58 * vignette);
+      b = BG_B + (b - BG_B) * (0.42 + 0.58 * vignette);
+
+      // Composite approved NextGen Cricket emblem cleanly with smooth circular feathering
+      if (absDx < halfEmblem && absDy < halfEmblem) {
+        const u = (dxPx + halfEmblem) / emblemSize;
+        const v = (dyPx + halfEmblem) / emblemSize;
+        const eDist = Math.hypot(dxPx * invHalf, dyPx * invHalf);
+        const mask = 1 - smoothstep(0.68, 0.98, eDist);
+        if (mask > 0.002) {
+          const sx = clamp(u * (srcW - 1), 0, srcW - 1);
+          const sy = clamp(v * (srcH - 1), 0, srcH - 1);
+          const x0 = Math.floor(sx);
+          const y0 = Math.floor(sy);
+          const x1 = Math.min(x0 + 1, srcW - 1);
+          const y1 = Math.min(y0 + 1, srcH - 1);
+          const fx = sx - x0;
+          const fy = sy - y0;
+
+          const i00 = (y0 * srcW + x0) * 4;
+          const i10 = (y0 * srcW + x1) * 4;
+          const i01 = (y1 * srcW + x0) * 4;
+          const i11 = (y1 * srcW + x1) * 4;
+
+          const w00 = (1 - fx) * (1 - fy);
+          const w10 = fx * (1 - fy);
+          const w01 = (1 - fx) * fy;
+          const w11 = fx * fy;
+
+          const sr = srcData[i00] * w00 + srcData[i10] * w10 + srcData[i01] * w01 + srcData[i11] * w11;
+          const sg = srcData[i00 + 1] * w00 + srcData[i10 + 1] * w10 + srcData[i01 + 1] * w01 + srcData[i11 + 1] * w11;
+          const sb = srcData[i00 + 2] * w00 + srcData[i10 + 2] * w10 + srcData[i01 + 2] * w01 + srcData[i11 + 2] * w11;
+
+          // Screen-free alpha blend keeping the metallic emblem crisp while melting dark navy edges seamlessly
+          const sa = mask * (0.15 + 0.85 * (1 - smoothstep(0.62, 0.96, eDist)));
+          r = r * (1 - sa) + sr * sa;
+          g = g * (1 - sa) + sg * sa;
+          b = b * (1 - sa) + sb * sa;
+        }
+      }
+
+      const di = (y * width + x) * 4;
+      out[di] = clamp(Math.round(r), 0, 255);
+      out[di + 1] = clamp(Math.round(g), 0, 255);
+      out[di + 2] = clamp(Math.round(b), 0, 255);
+      out[di + 3] = 255;
+    }
+  }
+
+  return out;
+}
+
 function main() {
   const masterPath = resolveMasterIcon();
   const master = decodePng(masterPath);
@@ -393,8 +511,16 @@ function main() {
     generatedCount += 4;
   }
 
+  for (const spec of SPLASH_SPECS) {
+    const dir = path.join(RES_OUT_DIR, spec.dir);
+    fs.mkdirSync(dir, { recursive: true });
+    const splashRgba = buildSplashScreen(master, spec.width, spec.height);
+    fs.writeFileSync(path.join(dir, 'splash.png'), encodePng(spec.width, spec.height, splashRgba, false));
+    generatedCount += 1;
+  }
+
   console.log(
-    `[generate-android-icons] Generated ${generatedCount} branded Android icon resources at ${RES_OUT_DIR} from ${masterPath} (${master.width}x${master.height}).`
+    `[generate-android-icons] Generated ${generatedCount} branded Android resources (23 icons/XML + ${SPLASH_SPECS.length} splash screens) at ${RES_OUT_DIR} from ${masterPath} (${master.width}x${master.height}).`
   );
 }
 

@@ -107,9 +107,22 @@ const REQUIRED_ICON_RESOURCES = [
   ]),
 ];
 
+const REQUIRED_SPLASH_RESOURCES = [
+  'drawable/splash.png',
+  ...['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi'].flatMap((dpi) => [
+    `drawable-port-${dpi}/splash.png`,
+    `drawable-land-${dpi}/splash.png`,
+  ]),
+];
+
+const REQUIRED_ANDROID_RESOURCES = [
+  ...REQUIRED_ICON_RESOURCES,
+  ...REQUIRED_SPLASH_RESOURCES,
+];
+
 function validateIconResources(baseDir, label) {
   const invalid = [];
-  for (const rel of REQUIRED_ICON_RESOURCES) {
+  for (const rel of REQUIRED_ANDROID_RESOURCES) {
     const full = path.join(baseDir, rel);
     if (!fs.existsSync(full) || fs.statSync(full).size === 0) {
       invalid.push(rel);
@@ -117,7 +130,7 @@ function validateIconResources(baseDir, label) {
   }
   if (invalid.length > 0) {
     throw new Error(
-      `Missing or empty branded Android icon resources in ${label} (${baseDir}):\n${invalid.map((f) => `  - ${f}`).join('\n')}`
+      `Missing or empty branded Android icon/splash resources in ${label} (${baseDir}):\n${invalid.map((f) => `  - ${f}`).join('\n')}`
     );
   }
 }
@@ -130,7 +143,7 @@ if (fs.existsSync(resDir)) {
   }
   validateIconResources(customResSource, 'resources/android/res');
   // Remove Capacitor's default vector adaptive layers, webp launcher icons & default splash PNGs
-  // so our branded NextGen Cricket adaptive/legacy icons take precedence cleanly on all Android API levels
+  // so our branded NextGen Cricket adaptive/legacy icons & splash screens take precedence cleanly on all Android API levels
   const staleDefaultFiles = [
     path.join(resDir, 'drawable-v24', 'ic_launcher_foreground.xml'),
     path.join(resDir, 'drawable-v24', 'ic_launcher_background.xml'),
@@ -154,7 +167,7 @@ if (fs.existsSync(resDir)) {
   copyDirRecursive(customResSource, resDir);
   validateIconResources(resDir, 'android/app/src/main/res');
   console.log(
-    `[configure-android] Verified & installed ${REQUIRED_ICON_RESOURCES.length} NextGen Cricket icon resources from ${customResSource} -> ${resDir}`
+    `[configure-android] Verified & installed ${REQUIRED_ANDROID_RESOURCES.length} NextGen Cricket resources (${REQUIRED_ICON_RESOURCES.length} icons/XML + ${REQUIRED_SPLASH_RESOURCES.length} splash screens) from ${customResSource} -> ${resDir}`
   );
 }
 

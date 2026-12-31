@@ -308,7 +308,7 @@ test('CommentaryConnectivityMonitor resolves all 5 modes with independent breake
       headers: { 'Content-Type': 'application/json' },
     });
 
-  const monitor = new CommentaryConnectivityMonitor({ baseUrl: 'https://example.test', fetchImpl: mockFetch });
+  const monitor = new CommentaryConnectivityMonitor({ baseUrl: 'https://example.test', fetchImpl: mockFetch, offlineOnly: false });
 
   // Initial startup probe confirms live mode
   await monitor.probeHealth(true);
@@ -340,6 +340,7 @@ test('CommentaryConnectivityMonitor resolves all 5 modes with independent breake
   // LLM healthy + Gemini TTS down -> device_voice
   const devMon = new CommentaryConnectivityMonitor({
     baseUrl: 'https://example.test',
+    offlineOnly: false,
     fetchImpl: async () =>
       new Response(
         JSON.stringify({ ok: true, provider: 'gemini', llmConfigured: true, ttsConfigured: false }),
@@ -468,6 +469,7 @@ test('CommentaryEventManager is strictly audio-only, skips LLM in Device Voice m
 
   const connectivity = new CommentaryConnectivityMonitor({
     baseUrl: 'https://example.test',
+    offlineOnly: false,
     fetchImpl: async () =>
       new Response(
         JSON.stringify({ ok: true, provider: 'gemini', llmConfigured: true, ttsConfigured: false }),
@@ -480,6 +482,7 @@ test('CommentaryEventManager is strictly audio-only, skips LLM in Device Voice m
   const mgr = new CommentaryEventManager(
     { language: 'en', enabled: true, volume: 0.8 },
     {
+      offlineOnly: false,
       connectivity,
       clipSelector: new CommentaryClipSelector(loadManifest(), () => 0.1),
       llmClient: new CommentaryLlmClient({ baseUrl: 'https://example.test', fetchImpl: mockLlmFetch }),
@@ -554,6 +557,7 @@ test('commentaryConfig enforces verified Google Gemini models and prebuilt voice
 test('HTTP 429 rate-limit triggers extended 60s circuit cooldown and flags LLM client', async () => {
   const monitor = new CommentaryConnectivityMonitor({
     baseUrl: 'https://example.test',
+    offlineOnly: false,
     fetchImpl: async () =>
       new Response(JSON.stringify({ ok: true, provider: 'gemini', llmConfigured: true, ttsConfigured: true }), {
         status: 200,
@@ -1012,6 +1016,7 @@ test('Mid-match internet disconnection switches safely to offline engine and rec
 
   const mockConnectivity = new CommentaryConnectivityMonitor({
     baseUrl: 'https://example.test',
+    offlineOnly: false,
     fetchImpl: async () => {
       if (!serverReachable) {
         throw new Error('network down');
@@ -2379,6 +2384,151 @@ test('Innings break commentary has priority 2, handles cancellation on resetInni
   );
 
   console.error = originalError;
+  mgr.destroy();
+});
+
+test('Production default commentary is 100% offline with zero Gemini/network calls across EN, HI, Off, major events, and repeated matches', async () => {
+  const manifest = loadManifest();
+  let networkCalls = 0;
+  const spyFetch: typeof fetch = async () => {
+    networkCalls += 1;
+    throw new Error('Unexpected runtime network call in offline-only mode');
+  };
+  const played: Array<{ key: string; lang: string; source: string; files: string[] }> = [];
+  const audioStub = {
+    configure() {},
+    setEnabled() {},
+    setVolume() {},
+    setPaused() {},
+    cancel() {},
+    destroy() {},
+    isUnlocked() {
+      return true;
+    },
+    isSpeaking() {
+      return false;
+    },
+    getActiveSpeaker() {
+      return null;
+    },
+    getErrorLog() {
+      return [];
+    },
+    clearErrorLog() {},
+    getPlaybackEpoch() {
+      return 0;
+    },
+    preloadFiles() {},
+    async play(req: { eventKey: string; language: string; source: string; turns: Array<{ file?: string }> }) {
+      played.push({
+        key: req.eventKey,
+        lang: req.language,
+        source: req.source,
+        files: req.turns.map((t) => t.file || '').filter(Boolean),
+      });
+      return true;
+    },
+  } as unknown as import('./commentaryAudioEngine').CommentaryAudioEngine;
+
+  const llmSpy = new CommentaryLlmClient({ baseUrl: 'https://example.test', fetchImpl: spyFetch });
+  const mgr = new CommentaryEventManager(
+    { language: 'en', enabled: true, volume: 0.9 },
+    {
+      clipSelector: new CommentaryClipSelector(manifest, () => 0.2),
+      llmClient: llmSpy,
+      audio: audioStub,
+    }
+  );
+
+  // Default mode MUST be strictly offline
+  assert.equal(mgr.getMode(), 'offline');
+  assert.equal(mgr.connectivity.getEffectiveMode(), 'offline');
+
+  const ctxBase = {
+    battingTeam: 'India',
+    bowlingTeam: 'Australia',
+    runs: 0,
+    wickets: 0,
+    legalBalls: 1,
+    maxOvers: 2,
+    targetRuns: null,
+    strikerName: 'R. Sharma',
+    strikerRuns: 0,
+    strikerBalls: 1,
+    nonStrikerName: 'V. Kohli',
+    nonStrikerRuns: 0,
+    nonStrikerBalls: 0,
+    bowlerName: 'M. Starc',
+    bowlerStyle: 'fast' as const,
+    bowlerOvers: '0.1',
+    bowlerRunsConceded: 0,
+    bowlerWickets: 0,
+    fieldPreset: 'balanced' as const,
+    isPowerplay: true,
+    inningsNum: 1 as const,
+  };
+
+  // Match 1 — English major events (Nitin lead + Jocelyn analyst offline studio clips)
+  mgr.processDeliveryOutcome(makeOutcome({ runs: 4, isFour: true }), makeDelivery(), { ...ctxBase, runs: 4, legalBalls: 1 }, 1);
+  mgr.processDeliveryOutcome(makeOutcome({ runs: 6, isSix: true }), makeDelivery(), { ...ctxBase, runs: 10, legalBalls: 2 }, 2);
+  mgr.processDeliveryOutcome(makeOutcome({ runs: 0, dismissal: 'BOWLED' }), makeDelivery(), { ...ctxBase, runs: 10, wickets: 1, legalBalls: 3 }, 3);
+  mgr.emitInningsBreak(18, 2);
+  mgr.emitMatchEnd('India', false, 'by 8 wickets', 10);
+  await new Promise((r) => setTimeout(r, 60));
+
+  const enCount = played.filter((p) => p.lang === 'en').length;
+  assert.ok(enCount >= 3, `Expected English studio clips to play, got ${enCount}`);
+  assert.ok(played.every((p) => p.source === 'local_clip' && p.files.length > 0));
+
+  // Repeated match reset + Hindi major events
+  mgr.resetMatch();
+  mgr.configure({ language: 'hi', enabled: true, volume: 0.9 });
+  const beforeHi = played.length;
+  mgr.processDeliveryOutcome(makeOutcome({ runs: 4, isFour: true }), makeDelivery(), { ...ctxBase, runs: 4, legalBalls: 1 }, 1);
+  mgr.processDeliveryOutcome(makeOutcome({ runs: 6, isSix: true }), makeDelivery(), { ...ctxBase, runs: 10, legalBalls: 2 }, 2);
+  mgr.processDeliveryOutcome(makeOutcome({ runs: 0, dismissal: 'CAUGHT' }), makeDelivery(), { ...ctxBase, runs: 10, wickets: 1, legalBalls: 3 }, 3);
+  mgr.emitMatchEnd('India', false, '8 विकेट से', 10);
+  await new Promise((r) => setTimeout(r, 60));
+
+  const hiPlayed = played.slice(beforeHi);
+  assert.ok(hiPlayed.length >= 2, `Expected Hindi studio clips to play, got ${hiPlayed.length}`);
+  assert.ok(hiPlayed.every((p) => p.lang === 'hi' && p.source === 'local_clip' && p.files.length > 0));
+
+  // Commentary Off — completely silent, zero calls
+  mgr.configure({ language: 'off', enabled: false, volume: 0.9 });
+  const beforeOff = played.length;
+  mgr.processDeliveryOutcome(makeOutcome({ runs: 6, isSix: true }), makeDelivery(), { ...ctxBase, runs: 28, legalBalls: 5 }, 5);
+  await new Promise((r) => setTimeout(r, 40));
+  assert.equal(played.length, beforeOff, 'Commentary Off must not play any clip');
+  assert.equal(mgr.getMode(), 'off');
+
+  // Verify default CommentaryAudioEngine also blocks cloud TTS even if passed a cloud source
+  const engine = new CommentaryAudioEngine(
+    {
+      onSpeakerChange() {},
+      onTtsSuccess() {},
+      onTtsFailure() {},
+      onPlaybackComplete() {},
+    },
+    { baseUrl: 'https://example.test', fetchImpl: spyFetch }
+  );
+  const cloudOk = await engine.play({
+    eventKey: 'test:cloud_blocked',
+    eventType: 'four',
+    language: 'en',
+    priority: 3,
+    tone: 'excited',
+    ballSeq: 1,
+    createdAtMs: Date.now(),
+    maxAgeMs: 5_000,
+    source: 'gemini_llm_tts',
+    turns: [{ speaker: 'lead', text: 'Should never call cloud TTS.' }],
+  });
+  assert.equal(cloudOk, false, 'Default CommentaryAudioEngine must block cloud TTS requests');
+  engine.destroy();
+
+  // Zero network requests across the entire test
+  assert.equal(networkCalls, 0, 'Expected zero runtime Gemini/network calls');
   mgr.destroy();
 });
 

@@ -72,7 +72,7 @@ export class CommentaryConnectivityMonitor {
   private readonly offlineOnly: boolean;
 
   constructor(options?: { baseUrl?: string; fetchImpl?: typeof fetch | null; offlineOnly?: boolean }) {
-    this.offlineOnly = Boolean(options?.offlineOnly);
+    this.offlineOnly = options?.offlineOnly ?? true;
     this.baseUrl = (options?.baseUrl ?? resolveCommentaryApiBaseUrl()).replace(/\/+$/, '');
     this.fetchImpl =
       options?.fetchImpl !== undefined

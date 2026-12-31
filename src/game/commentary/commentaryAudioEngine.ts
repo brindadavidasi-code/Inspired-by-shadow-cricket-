@@ -69,6 +69,7 @@ function pcm16BytesToFloat32(bytes: Uint8Array): Float32Array | null {
 export class CommentaryAudioEngine {
   private readonly baseUrl: string;
   private readonly fetchImpl: typeof fetch | null;
+  private readonly disableCloudTts: boolean;
   private readonly callbacks: AudioEngineCallbacks;
 
   private audioCtx: AudioContext | null = null;
@@ -98,9 +99,10 @@ export class CommentaryAudioEngine {
 
   constructor(
     callbacks: AudioEngineCallbacks,
-    options?: { baseUrl?: string; fetchImpl?: typeof fetch | null }
+    options?: { baseUrl?: string; fetchImpl?: typeof fetch | null; disableCloudTts?: boolean }
   ) {
     this.callbacks = callbacks;
+    this.disableCloudTts = options?.disableCloudTts ?? true;
     this.baseUrl = (options?.baseUrl ?? resolveCommentaryApiBaseUrl()).replace(/\/+$/, '');
     this.fetchImpl =
       options?.fetchImpl !== undefined
@@ -459,7 +461,7 @@ export class CommentaryAudioEngine {
       }));
 
     let skippedScriptOnly = false;
-    if (request.source === 'gemini_llm_tts' || request.source === 'gemini_option_b_tts') {
+    if (!this.disableCloudTts && (request.source === 'gemini_llm_tts' || request.source === 'gemini_option_b_tts')) {
       if (textTurns.length > 0) {
         playedAny = await this.playGeminiStream(
           textTurns.map((t) => ({ speaker: t.speaker, text: t.text })),
@@ -808,7 +810,7 @@ export class CommentaryAudioEngine {
     tone: CommentaryTone,
     epoch: number
   ): Promise<boolean> {
-    if (!this.audioCtx || !this.gainNode || !this.fetchImpl) return false;
+    if (this.disableCloudTts || !this.audioCtx || !this.gainNode || !this.fetchImpl) return false;
     if (this.audioCtx.state !== 'running') return false;
 
     const leadSpeaker: CommentarySpeaker = turns[0]?.speaker ?? 'lead';

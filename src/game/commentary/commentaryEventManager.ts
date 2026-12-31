@@ -166,8 +166,7 @@ export class CommentaryEventManager {
       audio?: CommentaryAudioEngine;
     }
   ) {
-    this.offlineOnly =
-      deps?.offlineOnly ?? (deps?.connectivity ? false : typeof window === 'undefined');
+    this.offlineOnly = deps?.offlineOnly ?? true;
     const initLang: CommentaryLanguage = initialConfig.enabled ? initialConfig.language : 'off';
     const rng = deps?.rng ?? Math.random;
 
@@ -732,8 +731,8 @@ export class CommentaryEventManager {
       };
     }
 
-    // ONLINE MODE -> Option A (Gemini LLM dynamic multi-turn conversation) + Gemini TTS
-    if (!request && mode === 'live' && payload.ctx) {
+    // ONLINE MODE -> Option A (disabled in default offlineOnly production mode)
+    if (!this.offlineOnly && !request && mode === 'live' && payload.ctx) {
       const llmRes = await this.llmClient.generate({
         language: lang,
         eventType: payload.eventType,
